@@ -56,6 +56,10 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
     public string NgTagName { get; set; } = "Y5_VisionNG";
     public string PlcAckTagName { get; set; } = "X1_PlcAck";
     public string ResetQueueTagName { get; set; } = "";
+    public string PlcRunTagName { get; set; } = "";
+    public string PlcIdleTagName { get; set; } = "";
+    public string PlcStopTagName { get; set; } = "";
+    public string PlcErrorTagName { get; set; } = "";
 
     /// <summary>
     /// Phương thức xuất kết quả kiểm tra sang PLC: Bit (Bool), Dạng Số (Int16) hoặc Song Hành Cả Hai
@@ -247,6 +251,10 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
         NgNumericValue = config.NgNumericValue;
         IdleNumericValue = config.IdleNumericValue;
         ClearResultWordOnReady = config.ClearResultWordOnReady;
+        PlcRunTagName = config.PlcRunTagName;
+        PlcIdleTagName = config.PlcIdleTagName;
+        PlcStopTagName = config.PlcStopTagName;
+        PlcErrorTagName = config.PlcErrorTagName;
     }
 
     /// <summary>
@@ -430,6 +438,11 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
         }
         return ResolveTag(ResultWordTagName, "D100_VisionResult", "D100", "D200", "MW100");
     }
+
+    public string? GetEffectivePlcRunTag() => string.IsNullOrWhiteSpace(PlcRunTagName) ? null : PlcRunTagName.Trim();
+    public string? GetEffectivePlcIdleTag() => string.IsNullOrWhiteSpace(PlcIdleTagName) ? null : PlcIdleTagName.Trim();
+    public string? GetEffectivePlcStopTag() => string.IsNullOrWhiteSpace(PlcStopTagName) ? null : PlcStopTagName.Trim();
+    public string? GetEffectivePlcErrorTag() => string.IsNullOrWhiteSpace(PlcErrorTagName) ? null : PlcErrorTagName.Trim();
 
     private bool HasConfiguredHandshakeTags()
     {

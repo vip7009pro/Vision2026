@@ -34,6 +34,12 @@ public sealed partial class ToolEditorViewModel : ObservableObject
     private static readonly Brush BrushLedOffText = CreateFrozenBrush(Color.FromRgb(120, 120, 120));
 
     private static readonly Brush BrushWhite = CreateFrozenBrush(Colors.White);
+
+    private static readonly Brush BrushPlcRunSolidBg = CreateFrozenBrush(Color.FromRgb(16, 185, 129));
+    private static readonly Brush BrushPlcIdleSolidBg = CreateFrozenBrush(Color.FromRgb(245, 158, 11));
+    private static readonly Brush BrushPlcStopSolidBg = CreateFrozenBrush(Color.FromRgb(239, 68, 68));
+    private static readonly Brush BrushPlcErrorSolidBg = CreateFrozenBrush(Color.FromRgb(185, 28, 28));
+    private static readonly Brush BrushPlcDotOff = CreateFrozenBrush(Color.FromRgb(148, 163, 184));
     #endregion
 
     #region Observable Handshake Properties
@@ -96,6 +102,54 @@ public sealed partial class ToolEditorViewModel : ObservableObject
     [ObservableProperty]
     private string _handshakeWordToolTip = "Thanh ghi số nguyên kết quả kiểm tra PLC (Int16)";
 
+    // 4 Bit trạng thái máy PLC (RUN / IDLE / STOP / ERROR) và 3 chip hiển thị màu
+    [ObservableProperty]
+    private bool _isPlcRunActive;
+
+    [ObservableProperty]
+    private bool _isPlcIdleActive;
+
+    [ObservableProperty]
+    private bool _isPlcStopActive;
+
+    [ObservableProperty]
+    private bool _isPlcErrorActive;
+
+    [ObservableProperty]
+    private Brush _plcRunChipBg = BrushLedOffBg;
+    [ObservableProperty]
+    private Brush _plcRunChipBorder = BrushMutedBorder;
+    [ObservableProperty]
+    private Brush _plcRunChipFg = BrushLedOffText;
+    [ObservableProperty]
+    private Brush _plcRunDotBrush = BrushPlcDotOff;
+    [ObservableProperty]
+    private string _plcRunChipToolTip = "Trạng thái PLC Đang chạy (RUN): Chưa cấu hình tag";
+
+    [ObservableProperty]
+    private Brush _plcIdleChipBg = BrushLedOffBg;
+    [ObservableProperty]
+    private Brush _plcIdleChipBorder = BrushMutedBorder;
+    [ObservableProperty]
+    private Brush _plcIdleChipFg = BrushLedOffText;
+    [ObservableProperty]
+    private Brush _plcIdleDotBrush = BrushPlcDotOff;
+    [ObservableProperty]
+    private string _plcIdleChipToolTip = "Trạng thái PLC Chờ (IDLE): Chưa cấu hình tag";
+
+    [ObservableProperty]
+    private Brush _plcStopChipBg = BrushLedOffBg;
+    [ObservableProperty]
+    private Brush _plcStopChipBorder = BrushMutedBorder;
+    [ObservableProperty]
+    private Brush _plcStopChipFg = BrushLedOffText;
+    [ObservableProperty]
+    private Brush _plcStopDotBrush = BrushPlcDotOff;
+    [ObservableProperty]
+    private string _plcStopChipText = "Dừng";
+    [ObservableProperty]
+    private string _plcStopChipToolTip = "Trạng thái PLC Dừng (STOP): Chưa cấu hình tag";
+
     #endregion
 
     /// <summary>
@@ -155,6 +209,9 @@ public sealed partial class ToolEditorViewModel : ObservableObject
         bool isHandshakeEnabled = _handshakeStateMachine?.IsEnabled ?? false;
         bool isPlcConnected = _plcManagerService?.IsPlcConnected(plcId) ?? false;
         var state = _handshakeStateMachine?.CurrentState ?? HandshakeState.Idle;
+
+        // 0. Luôn cập nhật 3 chip trạng thái máy PLC (Đang chạy / Idle / Dừng) & cờ ERROR
+        UpdatePlcMachineStateChips(plcId, isPlcConnected);
 
         // 1. Đọc giá trị các bit tín hiệu từ PLC Cache
         string rdyTag = _handshakeStateMachine?.GetEffectiveReadyTag() ?? "M101";
@@ -428,5 +485,110 @@ public sealed partial class ToolEditorViewModel : ObservableObject
         if (int.TryParse(val.ToString(), out var parsedI)) return parsedI != 0;
 
         return false;
+    }
+
+    /// <summary>
+    /// Đọc 4 bit RUN/IDLE/STOP/ERROR từ PLC, cập nhật 3 chip trạng thái (Đang chạy / Idle / Dừng)
+    /// và tự động đồng bộ preview thay thế OK/NG khi đang chạy liên tục + tắt Render Canvas.
+    /// </summary>
+    private void UpdatePlcMachineStateChips(string plcId, bool isPlcConnected)
+    {
+        string? runTag = _handshakeStateMachine?.GetEffectivePlcRunTag();
+        string? idleTag = _handshakeStateMachine?.GetEffectivePlcIdleTag();
+        string? stopTag = _handshakeStateMachine?.GetEffectivePlcStopTag();
+        string? errorTag = _handshakeStateMachine?.GetEffectivePlcErrorTag();
+
+        bool runActive = isPlcConnected && !string.IsNullOrWhiteSpace(runTag) && ReadTagBool(plcId, runTag);
+        bool idleActive = isPlcConnected && !string.IsNullOrWhiteSpace(idleTag) && ReadTagBool(plcId, idleTag);
+        bool stopActive = isPlcConnected && !string.IsNullOrWhiteSpace(stopTag) && ReadTagBool(plcId, stopTag);
+        bool errorActive = isPlcConnected && !string.IsNullOrWhiteSpace(errorTag) && ReadTagBool(plcId, errorTag);
+
+        bool plcStateChanged =
+            IsPlcRunActive != runActive ||
+            IsPlcIdleActive != idleActive ||
+            IsPlcStopActive != stopActive ||
+            IsPlcErrorActive != errorActive;
+
+        IsPlcRunActive = runActive;
+        IsPlcIdleActive = idleActive;
+        IsPlcStopActive = stopActive;
+        IsPlcErrorActive = errorActive;
+
+        // Chip 1: Đang chạy (RUN)
+        if (runActive)
+        {
+            PlcRunChipBg = BrushGreenBg;
+            PlcRunChipBorder = BrushGreenBorder;
+            PlcRunChipFg = BrushGreenText;
+            PlcRunDotBrush = BrushPlcRunSolidBg;
+        }
+        else
+        {
+            PlcRunChipBg = BrushLedOffBg;
+            PlcRunChipBorder = BrushMutedBorder;
+            PlcRunChipFg = BrushLedOffText;
+            PlcRunDotBrush = BrushPlcDotOff;
+        }
+        PlcRunChipToolTip = string.IsNullOrWhiteSpace(runTag)
+            ? "🟢 PLC Đang chạy (RUN): Chưa cấu hình tag — bấm để cài đặt trong Bắt tay 24/7."
+            : $"🟢 PLC Đang chạy (RUN) — Tag: {runTag} | Trạng thái: {(isPlcConnected ? (runActive ? "ON (1)" : "OFF (0)") : "OFFLINE")}";
+
+        // Chip 2: Idle (IDLE)
+        if (idleActive)
+        {
+            PlcIdleChipBg = BrushAmberBg;
+            PlcIdleChipBorder = BrushAmberBorder;
+            PlcIdleChipFg = BrushAmberText;
+            PlcIdleDotBrush = BrushPlcIdleSolidBg;
+        }
+        else
+        {
+            PlcIdleChipBg = BrushLedOffBg;
+            PlcIdleChipBorder = BrushMutedBorder;
+            PlcIdleChipFg = BrushLedOffText;
+            PlcIdleDotBrush = BrushPlcDotOff;
+        }
+        PlcIdleChipToolTip = string.IsNullOrWhiteSpace(idleTag)
+            ? "🟡 PLC Chờ (IDLE): Chưa cấu hình tag — bấm để cài đặt trong Bắt tay 24/7."
+            : $"🟡 PLC Chờ (IDLE) — Tag: {idleTag} | Trạng thái: {(isPlcConnected ? (idleActive ? "ON (1)" : "OFF (0)") : "OFFLINE")}";
+
+        // Chip 3: Dừng (STOP + tùy chọn hiển thị kèm ERROR)
+        if (stopActive && errorActive)
+        {
+            PlcStopChipBg = BrushPlcErrorSolidBg;
+            PlcStopChipBorder = BrushRedBorder;
+            PlcStopChipFg = BrushWhite;
+            PlcStopDotBrush = BrushWhite;
+            PlcStopChipText = "Dừng • LỖI";
+        }
+        else if (stopActive)
+        {
+            PlcStopChipBg = BrushRedBg;
+            PlcStopChipBorder = BrushRedBorder;
+            PlcStopChipFg = BrushRedText;
+            PlcStopDotBrush = BrushPlcStopSolidBg;
+            PlcStopChipText = "Dừng";
+        }
+        else
+        {
+            PlcStopChipBg = BrushLedOffBg;
+            PlcStopChipBorder = BrushMutedBorder;
+            PlcStopChipFg = BrushLedOffText;
+            PlcStopDotBrush = BrushPlcDotOff;
+            PlcStopChipText = "Dừng";
+        }
+
+        string stopTagDesc = string.IsNullOrWhiteSpace(stopTag)
+            ? "Chưa cấu hình"
+            : $"{stopTag} = {(isPlcConnected ? (stopActive ? "ON (1)" : "OFF (0)") : "OFFLINE")}";
+        string errTagDesc = string.IsNullOrWhiteSpace(errorTag)
+            ? "Chưa cấu hình"
+            : $"{errorTag} = {(isPlcConnected ? (errorActive ? "ON (1)" : "OFF (0)") : "OFFLINE")}";
+        PlcStopChipToolTip = $"🔴 PLC Dừng (STOP): {stopTagDesc}\n⚠️ PLC Lỗi (ERROR): {errTagDesc}\n👉 Bấm để mở cài đặt Bắt tay 24/7.";
+
+        if (plcStateChanged && IsRunningContinuous && !EnableCanvasRendering)
+        {
+            ApplyContinuousNoRenderPreview();
+        }
     }
 }

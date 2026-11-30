@@ -173,6 +173,7 @@ public partial class PlcManagerViewModel : ObservableObject
         var configTags = new[]
         {
             Handshake?.ReadyTagName, Handshake?.BusyTagName, Handshake?.DoneTagName, Handshake?.PassTagName, Handshake?.NgTagName, Handshake?.PlcAckTagName, Handshake?.ResetQueueTagName, Handshake?.ResultWordTagName,
+            Handshake?.PlcRunTagName, Handshake?.PlcIdleTagName, Handshake?.PlcStopTagName, Handshake?.PlcErrorTagName,
             Heartbeat?.VisionHeartbeatTagName, Heartbeat?.PlcHeartbeatTagName, Heartbeat?.EmergencyStopTagName,
             Motion?.EncoderTagName, Motion?.SpeedTagName,
             ShiftRegister?.RejectTagName

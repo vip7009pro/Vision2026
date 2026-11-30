@@ -205,7 +205,11 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
             (handshake.PassTagName, "Vision Pass (Kết quả ĐẠT/OK dạng Bit)", PlcDataType.Bool),
             (handshake.NgTagName, "Vision NG (Kết quả LỖI/NG dạng Bit)", PlcDataType.Bool),
             (handshake.PlcAckTagName, "PLC Ack (Xác nhận nhận kết quả)", PlcDataType.Bool),
-            (handshake.ResetQueueTagName, "Vision Reset Queue (Xóa sạch hàng đợi về 0)", PlcDataType.Bool)
+            (handshake.ResetQueueTagName, "Vision Reset Queue (Xóa sạch hàng đợi về 0)", PlcDataType.Bool),
+            (handshake.PlcRunTagName, "PLC Trạng thái Đang chạy (RUN)", PlcDataType.Bool),
+            (handshake.PlcIdleTagName, "PLC Trạng thái Chờ (IDLE)", PlcDataType.Bool),
+            (handshake.PlcStopTagName, "PLC Trạng thái Dừng (STOP)", PlcDataType.Bool),
+            (handshake.PlcErrorTagName, "PLC Trạng thái Lỗi (ERROR)", PlcDataType.Bool)
         };
 
         if (!string.IsNullOrWhiteSpace(handshake.ResultWordTagName))
@@ -566,6 +570,10 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
             EnsureTagAddress(IndustrialConfig.Handshake.PlcId, IndustrialConfig.Handshake.NgTagName, PlcDataType.Bool);
             EnsureTagAddress(IndustrialConfig.Handshake.PlcId, IndustrialConfig.Handshake.PlcAckTagName, PlcDataType.Bool);
             EnsureTagAddress(IndustrialConfig.Handshake.PlcId, IndustrialConfig.Handshake.ResetQueueTagName, PlcDataType.Bool);
+            EnsureTagAddress(IndustrialConfig.Handshake.PlcId, IndustrialConfig.Handshake.PlcRunTagName, PlcDataType.Bool);
+            EnsureTagAddress(IndustrialConfig.Handshake.PlcId, IndustrialConfig.Handshake.PlcIdleTagName, PlcDataType.Bool);
+            EnsureTagAddress(IndustrialConfig.Handshake.PlcId, IndustrialConfig.Handshake.PlcStopTagName, PlcDataType.Bool);
+            EnsureTagAddress(IndustrialConfig.Handshake.PlcId, IndustrialConfig.Handshake.PlcErrorTagName, PlcDataType.Bool);
             if (!string.IsNullOrWhiteSpace(IndustrialConfig.Handshake.ResultWordTagName))
             {
                 EnsureTagAddress(IndustrialConfig.Handshake.PlcId, IndustrialConfig.Handshake.ResultWordTagName, PlcDataType.Int16);

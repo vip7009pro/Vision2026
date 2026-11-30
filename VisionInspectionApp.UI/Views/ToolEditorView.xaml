@@ -169,22 +169,115 @@
         </ScrollViewer>
 
         <DockPanel Grid.Row="1" LastChildFill="False" Margin="0,0,0,4">
-            <TextBlock Text="Mã SP:" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,4,0" Foreground="{DynamicResource TextBrush}" />
-            <TextBox Width="110" Text="{Binding ProductCode, UpdateSourceTrigger=LostFocus}" Margin="0,0,8,0" VerticalContentAlignment="Center" Padding="4,2" />
+            <!-- 0a. Mã SP Input Chip (styled gọn, hiện đại, theme-adaptive) -->
+            <Border x:Name="ProductCodeInputChip"
+                    CornerRadius="8"
+                    BorderThickness="1"
+                    Padding="8,2,5,2"
+                    Height="26"
+                    VerticalAlignment="Center"
+                    Margin="0,0,6,0"
+                    ToolTip="Mã sản phẩm (Product Code) của Job hiện tại">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="{DynamicResource PanelBackgroundBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+                        <Style.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter Property="BorderBrush" Value="#0EA5E9" />
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="🏷️" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" />
+                    <TextBlock Text="Mã SP" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,5,0" />
+                    <Rectangle Width="1" Height="13" Fill="{DynamicResource BorderBrush}" Margin="0,0,5,0" VerticalAlignment="Center" />
+                    <TextBox x:Name="TxtProductCode"
+                             Width="115"
+                             Height="20"
+                             Text="{Binding ProductCode, UpdateSourceTrigger=LostFocus}"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Foreground="{DynamicResource TextBrush}"
+                             CaretBrush="{DynamicResource TextBrush}"
+                             FontSize="11.5"
+                             FontWeight="Bold"
+                             VerticalContentAlignment="Center"
+                             Padding="2,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- 0b. 3 Chip Hiển Thị Màu Trạng Thái PLC Hiện Tại (Đang chạy / Idle / Dừng) -->
+            <StackPanel x:Name="PlcMachineStateChipsPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
+                <!-- Chip 1: Đang chạy (RUN) -->
+                <Border x:Name="PlcStateRunChip"
+                        Background="{Binding PlcRunChipBg}"
+                        BorderBrush="{Binding PlcRunChipBorder}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="8,3"
+                        Height="26"
+                        VerticalAlignment="Center"
+                        Margin="0,0,4,0"
+                        Cursor="Hand"
+                        ToolTip="{Binding PlcRunChipToolTip}">
+                    <Border.InputBindings>
+                        <MouseBinding MouseAction="LeftClick" Command="{Binding OpenPlcManagerCommand}" />
+                    </Border.InputBindings>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" Fill="{Binding PlcRunDotBrush}" VerticalAlignment="Center" Margin="0,0,5,0" />
+                        <TextBlock Text="Đang chạy" FontSize="11" FontWeight="Bold" Foreground="{Binding PlcRunChipFg}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Chip 2: Idle (IDLE) -->
+                <Border x:Name="PlcStateIdleChip"
+                        Background="{Binding PlcIdleChipBg}"
+                        BorderBrush="{Binding PlcIdleChipBorder}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="8,3"
+                        Height="26"
+                        VerticalAlignment="Center"
+                        Margin="0,0,4,0"
+                        Cursor="Hand"
+                        ToolTip="{Binding PlcIdleChipToolTip}">
+                    <Border.InputBindings>
+                        <MouseBinding MouseAction="LeftClick" Command="{Binding OpenPlcManagerCommand}" />
+                    </Border.InputBindings>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" Fill="{Binding PlcIdleDotBrush}" VerticalAlignment="Center" Margin="0,0,5,0" />
+                        <TextBlock Text="Idle" FontSize="11" FontWeight="Bold" Foreground="{Binding PlcIdleChipFg}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Chip 3: Dừng (STOP / STOP+ERROR) -->
+                <Border x:Name="PlcStateStopChip"
+                        Background="{Binding PlcStopChipBg}"
+                        BorderBrush="{Binding PlcStopChipBorder}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="8,3"
+                        Height="26"
+                        VerticalAlignment="Center"
+                        Cursor="Hand"
+                        ToolTip="{Binding PlcStopChipToolTip}">
+                    <Border.InputBindings>
+                        <MouseBinding MouseAction="LeftClick" Command="{Binding OpenPlcManagerCommand}" />
+                    </Border.InputBindings>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" Fill="{Binding PlcStopDotBrush}" VerticalAlignment="Center" Margin="0,0,5,0" />
+                        <TextBlock Text="{Binding PlcStopChipText}" FontSize="11" FontWeight="Bold" Foreground="{Binding PlcStopChipFg}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
 
             <!-- 1. Result Badge (Right-Aligned) -->
             <Border DockPanel.Dock="Right" Background="{Binding ResultBackgroundBrush}" BorderBrush="{Binding ResultBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="12,3" VerticalAlignment="Center" Margin="6,0,0,0">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="Result: " FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
                     <TextBlock Text="{Binding ResultStatusText}" Foreground="{Binding ResultForegroundBrush}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Border>
-
-            <!-- 2. Continuous Running Speed & Time (Right-Aligned) -->
-            <Border DockPanel.Dock="Right" Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10,4" VerticalAlignment="Center" Margin="6,0,0,0" ToolTip="Tổng thời gian chạy và tốc độ trung bình toàn phiên từ lúc bấm Chạy liên tục">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="⚡" FontSize="12" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                    <TextBlock Text="{Binding ContinuousElapsedAndSpeedText}" FontWeight="Bold" FontSize="11.5" Foreground="#10B981" VerticalAlignment="Center"/>
                 </StackPanel>
             </Border>
 
@@ -539,138 +632,6 @@
                     <TextBlock Text="Reset" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </StackPanel>
             </Button>
-
-            <!-- 4c. PLC Handshake Status Indicator (Deterministic 24/7 Protocol) -->
-            <Border DockPanel.Dock="Right"
-                    Background="{Binding HandshakeStatusBackgroundBrush}"
-                    BorderBrush="{Binding HandshakeStatusBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="8,3"
-                    VerticalAlignment="Center"
-                    Margin="6,0,0,0"
-                    Cursor="Hand"
-                    ToolTip="{Binding HandshakeStatusToolTip}">
-                <Border.InputBindings>
-                    <MouseBinding MouseAction="LeftClick" Command="{Binding OpenPlcManagerCommand}"/>
-                </Border.InputBindings>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="🤝" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                    <TextBlock Text="{Binding HandshakeStatusBadgeText}" FontWeight="Bold" FontSize="11" Foreground="{Binding HandshakeStatusForegroundBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-
-                    <!-- Mini Bit Indicators (RDY, BSY, DON, ACK) -->
-                    <Border Background="#15000000" CornerRadius="4" Padding="3,1" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <!-- RDY (Ready) -->
-                            <Border Background="{Binding HandshakeRdyBrush}" CornerRadius="2" Padding="3,0.5" Margin="1,0" ToolTip="Vision Ready Tag (Y1/M101)">
-                                <TextBlock Text="RDY" FontSize="8.5" FontWeight="Bold" Foreground="{Binding HandshakeRdyForeBrush}"/>
-                            </Border>
-                            <!-- BSY (Busy) -->
-                            <Border Background="{Binding HandshakeBsyBrush}" CornerRadius="2" Padding="3,0.5" Margin="1,0" ToolTip="Vision Busy Tag (Y2/M102)">
-                                <TextBlock Text="BSY" FontSize="8.5" FontWeight="Bold" Foreground="{Binding HandshakeBsyForeBrush}"/>
-                            </Border>
-                            <!-- DON (Done) -->
-                            <Border Background="{Binding HandshakeDonBrush}" CornerRadius="2" Padding="3,0.5" Margin="1,0" ToolTip="Vision Done Tag (Y3/M103)">
-                                <TextBlock Text="DON" FontSize="8.5" FontWeight="Bold" Foreground="{Binding HandshakeDonForeBrush}"/>
-                            </Border>
-                            <!-- ACK (PLC Ack) -->
-                            <Border Background="{Binding HandshakeAckBrush}" CornerRadius="2" Padding="3,0.5" Margin="1,0" ToolTip="{Binding HandshakeAckToolTip}">
-                                <TextBlock Text="ACK" FontSize="8.5" FontWeight="Bold" Foreground="{Binding HandshakeAckForeBrush}"/>
-                            </Border>
-                            <!-- RES WORD (Kết quả dạng số Int16) -->
-                            <Border Background="{Binding HandshakeWordBrush}" CornerRadius="2" Padding="3,0.5" Margin="1,0" ToolTip="{Binding HandshakeWordToolTip}" Visibility="{Binding IsHandshakeWordIndicatorVisible, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="{Binding HandshakeWordText}" FontSize="8.5" FontWeight="Bold" Foreground="{Binding HandshakeWordForeBrush}"/>
-                            </Border>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </Border>
-
-            <!-- 5. System Monitor (RAM & Multi-Core CPU Performance) -->
-            <Border DockPanel.Dock="Right" Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="6,3" VerticalAlignment="Center" Margin="6,0,0,0" ToolTip="{Binding SystemMonitorToolTip}">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <!-- RAM Section -->
-                    <TextBlock Text="💾" FontSize="11" VerticalAlignment="Center" Margin="0,0,3,0"/>
-                    <TextBlock Text="{Binding SystemRamText}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding RamBarFillBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-
-                    <Rectangle Width="1" Height="14" Fill="{DynamicResource BorderBrush}" Margin="0,0,6,0"/>
-
-                    <!-- CPU App & System Section -->
-                    <TextBlock Text="⚙️" FontSize="11" VerticalAlignment="Center" Margin="0,0,3,0"/>
-                    <TextBlock Text="{Binding CpuAppText}" FontSize="11" FontWeight="Bold" Foreground="{Binding CpuAppBarFillBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                    <TextBlock Text="{Binding CpuSystemText}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-
-                    <!-- Multi-Core Equalizer Bars (Up to 16 Cores) -->
-                    <Border Background="#12000000" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="3" Padding="2,1" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Height="16">
-                            <!-- Core 0 -->
-                            <Grid Width="3" Height="16" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore0Visible, Converter={StaticResource BoolToVis}}">
-                                <Border Width="3" Height="{Binding CpuCore0Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore0Fill}"/>
-                            </Grid>
-                            <!-- Core 1 -->
-                            <Grid Width="3" Height="16" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore1Visible, Converter={StaticResource BoolToVis}}">
-                                <Border Width="3" Height="{Binding CpuCore1Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore1Fill}"/>
-                            </Grid>
-                            <!-- Core 2 -->
-                            <Grid Width="3" Height="16" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore2Visible, Converter={StaticResource BoolToVis}}">
-                                <Border Width="3" Height="{Binding CpuCore2Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore2Fill}"/>
-                            </Grid>
-                            <!-- Core 3 -->
-                            <Grid Width="3" Height="16" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore3Visible, Converter={StaticResource BoolToVis}}">
-                                <Border Width="3" Height="{Binding CpuCore3Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore3Fill}"/>
-                            </Grid>
-                            <!-- Core 4 -->
-                            <Grid Width="3" Height="16" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore4Visible, Converter={StaticResource BoolToVis}}">
-                                <Border Width="3" Height="{Binding CpuCore4Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore4Fill}"/>
-                            </Grid>
-                            <!-- Core 5 -->
-                            <Grid Width="3" Height="16" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore5Visible, Converter={StaticResource BoolToVis}}">
-                                <Border Width="3" Height="{Binding CpuCore5Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore5Fill}"/>
-                            </Grid>
-                            <!-- Core 6 -->
-                            <Grid Width="3" Height="16" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore6Visible, Converter={StaticResource BoolToVis}}">
-                                <Border Width="3" Height="{Binding CpuCore6Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore6Fill}"/>
-                            </Grid>
-                            <!-- Core 7 -->
-                            <Grid Width="3" Height="16" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore7Visible, Converter={StaticResource BoolToVis}}">
-                                <Border Width="3" Height="{Binding CpuCore7Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore7Fill}"/>
-                            </Grid>
-                            <!-- Core 8 -->
-                            <Grid Width="3" Height="16" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore8Visible, Converter={StaticResource BoolToVis}}">
-                                <Border Width="3" Height="{Binding CpuCore8Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore8Fill}"/>
-                            </Grid>
-                            <!-- Core 9 -->
-                            <Grid Width="3" Height="16" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore9Visible, Converter={StaticResource BoolToVis}}">
-                                <Border Width="3" Height="{Binding CpuCore9Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore9Fill}"/>
-                            </Grid>
-                            <!-- Core 10 -->
-                            <Grid Width="3" Height="16" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore10Visible, Converter={StaticResource BoolToVis}}">
-                                <Border Width="3" Height="{Binding CpuCore10Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore10Fill}"/>
-                            </Grid>
-                            <!-- Core 11 -->
-                            <Grid Width="3" Height="16" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore11Visible, Converter={StaticResource BoolToVis}}">
-                                <Border Width="3" Height="{Binding CpuCore11Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore11Fill}"/>
-                            </Grid>
-                            <!-- Core 12 -->
-                            <Grid Width="3" Height="16" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore12Visible, Converter={StaticResource BoolToVis}}">
-                                <Border Width="3" Height="{Binding CpuCore12Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore12Fill}"/>
-                            </Grid>
-                            <!-- Core 13 -->
-                            <Grid Width="3" Height="16" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore13Visible, Converter={StaticResource BoolToVis}}">
-                                <Border Width="3" Height="{Binding CpuCore13Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore13Fill}"/>
-                            </Grid>
-                            <!-- Core 14 -->
-                            <Grid Width="3" Height="16" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore14Visible, Converter={StaticResource BoolToVis}}">
-                                <Border Width="3" Height="{Binding CpuCore14Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore14Fill}"/>
-                            </Grid>
-                            <!-- Core 15 -->
-                            <Grid Width="3" Height="16" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore15Visible, Converter={StaticResource BoolToVis}}">
-                                <Border Width="3" Height="{Binding CpuCore15Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore15Fill}"/>
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </Border>
         </DockPanel>
 
 
@@ -6470,19 +6431,145 @@
             </Grid>
         </Grid>
 
-        <StatusBar Grid.Row="3" Background="{DynamicResource DarkBackgroundBrush}" Foreground="{DynamicResource TextBrush}" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DarkBorderBrush}">
-            <StatusBarItem>
-                <TextBlock Text="{Binding StatusBarText}" />
+        <StatusBar x:Name="ToolEditorStatusBar" Grid.Row="3" Background="{DynamicResource DarkBackgroundBrush}" Foreground="{DynamicResource TextBrush}" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DarkBorderBrush}" Padding="4,2">
+            <StatusBar.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <DockPanel LastChildFill="True" />
+                </ItemsPanelTemplate>
+            </StatusBar.ItemsPanel>
+
+            <!-- Right-aligned: Total Time -->
+            <StatusBarItem DockPanel.Dock="Right" Margin="6,0,2,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding TotalExecutionTimeMs, StringFormat='{}Total Time: {0} ms'}" Foreground="#4CAF50" FontWeight="SemiBold" FontSize="11" VerticalAlignment="Center" />
             </StatusBarItem>
-            <StatusBarItem Margin="12,0,0,0">
-                <TextBlock Text="{Binding HandshakeStatusBarSummary}" FontSize="11" Foreground="{Binding HandshakeStatusForegroundBrush}" ToolTip="{Binding HandshakeStatusToolTip}" Cursor="Hand">
-                    <TextBlock.InputBindings>
+
+            <!-- Right-aligned: System Monitor Chip (RAM & Multi-Core CPU) -->
+            <StatusBarItem DockPanel.Dock="Right" Margin="6,0,0,0" VerticalAlignment="Center">
+                <Border x:Name="SystemMonitorChip" Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="6,2" VerticalAlignment="Center" ToolTip="{Binding SystemMonitorToolTip}">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- RAM Section -->
+                        <TextBlock Text="💾" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                        <TextBlock Text="{Binding SystemRamText}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding RamBarFillBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+
+                        <Rectangle Width="1" Height="13" Fill="{DynamicResource BorderBrush}" Margin="0,0,6,0"/>
+
+                        <!-- CPU App & System Section -->
+                        <TextBlock Text="⚙️" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                        <TextBlock Text="{Binding CpuAppText}" FontSize="10.5" FontWeight="Bold" Foreground="{Binding CpuAppBarFillBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        <TextBlock Text="{Binding CpuSystemText}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+
+                        <!-- Multi-Core Equalizer Bars (Up to 16 Cores) -->
+                        <Border Background="#12000000" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="3" Padding="2,1" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Height="14">
+                                <Grid Width="3" Height="14" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore0Visible, Converter={StaticResource BoolToVis}}">
+                                    <Border Width="3" Height="{Binding CpuCore0Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore0Fill}"/>
+                                </Grid>
+                                <Grid Width="3" Height="14" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore1Visible, Converter={StaticResource BoolToVis}}">
+                                    <Border Width="3" Height="{Binding CpuCore1Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore1Fill}"/>
+                                </Grid>
+                                <Grid Width="3" Height="14" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore2Visible, Converter={StaticResource BoolToVis}}">
+                                    <Border Width="3" Height="{Binding CpuCore2Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore2Fill}"/>
+                                </Grid>
+                                <Grid Width="3" Height="14" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore3Visible, Converter={StaticResource BoolToVis}}">
+                                    <Border Width="3" Height="{Binding CpuCore3Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore3Fill}"/>
+                                </Grid>
+                                <Grid Width="3" Height="14" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore4Visible, Converter={StaticResource BoolToVis}}">
+                                    <Border Width="3" Height="{Binding CpuCore4Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore4Fill}"/>
+                                </Grid>
+                                <Grid Width="3" Height="14" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore5Visible, Converter={StaticResource BoolToVis}}">
+                                    <Border Width="3" Height="{Binding CpuCore5Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore5Fill}"/>
+                                </Grid>
+                                <Grid Width="3" Height="14" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore6Visible, Converter={StaticResource BoolToVis}}">
+                                    <Border Width="3" Height="{Binding CpuCore6Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore6Fill}"/>
+                                </Grid>
+                                <Grid Width="3" Height="14" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore7Visible, Converter={StaticResource BoolToVis}}">
+                                    <Border Width="3" Height="{Binding CpuCore7Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore7Fill}"/>
+                                </Grid>
+                                <Grid Width="3" Height="14" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore8Visible, Converter={StaticResource BoolToVis}}">
+                                    <Border Width="3" Height="{Binding CpuCore8Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore8Fill}"/>
+                                </Grid>
+                                <Grid Width="3" Height="14" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore9Visible, Converter={StaticResource BoolToVis}}">
+                                    <Border Width="3" Height="{Binding CpuCore9Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore9Fill}"/>
+                                </Grid>
+                                <Grid Width="3" Height="14" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore10Visible, Converter={StaticResource BoolToVis}}">
+                                    <Border Width="3" Height="{Binding CpuCore10Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore10Fill}"/>
+                                </Grid>
+                                <Grid Width="3" Height="14" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore11Visible, Converter={StaticResource BoolToVis}}">
+                                    <Border Width="3" Height="{Binding CpuCore11Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore11Fill}"/>
+                                </Grid>
+                                <Grid Width="3" Height="14" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore12Visible, Converter={StaticResource BoolToVis}}">
+                                    <Border Width="3" Height="{Binding CpuCore12Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore12Fill}"/>
+                                </Grid>
+                                <Grid Width="3" Height="14" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore13Visible, Converter={StaticResource BoolToVis}}">
+                                    <Border Width="3" Height="{Binding CpuCore13Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore13Fill}"/>
+                                </Grid>
+                                <Grid Width="3" Height="14" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore14Visible, Converter={StaticResource BoolToVis}}">
+                                    <Border Width="3" Height="{Binding CpuCore14Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore14Fill}"/>
+                                </Grid>
+                                <Grid Width="3" Height="14" Margin="0.5,0" VerticalAlignment="Bottom" Visibility="{Binding CpuCore15Visible, Converter={StaticResource BoolToVis}}">
+                                    <Border Width="3" Height="{Binding CpuCore15Height}" VerticalAlignment="Bottom" CornerRadius="1" Background="{Binding CpuCore15Fill}"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </StatusBarItem>
+
+            <!-- Right-aligned: Continuous Running Speed & Time Chip (pcs/s, EA/h, EA/day) -->
+            <StatusBarItem DockPanel.Dock="Right" Margin="6,0,0,0" VerticalAlignment="Center">
+                <Border x:Name="ContinuousTimeSpeedChip" Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="8,2" VerticalAlignment="Center" ToolTip="Tổng thời gian chạy và tốc độ trung bình toàn phiên từ lúc bấm Chạy liên tục">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="⚡" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        <TextBlock Text="{Binding ContinuousElapsedAndSpeedText}" FontWeight="Bold" FontSize="11" Foreground="#10B981" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </StatusBarItem>
+
+            <!-- Right-aligned: PLC Handshake Status Chip (Deterministic 24/7 Protocol) -->
+            <StatusBarItem DockPanel.Dock="Right" Margin="6,0,0,0" VerticalAlignment="Center">
+                <Border x:Name="PlcHandshakeStatusChip"
+                        Background="{Binding HandshakeStatusBackgroundBrush}"
+                        BorderBrush="{Binding HandshakeStatusBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="8,2"
+                        VerticalAlignment="Center"
+                        Cursor="Hand"
+                        ToolTip="{Binding HandshakeStatusToolTip}">
+                    <Border.InputBindings>
                         <MouseBinding MouseAction="LeftClick" Command="{Binding OpenPlcManagerCommand}"/>
-                    </TextBlock.InputBindings>
-                </TextBlock>
+                    </Border.InputBindings>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="🤝" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        <TextBlock Text="{Binding HandshakeStatusBadgeText}" FontWeight="Bold" FontSize="10.5" Foreground="{Binding HandshakeStatusForegroundBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+
+                        <!-- Mini Bit Indicators (RDY, BSY, DON, ACK, WORD) -->
+                        <Border Background="#15000000" CornerRadius="4" Padding="3,1" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Background="{Binding HandshakeRdyBrush}" CornerRadius="2" Padding="3,0.5" Margin="1,0" ToolTip="Vision Ready Tag (Y1/M101)">
+                                    <TextBlock Text="RDY" FontSize="8.5" FontWeight="Bold" Foreground="{Binding HandshakeRdyForeBrush}"/>
+                                </Border>
+                                <Border Background="{Binding HandshakeBsyBrush}" CornerRadius="2" Padding="3,0.5" Margin="1,0" ToolTip="Vision Busy Tag (Y2/M102)">
+                                    <TextBlock Text="BSY" FontSize="8.5" FontWeight="Bold" Foreground="{Binding HandshakeBsyForeBrush}"/>
+                                </Border>
+                                <Border Background="{Binding HandshakeDonBrush}" CornerRadius="2" Padding="3,0.5" Margin="1,0" ToolTip="Vision Done Tag (Y3/M103)">
+                                    <TextBlock Text="DON" FontSize="8.5" FontWeight="Bold" Foreground="{Binding HandshakeDonForeBrush}"/>
+                                </Border>
+                                <Border Background="{Binding HandshakeAckBrush}" CornerRadius="2" Padding="3,0.5" Margin="1,0" ToolTip="{Binding HandshakeAckToolTip}">
+                                    <TextBlock Text="ACK" FontSize="8.5" FontWeight="Bold" Foreground="{Binding HandshakeAckForeBrush}"/>
+                                </Border>
+                                <Border Background="{Binding HandshakeWordBrush}" CornerRadius="2" Padding="3,0.5" Margin="1,0" ToolTip="{Binding HandshakeWordToolTip}" Visibility="{Binding IsHandshakeWordIndicatorVisible, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="{Binding HandshakeWordText}" FontSize="8.5" FontWeight="Bold" Foreground="{Binding HandshakeWordForeBrush}"/>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
             </StatusBarItem>
-            <StatusBarItem HorizontalAlignment="Right">
-                <TextBlock Text="{Binding TotalExecutionTimeMs, StringFormat='{}Total Time: {0} ms'}" Foreground="#4CAF50" FontWeight="SemiBold" />
+
+            <!-- Left-aligned: StatusBarText fills remaining space -->
+            <StatusBarItem VerticalAlignment="Center">
+                <TextBlock Text="{Binding StatusBarText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
             </StatusBarItem>
         </StatusBar>
 </Grid>

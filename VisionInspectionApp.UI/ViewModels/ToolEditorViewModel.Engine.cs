@@ -3162,6 +3162,113 @@ namespace VisionInspectionApp.UI.ViewModels
             }
         }
 
+        private static BitmapSource? _cachedStaticNgImage;
+        private static readonly object _staticNgImageLock = new();
+
+        public static BitmapSource GetOrCreateStaticNgImage()
+        {
+            if (_cachedStaticNgImage != null)
+            {
+                return _cachedStaticNgImage;
+            }
+
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.CheckAccess())
+            {
+                return dispatcher.Invoke(GetOrCreateStaticNgImage);
+            }
+
+            lock (_staticNgImageLock)
+            {
+                if (_cachedStaticNgImage != null)
+                {
+                    return _cachedStaticNgImage;
+                }
+
+                const int width = 1280;
+                const int height = 720;
+                var visual = new DrawingVisual();
+                using (var dc = visual.RenderOpen())
+                {
+                    // Nền tối công nghiệp
+                    dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(15, 23, 42)), null, new System.Windows.Rect(0, 0, width, height));
+
+                    // Quầng sáng đỏ cảnh báo
+                    dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(40, 239, 68, 68)), null, new System.Windows.Point(width / 2.0, 310), 210, 210);
+
+                    // Vòng tròn màu đỏ nổi bật
+                    var redBrush = new SolidColorBrush(Color.FromRgb(220, 38, 38));
+                    var borderPen = new Pen(new SolidColorBrush(Color.FromRgb(248, 113, 113)), 10);
+                    dc.DrawEllipse(redBrush, borderPen, new System.Windows.Point(width / 2.0, 310), 150, 150);
+
+                    // Chữ "NG" thật to ở giữa
+                    var typefaceBold = new Typeface(new FontFamily("Segoe UI, Arial, sans-serif"), FontStyles.Normal, FontWeights.ExtraBold, FontStretches.Normal);
+                    var ngText = new FormattedText(
+                        "NG",
+                        CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,
+                        typefaceBold,
+                        150,
+                        Brushes.White,
+                        1.0);
+                    dc.DrawText(ngText, new System.Windows.Point((width - ngText.Width) / 2.0, 310 - ngText.Height / 2.0));
+
+                    // Tiêu đề trạng thái trên cùng
+                    var topText = new FormattedText(
+                        "⛔ PLC STOP • ERROR ACTIVE",
+                        CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,
+                        typefaceBold,
+                        16,
+                        new SolidColorBrush(Color.FromRgb(248, 113, 113)),
+                        1.0);
+                    dc.DrawText(topText, new System.Windows.Point((width - topText.Width) / 2.0, 65));
+
+                    // Nhãn NG bên dưới
+                    var failText = new FormattedText(
+                        "PHÁT HIỆN LỖI (NG)",
+                        CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,
+                        typefaceBold,
+                        32,
+                        new SolidColorBrush(Color.FromRgb(248, 113, 113)),
+                        1.0);
+                    dc.DrawText(failText, new System.Windows.Point((width - failText.Width) / 2.0, 500));
+
+                    // Chú thích trạng thái
+                    var typefaceRegular = new Typeface(new FontFamily("Segoe UI, Arial, sans-serif"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+                    var hintText = new FormattedText(
+                        "Render Canvas: TẮT • Trạng thái ảnh thay thế theo nấc đã chọn trên thanh Queue 20 nấc",
+                        CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,
+                        typefaceRegular,
+                        17,
+                        new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                        1.0);
+                    dc.DrawText(hintText, new System.Windows.Point((width - hintText.Width) / 2.0, 560));
+                }
+
+                var rtb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+                rtb.Render(visual);
+
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(rtb));
+                using var ms = new MemoryStream();
+                encoder.Save(ms);
+                ms.Position = 0;
+
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.StreamSource = ms;
+                bmp.EndInit();
+                bmp.Freeze();
+
+                _cachedStaticNgImage = bmp;
+                return bmp;
+            }
+        }
+
         private void SetStaticOkPreview()
         {
             var okImg = GetOrCreateStaticOkImage();
@@ -3173,6 +3280,92 @@ namespace VisionInspectionApp.UI.ViewModels
             FinalPreviewImage = okImg;
             FinalOverlayItems = null;
             _finalPreviewDirty = false;
+        }
+
+        private void SetStaticNgPreview()
+        {
+            var ngImg = GetOrCreateStaticNgImage();
+            if (!ReferenceEquals(SelectedNodePreviewImage, ngImg))
+            {
+                SelectedNodePreviewImage = ngImg;
+            }
+            SelectedNodeOverlayItems = null;
+            FinalPreviewImage = ngImg;
+            FinalOverlayItems = null;
+            _finalPreviewDirty = false;
+        }
+
+        private bool? TryGetSelectedRecentSlotIsOk()
+        {
+            int idx = SelectedRecentSlotIndex;
+            if (idx < 0 || idx >= 20)
+            {
+                return null;
+            }
+
+            lock (_recentPartsLock)
+            {
+                if (idx < _recentPartItems.Count)
+                {
+                    return _recentPartItems[idx].IsOk;
+                }
+            }
+
+            return null;
+        }
+
+        private bool ShouldAllowCanvasRender()
+        {
+            if (EnableCanvasRendering) return true;
+            if (!IsRunningContinuous) return false;
+            if (IsPlcStopActive && IsPlcErrorActive) return false;
+            if (IsPlcRunActive && !IsPlcErrorActive) return false;
+            return _lastRun != null && !_lastRun.Pass;
+        }
+
+        /// <summary>
+        /// Áp dụng hiển thị ảnh thay thế OK/NG trên preview bên trái khi đang chạy liên tục và bỏ chọn Render Canvas.
+        /// Trả về true nếu đã xử lý bằng ảnh thay thế (không cần render canvas); trả về false nếu cần render canvas thật.
+        /// </summary>
+        internal bool ApplyContinuousNoRenderPreview()
+        {
+            if (EnableCanvasRendering || !IsRunningContinuous)
+            {
+                return false;
+            }
+
+            // 1. PLC đang STOP và tag ERROR đang ON -> hiển thị ảnh thay thế OK/NG theo đúng nấc đã chọn trên thanh Queue 20 nấc
+            if (IsPlcStopActive && IsPlcErrorActive)
+            {
+                bool? selectedSlotIsOk = TryGetSelectedRecentSlotIsOk();
+                bool showOk = selectedSlotIsOk ?? (_lastRun == null || _lastRun.Pass);
+                if (showOk)
+                {
+                    SetStaticOkPreview();
+                }
+                else
+                {
+                    SetStaticNgPreview();
+                }
+                return true;
+            }
+
+            // 2. PLC đang RUN và không có lỗi (ERROR OFF) -> hiển thị ảnh thay thế OK của con hàng hiện tại thời gian thực
+            if (IsPlcRunActive && !IsPlcErrorActive)
+            {
+                SetStaticOkPreview();
+                return true;
+            }
+
+            // 3. Mặc định (chưa kết nối PLC / chưa cấu hình tag trạng thái / IDLE / STOP không lỗi):
+            // Pass -> ảnh thay thế OK; NG -> cho phép render canvas lỗi
+            if (_lastRun == null || _lastRun.Pass)
+            {
+                SetStaticOkPreview();
+                return true;
+            }
+
+            return false;
         }
 
         private void UpdateContinuousStats()
@@ -3284,14 +3477,10 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 if (IsRunningContinuous)
                 {
-                    if (_lastRun != null && !_lastRun.Pass)
+                    if (!ApplyContinuousNoRenderPreview())
                     {
                         _finalPreviewDirty = true;
                         RefreshPreviews();
-                    }
-                    else
-                    {
-                        SetStaticOkPreview();
                     }
                 }
                 else
@@ -3944,7 +4133,7 @@ namespace VisionInspectionApp.UI.ViewModels
                         UpdateContinuousStats();
                         if (!EnableCanvasRendering)
                         {
-                            SetStaticOkPreview();
+                            ApplyContinuousNoRenderPreview();
                         }
                     }
                     else
@@ -5687,8 +5876,7 @@ namespace VisionInspectionApp.UI.ViewModels
         /// </summary>
         public void SchedulePreprocessPreviewUpdate()
         {
-            bool canRender = EnableCanvasRendering || (IsRunningContinuous && _lastRun != null && !_lastRun.Pass);
-            if (!canRender)
+            if (!ShouldAllowCanvasRender())
             {
                 return;
             }
@@ -5848,20 +6036,16 @@ namespace VisionInspectionApp.UI.ViewModels
                 return;
             }
 
-            bool isContinuous = IsRunningContinuous;
-            bool isCurrentNg = _lastRun != null && !_lastRun.Pass;
-
             if (!EnableCanvasRendering)
             {
                 CancelPendingRefresh();
-                if (isContinuous)
+                if (IsRunningContinuous)
                 {
-                    if (!isCurrentNg)
+                    if (ApplyContinuousNoRenderPreview())
                     {
-                        SetStaticOkPreview();
                         return;
                     }
-                    // Nếu là con NG khi chạy liên tục, cho phép tiếp tục luồng bên dưới để dựng preview NG
+                    // Nếu cần render canvas cho con NG (chế độ mặc định), cho phép tiếp tục luồng bên dưới
                 }
                 else
                 {
@@ -5960,19 +6144,15 @@ namespace VisionInspectionApp.UI.ViewModels
         /// </summary>
         private void RefreshPreviewsCore()
         {
-            bool isContinuous = IsRunningContinuous;
-            bool isCurrentNg = _lastRun != null && !_lastRun.Pass;
-
             if (!EnableCanvasRendering)
             {
-                if (isContinuous)
+                if (IsRunningContinuous)
                 {
-                    if (!isCurrentNg)
+                    if (ApplyContinuousNoRenderPreview())
                     {
-                        SetStaticOkPreview();
                         return;
                     }
-                    // Nếu là con NG khi chạy liên tục, cho phép tiếp tục luồng bên dưới để dựng preview NG
+                    // Nếu cần render canvas cho con NG (chế độ mặc định), cho phép tiếp tục luồng bên dưới
                 }
                 else
                 {
@@ -6171,8 +6351,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
         private void RefreshFinalPreview(Mat snap)
         {
-            bool canRender = EnableCanvasRendering || (IsRunningContinuous && _lastRun != null && !_lastRun.Pass);
-            if (!canRender)
+            if (!ShouldAllowCanvasRender())
             {
                 FinalPreviewImage = null;
                 _cachedFinalPreviewImage = null;
@@ -6242,8 +6421,7 @@ namespace VisionInspectionApp.UI.ViewModels
     
         private void RefreshSelectedPreview(Mat snap)
         {
-            bool canRender = EnableCanvasRendering || (IsRunningContinuous && _lastRun != null && !_lastRun.Pass);
-            if (!canRender)
+            if (!ShouldAllowCanvasRender())
             {
                 SelectedNodePreviewImage = null;
                 SelectedNodeOverlayItems = null;

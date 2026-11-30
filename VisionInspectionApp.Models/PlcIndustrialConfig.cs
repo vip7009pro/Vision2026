@@ -356,6 +356,47 @@ public sealed class IndustrialHandshakeConfig : INotifyPropertyChanged
     }
 
     /// <summary>
+    /// Tag bit trạng thái PLC Đang chạy (RUN). Khi = 1: máy/băng tải đang chạy.
+    /// </summary>
+    private string _plcRunTagName = "";
+    public string PlcRunTagName
+    {
+        get => _plcRunTagName;
+        set { if (_plcRunTagName != value) { _plcRunTagName = value; OnPropertyChanged(); } }
+    }
+
+    /// <summary>
+    /// Tag bit trạng thái PLC Chờ (IDLE / Standby). Khi = 1: máy đang chờ sẵn sàng.
+    /// </summary>
+    private string _plcIdleTagName = "";
+    public string PlcIdleTagName
+    {
+        get => _plcIdleTagName;
+        set { if (_plcIdleTagName != value) { _plcIdleTagName = value; OnPropertyChanged(); } }
+    }
+
+    /// <summary>
+    /// Tag bit trạng thái PLC Dừng (STOP). Khi = 1: máy/băng tải đang dừng.
+    /// </summary>
+    private string _plcStopTagName = "";
+    public string PlcStopTagName
+    {
+        get => _plcStopTagName;
+        set { if (_plcStopTagName != value) { _plcStopTagName = value; OnPropertyChanged(); } }
+    }
+
+    /// <summary>
+    /// Tag bit trạng thái PLC Báo lỗi (ERROR). Khi = 1 kết hợp STOP trong chế độ chạy liên tục (bỏ Render Canvas),
+    /// preview bên trái hiển thị ảnh thay thế OK/NG theo đúng trạng thái của nấc đã chọn trên thanh queue 20 nấc.
+    /// </summary>
+    private string _plcErrorTagName = "";
+    public string PlcErrorTagName
+    {
+        get => _plcErrorTagName;
+        set { if (_plcErrorTagName != value) { _plcErrorTagName = value; OnPropertyChanged(); } }
+    }
+
+    /// <summary>
     /// Kiểm tra xem cấu hình Handshake có chứa ít nhất một TagName hợp lệ hay không.
     /// </summary>
     public bool HasConfiguredTags()
@@ -364,7 +405,11 @@ public sealed class IndustrialHandshakeConfig : INotifyPropertyChanged
                         !string.IsNullOrWhiteSpace(BusyTagName) ||
                         !string.IsNullOrWhiteSpace(DoneTagName) ||
                         !string.IsNullOrWhiteSpace(PlcAckTagName) ||
-                        !string.IsNullOrWhiteSpace(ResetQueueTagName);
+                        !string.IsNullOrWhiteSpace(ResetQueueTagName) ||
+                        !string.IsNullOrWhiteSpace(PlcRunTagName) ||
+                        !string.IsNullOrWhiteSpace(PlcIdleTagName) ||
+                        !string.IsNullOrWhiteSpace(PlcStopTagName) ||
+                        !string.IsNullOrWhiteSpace(PlcErrorTagName);
 
         bool hasBitResult = !string.IsNullOrWhiteSpace(PassTagName) ||
                             !string.IsNullOrWhiteSpace(NgTagName);
@@ -478,6 +523,10 @@ public sealed class IndustrialHandshakeConfig : INotifyPropertyChanged
         NgNumericValue = other.NgNumericValue;
         IdleNumericValue = other.IdleNumericValue;
         ClearResultWordOnReady = other.ClearResultWordOnReady;
+        PlcRunTagName = other.PlcRunTagName;
+        PlcIdleTagName = other.PlcIdleTagName;
+        PlcStopTagName = other.PlcStopTagName;
+        PlcErrorTagName = other.PlcErrorTagName;
     }
 }
 

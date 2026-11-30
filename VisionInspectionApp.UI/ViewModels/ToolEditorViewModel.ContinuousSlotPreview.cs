@@ -355,6 +355,11 @@ public sealed partial class ToolEditorViewModel
         }
 
         UpdateRecentPartsVisuals();
+
+        if (IsRunningContinuous && !EnableCanvasRendering && IsPlcStopActive && IsPlcErrorActive)
+        {
+            ApplyContinuousNoRenderPreview();
+        }
     }
 
     public void UnpinRecentSlot()
@@ -443,6 +448,11 @@ public sealed partial class ToolEditorViewModel
         }
 
         UpdateRecentPartsVisuals();
+
+        if (IsRunningContinuous && !EnableCanvasRendering && IsPlcStopActive && IsPlcErrorActive)
+        {
+            ApplyContinuousNoRenderPreview();
+        }
     }
 
     private void SyncRecentSlotPreviewFromCurrentSelection(bool autoFit)
@@ -487,6 +497,11 @@ public sealed partial class ToolEditorViewModel
 
     private void HandleRecentPartHistoryUpdatedAfterPush()
     {
+        if (IsRunningContinuous && !EnableCanvasRendering && IsPlcStopActive && IsPlcErrorActive)
+        {
+            DispatchSlotPreviewUiUpdate(() => ApplyContinuousNoRenderPreview());
+        }
+
         bool isPinned = IsPinnedRecentSlot;
         int targetIndex = isPinned ? PinnedRecentSlotIndex : SelectedRecentSlotIndex;
         if (targetIndex < 0 || targetIndex >= 20)

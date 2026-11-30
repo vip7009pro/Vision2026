@@ -406,6 +406,39 @@
                                 </Grid>
                             </StackPanel>
                         </Border>
+
+                        <!-- Card Cấu hình 4 Tag Bit Trạng Thái PLC (RUN / IDLE / STOP / ERROR) -->
+                        <Border Style="{StaticResource IndustrialCardBorder}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="🚦 Tag Bit Trạng Thái PLC Hiện Tại (RUN / IDLE / STOP / ERROR)" FontWeight="Bold" FontSize="13" Foreground="#10B981" Margin="0,0,0,6"/>
+                                <TextBlock Text="Cấu hình 4 bit trạng thái đọc từ PLC để hiển thị 3 chip màu (Đang chạy / Idle / Dừng) trên thanh công cụ Tool Editor và tự động đồng bộ ảnh thay thế OK/NG ở chế độ Chạy liên tục khi bỏ chọn Render Canvas." FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="195"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="195"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="🟢 Tag PLC Đang Chạy (RUN):" Style="{StaticResource IndustrialFieldLabel}"/>
+                                    <ComboBox x:Name="CmbHandshakePlcRunTag" Grid.Row="0" Grid.Column="1" ItemsSource="{Binding AvailableTagNames}" Text="{Binding Handshake.PlcRunTagName, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="True" StaysOpenOnEdit="True" MaxDropDownHeight="220" Margin="2" ToolTip="Bit trạng thái PLC Đang chạy (RUN). Khi = 1: chip Đang chạy sáng màu xanh lá; nếu không có lỗi (ERROR = 0) và bỏ chọn Render Canvas khi chạy liên tục, preview bên trái hiển thị ảnh thay thế OK thời gian thực."/>
+
+                                    <TextBlock Grid.Row="0" Grid.Column="2" Text="🟡 Tag PLC Chờ (IDLE):" Style="{StaticResource IndustrialFieldLabel}" Margin="12,4,8,4"/>
+                                    <ComboBox x:Name="CmbHandshakePlcIdleTag" Grid.Row="0" Grid.Column="3" ItemsSource="{Binding AvailableTagNames}" Text="{Binding Handshake.PlcIdleTagName, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="True" StaysOpenOnEdit="True" MaxDropDownHeight="220" Margin="2" ToolTip="Bit trạng thái PLC Chờ (IDLE / Standby). Khi = 1: chip Idle sáng màu vàng cam."/>
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="🔴 Tag PLC Dừng (STOP):" Style="{StaticResource IndustrialFieldLabel}"/>
+                                    <ComboBox x:Name="CmbHandshakePlcStopTag" Grid.Row="1" Grid.Column="1" ItemsSource="{Binding AvailableTagNames}" Text="{Binding Handshake.PlcStopTagName, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="True" StaysOpenOnEdit="True" MaxDropDownHeight="220" Margin="2" ToolTip="Bit trạng thái PLC Dừng (STOP). Khi = 1: chip Dừng sáng màu đỏ."/>
+
+                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="⚠️ Tag PLC Lỗi (ERROR):" Style="{StaticResource IndustrialFieldLabel}" Margin="12,4,8,4"/>
+                                    <ComboBox x:Name="CmbHandshakePlcErrorTag" Grid.Row="1" Grid.Column="3" ItemsSource="{Binding AvailableTagNames}" Text="{Binding Handshake.PlcErrorTagName, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="True" StaysOpenOnEdit="True" MaxDropDownHeight="220" Margin="2" ToolTip="Bit trạng thái PLC Lỗi (ERROR). Khi STOP = 1 và ERROR = 1 ở chế độ chạy liên tục (bỏ chọn Render Canvas), preview bên trái hiển thị ảnh thay thế OK/NG theo đúng trạng thái của nấc đã chọn trên thanh queue 20 nấc."/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

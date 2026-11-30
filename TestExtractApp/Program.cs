@@ -248,6 +248,12 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && (args[0].Equals("plc-layout", StringComparison.OrdinalIgnoreCase) || args[0].Equals("plc-status", StringComparison.OrdinalIgnoreCase)))
+        {
+            ToolEditorLayoutAndPlcStatusTests.RunAllTests();
+            return;
+        }
+
         HikApiTest.PrintApi();
         CameraTest.TestCameraParametersJobSerialization();
         CameraTest.TestNativeMatPoolAndMetadata();
