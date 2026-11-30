@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using VisionInspectionApp.Models;
 
 namespace VisionInspectionApp.Application.Services;
@@ -17,7 +18,8 @@ public static class InspectionLogExporter
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         WriteIndented = true,
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
     };
 
     /// <summary>
@@ -79,16 +81,16 @@ public static class InspectionLogExporter
                     foreach (var m in part.Measurements)
                     {
                         sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                            "{0},{1},{2},{3},{4},{5:F3},{6:F3},{7:F3},{8:F3},{9},{10},{11}",
+                            "{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11}",
                             part.PartIndex,
                             part.FormattedTimestamp,
                             part.StatusText,
                             EscapeCsv(m.ItemName),
                             EscapeCsv(m.ToolType),
-                            m.Nominal,
-                            m.Lsl,
-                            m.Usl,
-                            m.MeasuredValue,
+                            FormatCsvNumber(m.Nominal),
+                            FormatCsvNumber(m.Lsl),
+                            FormatCsvNumber(m.Usl),
+                            FormatCsvNumber(m.MeasuredValue),
                             EscapeCsv(m.Unit),
                             m.Judge,
                             EscapeCsv(part.DetailedReason)));
@@ -211,17 +213,17 @@ public static class InspectionLogExporter
                     {
                         string itemJudgeStyle = m.Pass ? "CellPass" : "CellFail";
                         sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                            "   <Row><Cell ss:StyleID=\"Center\"><Data ss:Type=\"Number\">{0}</Data></Cell><Cell ss:StyleID=\"Center\"><Data ss:Type=\"String\">{1}</Data></Cell><Cell ss:StyleID=\"{2}\"><Data ss:Type=\"String\">{3}</Data></Cell><Cell><Data ss:Type=\"String\">{4}</Data></Cell><Cell><Data ss:Type=\"String\">{5}</Data></Cell><Cell ss:StyleID=\"Number\"><Data ss:Type=\"Number\">{6:F3}</Data></Cell><Cell ss:StyleID=\"Number\"><Data ss:Type=\"Number\">{7:F3}</Data></Cell><Cell ss:StyleID=\"Number\"><Data ss:Type=\"Number\">{8:F3}</Data></Cell><Cell ss:StyleID=\"Number\"><Data ss:Type=\"Number\">{9:F3}</Data></Cell><Cell ss:StyleID=\"Center\"><Data ss:Type=\"String\">{10}</Data></Cell><Cell ss:StyleID=\"{11}\"><Data ss:Type=\"String\">{12}</Data></Cell><Cell><Data ss:Type=\"String\">{13}</Data></Cell></Row>",
+                            "   <Row><Cell ss:StyleID=\"Center\"><Data ss:Type=\"Number\">{0}</Data></Cell><Cell ss:StyleID=\"Center\"><Data ss:Type=\"String\">{1}</Data></Cell><Cell ss:StyleID=\"{2}\"><Data ss:Type=\"String\">{3}</Data></Cell><Cell><Data ss:Type=\"String\">{4}</Data></Cell><Cell><Data ss:Type=\"String\">{5}</Data></Cell>{6}{7}{8}{9}<Cell ss:StyleID=\"Center\"><Data ss:Type=\"String\">{10}</Data></Cell><Cell ss:StyleID=\"{11}\"><Data ss:Type=\"String\">{12}</Data></Cell><Cell><Data ss:Type=\"String\">{13}</Data></Cell></Row>",
                             part.PartIndex,
                             part.FormattedTimestamp,
                             partJudgeStyle,
                             part.StatusText,
                             EscapeXml(m.ItemName),
                             EscapeXml(m.ToolType),
-                            m.Nominal,
-                            m.Lsl,
-                            m.Usl,
-                            m.MeasuredValue,
+                            FormatExcelNumberCell(m.Nominal),
+                            FormatExcelNumberCell(m.Lsl),
+                            FormatExcelNumberCell(m.Usl),
+                            FormatExcelNumberCell(m.MeasuredValue),
                             EscapeXml(m.Unit),
                             itemJudgeStyle,
                             m.Judge,
@@ -238,6 +240,16 @@ public static class InspectionLogExporter
 
         File.WriteAllText(filePath, sb.ToString(), Encoding.UTF8);
     }
+
+    private static string FormatCsvNumber(double value) =>
+        double.IsNaN(value) || double.IsInfinity(value)
+            ? "N/A"
+            : value.ToString("F3", CultureInfo.InvariantCulture);
+
+    private static string FormatExcelNumberCell(double value) =>
+        double.IsNaN(value) || double.IsInfinity(value)
+            ? "<Cell ss:StyleID=\"Center\"><Data ss:Type=\"String\">N/A</Data></Cell>"
+            : string.Format(CultureInfo.InvariantCulture, "<Cell ss:StyleID=\"Number\"><Data ss:Type=\"Number\">{0:F3}</Data></Cell>", value);
 
     private static string EscapeCsv(string? input)
     {

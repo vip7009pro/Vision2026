@@ -64,11 +64,14 @@ public sealed class InspectionItemMeasurement
     public bool Pass { get; set; } = true;
     public string Judge => Pass ? "OK" : "NG";
 
-    public string FormattedNominal => $"{Nominal:F3}";
-    public string FormattedLsl => $"{Lsl:F3}";
-    public string FormattedUsl => $"{Usl:F3}";
-    public string FormattedValue => $"{MeasuredValue:F3}";
-    public string FormattedTolerance => $"+{TolPlus:F3} / -{Math.Abs(TolMinus):F3}";
+    public string FormattedNominal => FormatDouble(Nominal);
+    public string FormattedLsl => FormatDouble(Lsl);
+    public string FormattedUsl => FormatDouble(Usl);
+    public string FormattedValue => FormatDouble(MeasuredValue, "N/A");
+    public string FormattedTolerance => $"+{FormatDouble(TolPlus)} / -{FormatDouble(Math.Abs(TolMinus))}";
+
+    private static string FormatDouble(double value, string invalidText = "-") =>
+        double.IsNaN(value) || double.IsInfinity(value) ? invalidText : $"{value:F3}";
 }
 
 /// <summary>

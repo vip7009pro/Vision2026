@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
@@ -16,15 +17,36 @@ namespace VisionInspectionApp.Application.Services;
 /// </summary>
 public sealed class InspectionLogService : IInspectionLogService
 {
-    private static readonly string HistoryDir = Path.Combine(
+    private static readonly string DefaultHistoryDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "VisionInspectionApp", "History");
 
-    private static readonly string SessionsIndexFile = Path.Combine(HistoryDir, "sessions_index.json");
+    /// <summary>
+    /// Cho phép tuần tự hóa / giải tuần tự hóa <see cref="double.NaN"/>, <see cref="double.PositiveInfinity"/>,
+    /// <see cref="double.NegativeInfinity"/> — các tool đo (Distance/Angle/EdgePair/LinePair/Diameter...) trả về
+    /// <c>double.NaN</c> khi không tìm thấy đối tượng (NG). Thiếu tùy chọn này sẽ làm <see cref="JsonSerializer"/>
+    /// ném <see cref="ArgumentException"/> khiến toàn bộ file <c>parts_&lt;sessionId&gt;.json</c> không bao giờ được ghi.
+    /// </summary>
+    private static readonly JsonSerializerOptions PartsJsonOptions = new()
+    {
+        WriteIndented = false,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
+    };
+
+    private static readonly JsonSerializerOptions IndexJsonOptions = new()
+    {
+        WriteIndented = true,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
+    };
+
+    private readonly string _historyDir;
+    private readonly string _sessionsIndexFile;
 
     private readonly ConcurrentDictionary<string, InspectionSessionRecord> _sessions = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, List<InspectionPartRecord>> _partsCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _dirtySessions = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
+    private readonly object _ioLock = new();
 
     private InspectionSessionRecord? _currentSession;
     private Channel<InspectionPartEnvelope>? _logChannel;
@@ -37,18 +59,28 @@ public sealed class InspectionLogService : IInspectionLogService
     /// <summary>Số thứ tự part cuối cùng đã được Background Worker xử lý xong.</summary>
     private long _processedSequence;
 
+    private DateTime _lastPeriodicFlushUtc = DateTime.UtcNow;
+    private int _partsSinceLastFlush;
+
     public InspectionSessionRecord? CurrentSession => _currentSession;
 
     public event EventHandler<InspectionSessionRecord>? SessionUpdated;
     public event EventHandler<InspectionPartRecord>? PartLogged;
 
-    public InspectionLogService()
+    public InspectionLogService() : this(DefaultHistoryDir)
     {
+    }
+
+    public InspectionLogService(string historyDir)
+    {
+        _historyDir = string.IsNullOrWhiteSpace(historyDir) ? DefaultHistoryDir : historyDir;
+        _sessionsIndexFile = Path.Combine(_historyDir, "sessions_index.json");
+
         try
         {
-            if (!Directory.Exists(HistoryDir))
+            if (!Directory.Exists(_historyDir))
             {
-                Directory.CreateDirectory(HistoryDir);
+                Directory.CreateDirectory(_historyDir);
             }
             LoadSessionsIndex();
         }
@@ -83,16 +115,29 @@ public sealed class InspectionLogService : IInspectionLogService
                 {
                     while (await reader.WaitToReadAsync(token))
                     {
+                        int lastSessionTotal = 0;
                         while (reader.TryRead(out var env))
                         {
                             try
                             {
-                                ProcessPartEnvelope(env);
+                                lastSessionTotal = ProcessPartEnvelope(env);
+                                if (_partsSinceLastFlush >= 100 && (DateTime.UtcNow - _lastPeriodicFlushUtc).TotalSeconds >= 5.0)
+                                {
+                                    FlushDirtySessionsToDisk();
+                                }
                             }
                             catch (Exception ex)
                             {
                                 System.Diagnostics.Debug.WriteLine($"[InspectionLogWorker] Process error: {ex.Message}");
                             }
+                        }
+
+                        // Khi burst vừa xả xong: flush định kỳ (mỗi 3s hoặc phiên nhỏ <= 20 con hàng)
+                        // để tránh mất dữ liệu chi tiết nếu ứng dụng bị tắt đột ngột giữa ca chạy.
+                        if (!_dirtySessions.IsEmpty &&
+                            ((DateTime.UtcNow - _lastPeriodicFlushUtc).TotalSeconds >= 3.0 || lastSessionTotal <= 20))
+                        {
+                            FlushDirtySessionsToDisk();
                         }
                     }
                 }
@@ -108,12 +153,13 @@ public sealed class InspectionLogService : IInspectionLogService
         }, token);
     }
 
-    private void ProcessPartEnvelope(InspectionPartEnvelope env)
+    private int ProcessPartEnvelope(InspectionPartEnvelope env)
     {
+        int sessionTotal = 0;
         try
         {
             var session = _sessions.TryGetValue(env.SessionId, out var s) ? s : null;
-            if (session == null) return;
+            if (session == null) return 0;
 
             var part = ExtractPartRecord(env.SessionId, env.PartIndex, env.Result, env.Config);
 
@@ -125,7 +171,11 @@ public sealed class InspectionLogService : IInspectionLogService
                 session.TotalParts++;
                 if (part.Pass) session.PassParts++;
                 else session.FailParts++;
+                sessionTotal = session.TotalParts;
             }
+
+            _dirtySessions[env.SessionId] = 1;
+            Interlocked.Increment(ref _partsSinceLastFlush);
 
             PartLogged?.Invoke(this, part);
             SessionUpdated?.Invoke(this, session);
@@ -137,10 +187,45 @@ public sealed class InspectionLogService : IInspectionLogService
             // (Channel có SingleReader => thứ tự xử lý trùng với thứ tự enqueue.)
             Interlocked.Exchange(ref _processedSequence, env.Sequence);
         }
+
+        return sessionTotal;
+    }
+
+    private void FlushDirtySessionsToDisk()
+    {
+        try
+        {
+            var dirtyIds = _dirtySessions.Keys.ToList();
+            if (dirtyIds.Count == 0) return;
+
+            foreach (var sessionId in dirtyIds)
+            {
+                _dirtySessions.TryRemove(sessionId, out _);
+                SaveSessionPartsToDisk(sessionId);
+            }
+
+            SaveSessionsIndex();
+            _lastPeriodicFlushUtc = DateTime.UtcNow;
+            Interlocked.Exchange(ref _partsSinceLastFlush, 0);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[InspectionLogService] Periodic flush error: {ex.Message}");
+        }
     }
 
     public Task<InspectionSessionRecord> StartSessionAsync(string productName, string jobFilePath, string material = "-")
     {
+        // Nếu vẫn còn phiên cũ chưa chốt, lưu toàn bộ parts của phiên cũ trước khi mở phiên mới
+        var previousSession = _currentSession;
+        if (previousSession != null && previousSession.IsRunning)
+        {
+            previousSession.EndTime ??= DateTime.Now;
+            previousSession.IsRunning = false;
+            SaveSessionPartsToDisk(previousSession.Id);
+            _dirtySessions.TryRemove(previousSession.Id, out _);
+        }
+
         string resolvedProdName = productName;
         if (string.IsNullOrWhiteSpace(resolvedProdName) || resolvedProdName.Equals("Chưa gán", StringComparison.OrdinalIgnoreCase) || resolvedProdName.Equals("Sản phẩm Vision", StringComparison.OrdinalIgnoreCase))
         {
@@ -203,6 +288,7 @@ public sealed class InspectionLogService : IInspectionLogService
         }
 
         // Lưu dữ liệu parts của session ra đĩa
+        _dirtySessions.TryRemove(session.Id, out _);
         SaveSessionPartsToDisk(session.Id);
         SaveSessionsIndex();
 
@@ -253,24 +339,27 @@ public sealed class InspectionLogService : IInspectionLogService
         return Task.FromResult<IReadOnlyList<InspectionSessionRecord>>(list);
     }
 
-    public Task<IReadOnlyList<InspectionPartRecord>> GetPartsForSessionAsync(string sessionId)
+    public async Task<IReadOnlyList<InspectionPartRecord>> GetPartsForSessionAsync(string sessionId)
     {
         if (string.IsNullOrEmpty(sessionId))
-            return Task.FromResult<IReadOnlyList<InspectionPartRecord>>(Array.Empty<InspectionPartRecord>());
+            return Array.Empty<InspectionPartRecord>();
 
         if (_partsCache.TryGetValue(sessionId, out var cachedList))
         {
             lock (_lock)
             {
-                return Task.FromResult<IReadOnlyList<InspectionPartRecord>>(cachedList.ToList());
+                return cachedList.ToList();
             }
         }
 
-        // Đọc từ file đĩa nếu chưa nạp vào cache
-        var diskList = LoadSessionPartsFromDisk(sessionId);
-        _partsCache[sessionId] = diskList;
+        // Đọc từ file đĩa trên background thread nếu chưa nạp vào cache (tránh đơ UI khi phiên lớn)
+        var diskList = await Task.Run(() => LoadSessionPartsFromDisk(sessionId)).ConfigureAwait(false);
+        if (diskList.Count > 0)
+        {
+            _partsCache[sessionId] = diskList;
+        }
 
-        return Task.FromResult<IReadOnlyList<InspectionPartRecord>>(diskList);
+        return diskList.ToList();
     }
 
     public Task<bool> DeleteSessionAsync(string sessionId)
@@ -279,10 +368,11 @@ public sealed class InspectionLogService : IInspectionLogService
 
         _sessions.TryRemove(sessionId, out _);
         _partsCache.TryRemove(sessionId, out _);
+        _dirtySessions.TryRemove(sessionId, out _);
 
         try
         {
-            string sessionFile = Path.Combine(HistoryDir, $"parts_{sessionId}.json");
+            string sessionFile = Path.Combine(_historyDir, $"parts_{sessionId}.json");
             if (File.Exists(sessionFile))
             {
                 File.Delete(sessionFile);
@@ -290,8 +380,9 @@ public sealed class InspectionLogService : IInspectionLogService
             SaveSessionsIndex();
             return Task.FromResult(true);
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"[InspectionLogService] Delete session error: {ex.Message}");
             return Task.FromResult(false);
         }
     }
@@ -300,17 +391,24 @@ public sealed class InspectionLogService : IInspectionLogService
     {
         _sessions.Clear();
         _partsCache.Clear();
+        _dirtySessions.Clear();
 
         try
         {
-            if (Directory.Exists(HistoryDir))
+            lock (_ioLock)
             {
-                Directory.Delete(HistoryDir, true);
-                Directory.CreateDirectory(HistoryDir);
+                if (Directory.Exists(_historyDir))
+                {
+                    Directory.Delete(_historyDir, true);
+                    Directory.CreateDirectory(_historyDir);
+                }
             }
             SaveSessionsIndex();
         }
-        catch { }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[InspectionLogService] ClearAllHistory error: {ex.Message}");
+        }
 
         return Task.CompletedTask;
     }
@@ -564,11 +662,11 @@ public sealed class InspectionLogService : IInspectionLogService
 
     private void LoadSessionsIndex()
     {
-        if (!File.Exists(SessionsIndexFile)) return;
+        if (!File.Exists(_sessionsIndexFile)) return;
         try
         {
-            string json = File.ReadAllText(SessionsIndexFile);
-            var list = JsonSerializer.Deserialize<List<InspectionSessionRecord>>(json);
+            string json = File.ReadAllText(_sessionsIndexFile);
+            var list = JsonSerializer.Deserialize<List<InspectionSessionRecord>>(json, IndexJsonOptions);
             if (list != null)
             {
                 foreach (var s in list)
@@ -588,10 +686,13 @@ public sealed class InspectionLogService : IInspectionLogService
         try
         {
             var list = _sessions.Values.OrderByDescending(s => s.StartTime).ToList();
-            string json = JsonSerializer.Serialize(list, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(SessionsIndexFile, json);
+            string json = JsonSerializer.Serialize(list, IndexJsonOptions);
+            WriteTextAtomic(_sessionsIndexFile, json);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[InspectionLogService] Save index error: {ex.Message}");
+        }
     }
 
     private void SaveSessionPartsToDisk(string sessionId)
@@ -599,28 +700,61 @@ public sealed class InspectionLogService : IInspectionLogService
         if (!_partsCache.TryGetValue(sessionId, out var parts) || parts == null) return;
         try
         {
-            string sessionFile = Path.Combine(HistoryDir, $"parts_{sessionId}.json");
+            List<InspectionPartRecord> snapshot;
             lock (_lock)
             {
-                string json = JsonSerializer.Serialize(parts, new JsonSerializerOptions { WriteIndented = false });
-                File.WriteAllText(sessionFile, json);
+                snapshot = parts.ToList();
             }
+
+            string sessionFile = Path.Combine(_historyDir, $"parts_{sessionId}.json");
+            string json = JsonSerializer.Serialize(snapshot, PartsJsonOptions);
+            WriteTextAtomic(sessionFile, json);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[InspectionLogService] Save parts error ({sessionId}): {ex.Message}");
+        }
     }
 
     private List<InspectionPartRecord> LoadSessionPartsFromDisk(string sessionId)
     {
-        string sessionFile = Path.Combine(HistoryDir, $"parts_{sessionId}.json");
+        string sessionFile = Path.Combine(_historyDir, $"parts_{sessionId}.json");
         if (!File.Exists(sessionFile)) return new List<InspectionPartRecord>();
         try
         {
             string json = File.ReadAllText(sessionFile);
-            return JsonSerializer.Deserialize<List<InspectionPartRecord>>(json) ?? new List<InspectionPartRecord>();
+            return JsonSerializer.Deserialize<List<InspectionPartRecord>>(json, PartsJsonOptions) ?? new List<InspectionPartRecord>();
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"[InspectionLogService] Load parts error ({sessionId}): {ex.Message}");
             return new List<InspectionPartRecord>();
+        }
+    }
+
+    private void WriteTextAtomic(string targetPath, string content)
+    {
+        lock (_ioLock)
+        {
+            if (!Directory.Exists(_historyDir))
+            {
+                Directory.CreateDirectory(_historyDir);
+            }
+
+            string tempPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                File.WriteAllText(tempPath, content);
+                File.Move(tempPath, targetPath, overwrite: true);
+            }
+            finally
+            {
+                try
+                {
+                    if (File.Exists(tempPath)) File.Delete(tempPath);
+                }
+                catch { }
+            }
         }
     }
 
@@ -674,6 +808,7 @@ public sealed class InspectionLogService : IInspectionLogService
             _currentSession = null;
         }
 
+        _dirtySessions.TryRemove(session.Id, out _);
         SaveSessionPartsToDisk(session.Id);
         SaveSessionsIndex();
         SessionUpdated?.Invoke(this, session);

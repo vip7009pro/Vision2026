@@ -34,10 +34,10 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 
     <!-- Application Version (Dùng cho OTA Update & Windows File Properties) -->
-    <Version>1.0.0.55</Version>
-    <AssemblyVersion>1.0.0.55</AssemblyVersion>
-    <FileVersion>1.0.0.55</FileVersion>
-    <InformationalVersion>1.0.0.55</InformationalVersion>
+    <Version>1.0.0.56</Version>
+    <AssemblyVersion>1.0.0.56</AssemblyVersion>
+    <FileVersion>1.0.0.56</FileVersion>
+    <InformationalVersion>1.0.0.56</InformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>

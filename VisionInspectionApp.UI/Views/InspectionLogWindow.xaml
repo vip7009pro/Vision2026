@@ -208,6 +208,7 @@
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
@@ -234,8 +235,28 @@
                             </StackPanel>
                         </DockPanel>
 
+                        <!-- Thông báo khi phiên cũ không có file chi tiết parts_*.json trên đĩa -->
+                        <Border Grid.Row="1"
+                                Visibility="{Binding HasMissingPartsNotice, Converter={StaticResource BoolToVis}}"
+                                Background="#FEF3C7"
+                                BorderBrush="#F59E0B"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="10,6"
+                                Margin="0,0,0,6">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Left" Text="⚠️" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="{Binding MissingPartsNotice}"
+                                           Foreground="#92400E"
+                                           FontSize="11.5"
+                                           FontWeight="SemiBold"
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Border>
+
                         <!-- Split List Parts và Bảng Chi Tiết Phép Đo của con hàng được chọn -->
-                        <Grid Grid.Row="1">
+                        <Grid Grid.Row="2">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="220" MinWidth="160" />
                                 <ColumnDefinition Width="4" />

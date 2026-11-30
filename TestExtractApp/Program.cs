@@ -76,6 +76,12 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && (args[0].Equals("inspection-log", StringComparison.OrdinalIgnoreCase) || args[0].Equals("history", StringComparison.OrdinalIgnoreCase) || args[0].Equals("spc", StringComparison.OrdinalIgnoreCase)))
+        {
+            InspectionLogPersistenceTests.RunAllTests();
+            return;
+        }
+
         if (args.Length > 0 && (args[0].Equals("tab-lock", StringComparison.OrdinalIgnoreCase) || args[0].Equals("continuous-tab", StringComparison.OrdinalIgnoreCase) || args[0].Equals("hide-tabbar", StringComparison.OrdinalIgnoreCase)))
         {
             MainWindowContinuousTabLockTests.RunAllTests();

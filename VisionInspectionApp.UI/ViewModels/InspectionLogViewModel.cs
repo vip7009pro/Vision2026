@@ -14,10 +14,12 @@ using VisionInspectionApp.Models;
 
 namespace VisionInspectionApp.UI.ViewModels;
 
-public partial class InspectionLogViewModel : ObservableObject
+public partial class InspectionLogViewModel : ObservableObject, IDisposable
 {
     private readonly IInspectionLogService _logService;
     private List<InspectionPartRecord> _allCurrentSessionParts = new();
+    private int _loadPartsVersion;
+    private bool _suppressSessionReload;
 
     public InspectionLogViewModel(IInspectionLogService logService)
     {
@@ -92,6 +94,12 @@ public partial class InspectionLogViewModel : ObservableObject
 
     [ObservableProperty]
     private string _statusMessage = "Sẵn sàng.";
+
+    [ObservableProperty]
+    private bool _hasMissingPartsNotice;
+
+    [ObservableProperty]
+    private string _missingPartsNotice = "";
 
     // ─── Chart Geometries for Canvas Binding ─────────────────────────
 
@@ -185,18 +193,24 @@ public partial class InspectionLogViewModel : ObservableObject
 
     partial void OnSelectedSessionChanged(InspectionSessionRecord? value)
     {
+        if (_suppressSessionReload) return;
+
         if (value != null)
         {
-            _ = LoadPartsForSessionAsync(value.Id);
+            _ = LoadPartsForSessionAsync(value);
         }
         else
         {
+            System.Threading.Interlocked.Increment(ref _loadPartsVersion);
             _allCurrentSessionParts.Clear();
             Parts.Clear();
+            SelectedPart = null;
             Measurements.Clear();
             AvailableMeasurements.Clear();
             SelectedMeasurement = null;
             SpcResult = null;
+            HasMissingPartsNotice = false;
+            MissingPartsNotice = "";
             ClearCharts();
         }
     }
@@ -230,6 +244,17 @@ public partial class InspectionLogViewModel : ObservableObject
 
     // ─── Data Loading ────────────────────────────────────────────────
 
+    private static Task RunOnUiThreadAsync(Action action)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.CheckAccess())
+        {
+            action();
+            return Task.CompletedTask;
+        }
+        return dispatcher.InvokeAsync(action).Task;
+    }
+
     public async Task LoadSessionsAsync()
     {
         try
@@ -243,7 +268,7 @@ public partial class InspectionLogViewModel : ObservableObject
                                   (s.SessionCode?.ToLowerInvariant().Contains(search) ?? false) ||
                                   (s.FormattedStartTime.Contains(search))).ToList();
 
-            await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+            await RunOnUiThreadAsync(() =>
             {
                 var prevSelectedId = SelectedSession?.Id;
                 Sessions.Clear();
@@ -269,17 +294,40 @@ public partial class InspectionLogViewModel : ObservableObject
         }
     }
 
-    private async Task LoadPartsForSessionAsync(string sessionId)
+    public async Task LoadPartsForSessionAsync(InspectionSessionRecord session)
     {
+        if (session == null) return;
+        int requestVersion = System.Threading.Interlocked.Increment(ref _loadPartsVersion);
+        string sessionId = session.Id;
+
         try
         {
             var parts = await _logService.GetPartsForSessionAsync(sessionId);
-            _allCurrentSessionParts = parts.ToList();
 
-            await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+            await RunOnUiThreadAsync(() =>
             {
+                // Bỏ qua kết quả trễ nếu người dùng đã click sang phiên khác
+                if (requestVersion != System.Threading.Volatile.Read(ref _loadPartsVersion) ||
+                    !string.Equals(SelectedSession?.Id, sessionId, StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                _allCurrentSessionParts = parts.ToList();
                 ApplyFilter();
                 UpdateAvailableMeasurements();
+
+                if (session.TotalParts > 0 && _allCurrentSessionParts.Count == 0)
+                {
+                    HasMissingPartsNotice = true;
+                    MissingPartsNotice =
+                        $"Phiên này ghi nhận {session.TotalParts} con hàng (OK: {session.PassParts}, NG: {session.FailParts}) nhưng không tìm thấy tệp dữ liệu chi tiết (parts_{session.Id}.json) trên đĩa — do phiên cũ trước bản vá gặp lỗi lưu giá trị đo không hợp lệ (NaN/NG) hoặc bị ngắt đột ngột. Các phiên mới từ nay sẽ luôn được lưu đầy đủ.";
+                    StatusMessage = $"Phiên {session.SessionCode} không có tệp chi tiết con hàng trên đĩa.";
+                }
+                else
+                {
+                    HasMissingPartsNotice = false;
+                    MissingPartsNotice = "";
+                    StatusMessage = $"Đã nạp {_allCurrentSessionParts.Count} con hàng cho phiên {session.SessionCode}.";
+                }
             });
         }
         catch (Exception ex)
@@ -290,6 +338,7 @@ public partial class InspectionLogViewModel : ObservableObject
 
     private void ApplyFilter()
     {
+        var prevPartId = SelectedPart?.Id;
         var filtered = _allCurrentSessionParts.AsEnumerable();
 
         if (ShowOnlyNg)
@@ -309,9 +358,14 @@ public partial class InspectionLogViewModel : ObservableObject
             Parts.Add(p);
         }
 
-        if (SelectedPart == null && Parts.Count > 0)
+        var nextPart = !string.IsNullOrEmpty(prevPartId)
+            ? Parts.FirstOrDefault(p => p.Id == prevPartId) ?? Parts.FirstOrDefault()
+            : Parts.FirstOrDefault();
+
+        SelectedPart = nextPart;
+        if (nextPart == null)
         {
-            SelectedPart = Parts[0];
+            Measurements.Clear();
         }
     }
 
@@ -333,7 +387,14 @@ public partial class InspectionLogViewModel : ObservableObject
 
         if (!string.IsNullOrEmpty(prev) && AvailableMeasurements.Contains(prev))
         {
-            SelectedMeasurement = prev;
+            if (SelectedMeasurement == prev)
+            {
+                UpdateSpcAnalysis();
+            }
+            else
+            {
+                SelectedMeasurement = prev;
+            }
         }
         else if (AvailableMeasurements.Count > 0)
         {
@@ -744,35 +805,63 @@ public partial class InspectionLogViewModel : ObservableObject
 
     private void OnSessionUpdated(object? sender, InspectionSessionRecord session)
     {
-        System.Windows.Application.Current?.Dispatcher?.BeginInvoke(new Action(() =>
+        _ = RunOnUiThreadAsync(() =>
         {
             var existing = Sessions.FirstOrDefault(s => s.Id == session.Id);
             if (existing != null)
             {
+                bool wasSelected = SelectedSession?.Id == session.Id;
                 int index = Sessions.IndexOf(existing);
-                Sessions[index] = session;
+                _suppressSessionReload = true;
+                try
+                {
+                    Sessions[index] = session;
+                    if (wasSelected)
+                    {
+                        SelectedSession = session;
+                    }
+                }
+                finally
+                {
+                    _suppressSessionReload = false;
+                }
             }
             else
             {
                 Sessions.Insert(0, session);
             }
-        }));
+        });
     }
 
     private void OnPartLogged(object? sender, InspectionPartRecord part)
     {
         if (SelectedSession == null || SelectedSession.Id != part.SessionId) return;
 
-        System.Windows.Application.Current?.Dispatcher?.BeginInvoke(new Action(() =>
+        _ = RunOnUiThreadAsync(() =>
         {
+            if (SelectedSession == null || SelectedSession.Id != part.SessionId) return;
+
             _allCurrentSessionParts.Add(part);
+            HasMissingPartsNotice = false;
+            MissingPartsNotice = "";
+
             if (!ShowOnlyNg || !part.Pass)
             {
                 Parts.Add(part);
+                if (SelectedPart == null)
+                {
+                    SelectedPart = part;
+                }
             }
             UpdateAvailableMeasurements();
             UpdateSpcAnalysis();
-        }));
+        });
+    }
+
+    public void Dispose()
+    {
+        _logService.SessionUpdated -= OnSessionUpdated;
+        _logService.PartLogged -= OnPartLogged;
     }
 }
 
