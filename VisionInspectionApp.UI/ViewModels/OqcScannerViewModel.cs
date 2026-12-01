@@ -916,8 +916,7 @@ public partial class OqcScannerViewModel : ObservableObject
 
                 System.Windows.Application.Current?.Dispatcher?.Invoke(() =>
                 {
-                    ScanHistory.Insert(0, failEntry);
-                    if (ScanHistory.Count > 100) ScanHistory.RemoveAt(ScanHistory.Count - 1);
+                    AddHistory(failEntry);
                 });
 
                 // Nếu có cấu hình ghi log lên DB thì ghi nhận kết quả thất bại
@@ -1719,7 +1718,7 @@ public partial class OqcScannerViewModel : ObservableObject
     private void AddHistory(OqcScanHistoryEntry entry)
     {
         ScanHistory.Insert(0, entry);
-        while (ScanHistory.Count > 500)
+        while (ScanHistory.Count > OqcScannerService.MaxScanHistoryCount)
         {
             ScanHistory.RemoveAt(ScanHistory.Count - 1);
         }

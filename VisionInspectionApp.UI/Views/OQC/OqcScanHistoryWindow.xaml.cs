@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
@@ -21,6 +22,7 @@ public partial class OqcScanHistoryWindow : Window
         DataContext = _viewModel;
 
         Loaded += OqcScanHistoryWindow_Loaded;
+        Closed += OqcScanHistoryWindow_Closed;
     }
 
     private void OqcScanHistoryWindow_Loaded(object sender, RoutedEventArgs e)
@@ -30,6 +32,17 @@ public partial class OqcScanHistoryWindow : Window
         {
             _historyView.Filter = FilterHistory;
         }
+        _viewModel.ScanHistory.CollectionChanged += ScanHistory_CollectionChanged;
+        UpdateCount();
+    }
+
+    private void OqcScanHistoryWindow_Closed(object? sender, EventArgs e)
+    {
+        _viewModel.ScanHistory.CollectionChanged -= ScanHistory_CollectionChanged;
+    }
+
+    private void ScanHistory_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
         UpdateCount();
     }
 

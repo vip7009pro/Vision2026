@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using OpenCvSharp;
@@ -16,10 +17,29 @@ namespace VisionInspectionApp.Application.OQC;
 
 public sealed class OqcScannerService : IOqcScannerService
 {
+    /// <summary>
+    /// Giới hạn số bản ghi tối đa lưu trong Lịch sử quét mã OQC (nâng từ 500 lên 10.000 để đáp ứng chạy cả ngày/nhiều ca).
+    /// </summary>
+    public const int MaxScanHistoryCount = 10000;
+
+    /// <summary>
+    /// Cho phép tuần tự hóa / giải tuần tự hóa <see cref="double.NaN"/>, <see cref="double.PositiveInfinity"/>,
+    /// <see cref="double.NegativeInfinity"/> — các phép đo OQC khi con hàng NG không tìm thấy cạnh/điểm/đường tròn
+    /// trả về <c>double.NaN</c>. Thiếu tùy chọn này làm <see cref="SaveScanHistory"/> ném ngoại lệ và ngừng lưu toàn bộ
+    /// lịch sử suốt phần còn lại của ngày.
+    /// </summary>
+    private static readonly JsonSerializerOptions HistoryJsonOptions = new()
+    {
+        WriteIndented = false,
+        PropertyNameCaseInsensitive = true,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
+    };
+
     private readonly string _configFilePath;
     private readonly string _historyFilePath;
     private readonly bool _isIsolatedSandbox;
     private readonly bool _disableBackupSync;
+    private readonly object _historyIoLock = new();
     public OqcScannerConfig Config { get; private set; } = new();
 
     public OqcScannerService(string? customConfigFilePath = null, string? customHistoryFilePath = null, bool disableBackupSync = false)
@@ -305,9 +325,48 @@ public sealed class OqcScannerService : IOqcScannerService
         try
         {
             if (history == null) return;
-            var list = history.Take(500).ToList();
-            var json = JsonSerializer.Serialize(list, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(_historyFilePath, json);
+            var list = history.Take(MaxScanHistoryCount).ToList();
+            var json = JsonSerializer.Serialize(list, HistoryJsonOptions);
+
+            lock (_historyIoLock)
+            {
+                var dir = Path.GetDirectoryName(_historyFilePath);
+                if (!string.IsNullOrWhiteSpace(dir) && !Directory.Exists(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+
+                string tempPath = $"{_historyFilePath}.{Guid.NewGuid():N}.tmp";
+                string backupPath = $"{_historyFilePath}.bak";
+                try
+                {
+                    File.WriteAllText(tempPath, json);
+
+                    // Lưu bản sao lưu (.bak) của tệp hợp lệ gần nhất trước khi thay thế (nếu tệp cũ không rỗng)
+                    if (File.Exists(_historyFilePath))
+                    {
+                        try
+                        {
+                            var info = new FileInfo(_historyFilePath);
+                            if (info.Length > 2)
+                            {
+                                File.Copy(_historyFilePath, backupPath, overwrite: true);
+                            }
+                        }
+                        catch { }
+                    }
+
+                    File.Move(tempPath, _historyFilePath, overwrite: true);
+                }
+                finally
+                {
+                    try
+                    {
+                        if (File.Exists(tempPath)) File.Delete(tempPath);
+                    }
+                    catch { }
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -317,26 +376,45 @@ public sealed class OqcScannerService : IOqcScannerService
 
     public List<OqcScanHistoryEntry> LoadScanHistory()
     {
+        lock (_historyIoLock)
+        {
+            if (TryReadScanHistoryFile(_historyFilePath, out var primary))
+            {
+                return primary;
+            }
+
+            // Fallback tự phục hồi từ bản sao lưu (.bak) nếu tệp chính bị hỏng/cắt ngang do mất điện hoặc crash
+            string backupPath = $"{_historyFilePath}.bak";
+            if (TryReadScanHistoryFile(backupPath, out var backup))
+            {
+                System.Diagnostics.Debug.WriteLine($"[OqcScannerService] Recovered {backup.Count} OQC scan history entries from backup file.");
+                return backup;
+            }
+        }
+        return new List<OqcScanHistoryEntry>();
+    }
+
+    private static bool TryReadScanHistoryFile(string path, out List<OqcScanHistoryEntry> entries)
+    {
+        entries = new List<OqcScanHistoryEntry>();
         try
         {
-            if (File.Exists(_historyFilePath))
+            if (!File.Exists(path)) return false;
+            var json = File.ReadAllText(path);
+            if (string.IsNullOrWhiteSpace(json)) return false;
+
+            var loaded = JsonSerializer.Deserialize<List<OqcScanHistoryEntry>>(json, HistoryJsonOptions);
+            if (loaded != null)
             {
-                var json = File.ReadAllText(_historyFilePath);
-                var loaded = JsonSerializer.Deserialize<List<OqcScanHistoryEntry>>(json, new JsonSerializerOptions
-                {
-                    PropertyNameCaseInsensitive = true
-                });
-                if (loaded != null)
-                {
-                    return loaded;
-                }
+                entries = loaded;
+                return true;
             }
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"LoadScanHistory error: {ex.Message}");
+            System.Diagnostics.Debug.WriteLine($"LoadScanHistory error ({path}): {ex.Message}");
         }
-        return new List<OqcScanHistoryEntry>();
+        return false;
     }
 
     private static Mat RotateImageNoClip(Mat src, double angleDeg)
