@@ -453,7 +453,8 @@ namespace VisionInspectionApp.UI.ViewModels
                     continue;
                 }
     
-                dst.Add(new OverlayPointItem { X = sc.InspectRoi.X + 2, Y = sc.InspectRoi.Y + 2, Radius = 1.0, Stroke = Brushes.DeepSkyBlue, Label = $"{sc.Name}: {r.Count} / {r.MaxArea:0}" });
+                var scLabelPos = TransformPose(new Point2d(sc.InspectRoi.X, sc.InspectRoi.Y), originTeach, originFound, originAngleDeg);
+                dst.Add(new OverlayPointItem { X = scLabelPos.X + 2, Y = scLabelPos.Y + 2, Radius = 1.0, Stroke = Brushes.DeepSkyBlue, Label = $"{sc.Name}: {r.Count} / {r.MaxArea:0}" });
                 if (r.Defects is null || r.Defects.Count == 0)
                 {
                     continue;
@@ -474,7 +475,7 @@ namespace VisionInspectionApp.UI.ViewModels
     
                 if (r.Defects.Count > MaxBlobOverlayCount)
                 {
-                    dst.Add(new OverlayPointItem { X = sc.InspectRoi.X + 2, Y = sc.InspectRoi.Y + 16, Radius = 1.0, Stroke = Brushes.DeepSkyBlue, Label = $"+{r.Defects.Count - MaxBlobOverlayCount}" });
+                    dst.Add(new OverlayPointItem { X = scLabelPos.X + 2, Y = scLabelPos.Y + 16, Radius = 1.0, Stroke = Brushes.DeepSkyBlue, Label = $"+{r.Defects.Count - MaxBlobOverlayCount}" });
                 }
             }
 
@@ -1521,7 +1522,9 @@ namespace VisionInspectionApp.UI.ViewModels
     
                 var stroke = r.Pass ? Brushes.Lime : Brushes.Red;
                 var status = r.Pass ? "OK" : "NG";
-                dst.Add(new OverlayPointItem { X = def.InspectRoi.X + 2, Y = def.InspectRoi.Y + 2, Radius = 1.0, Stroke = stroke, Label = $"{def.Name} [{status}]: S\u1ed1 l\u1ed7i: {r.Count}, S.L\u1edbn nh\u1ea5t: {r.MaxArea:0}" });
+                GetOriginPose(out var scOriginTeach, out var scOriginFound, out var scOriginAngle);
+                var scLabelPos = TransformPose(new Point2d(def.InspectRoi.X, def.InspectRoi.Y), scOriginTeach, scOriginFound, scOriginAngle);
+                dst.Add(new OverlayPointItem { X = scLabelPos.X + 2, Y = scLabelPos.Y + 2, Radius = 1.0, Stroke = stroke, Label = $"{def.Name} [{status}]: S\u1ed1 l\u1ed7i: {r.Count}, S.L\u1edbn nh\u1ea5t: {r.MaxArea:0}" });
                 if (r.Defects is null || r.Defects.Count == 0)
                 {
                     return;
@@ -1541,7 +1544,7 @@ namespace VisionInspectionApp.UI.ViewModels
     
                 if (r.Defects.Count > MaxBlobOverlayCount)
                 {
-                    dst.Add(new OverlayPointItem { X = def.InspectRoi.X + 2, Y = def.InspectRoi.Y + 16, Radius = 1.0, Stroke = stroke, Label = $"+{r.Defects.Count - MaxBlobOverlayCount}" });
+                    dst.Add(new OverlayPointItem { X = scLabelPos.X + 2, Y = scLabelPos.Y + 16, Radius = 1.0, Stroke = stroke, Label = $"+{r.Defects.Count - MaxBlobOverlayCount}" });
                     return;
                 }
             }
@@ -1556,7 +1559,9 @@ namespace VisionInspectionApp.UI.ViewModels
 
                 var stroke = r.Pass ? Brushes.Lime : Brushes.Red;
                 var status = r.Pass ? "OK" : "NG";
-                dst.Add(new OverlayPointItem { X = def.InspectRoi.X + 2, Y = def.InspectRoi.Y + 2, Radius = 1.0, Stroke = stroke, Label = $"{def.Name} [{status}]: Score: {r.MatchScore:0.####}, MaxDist: {r.MaxDistancePx:0.##}px" });
+                GetOriginPose(out var ccOriginTeach, out var ccOriginFound, out var ccOriginAngle);
+                var ccLabelPos = TransformPose(new Point2d(def.InspectRoi.X, def.InspectRoi.Y), ccOriginTeach, ccOriginFound, ccOriginAngle);
+                dst.Add(new OverlayPointItem { X = ccLabelPos.X + 2, Y = ccLabelPos.Y + 2, Radius = 1.0, Stroke = stroke, Label = $"{def.Name} [{status}]: Score: {r.MatchScore:0.####}, MaxDist: {r.MaxDistancePx:0.##}px" });
                 return;
             }
 
@@ -8744,16 +8749,15 @@ namespace VisionInspectionApp.UI.ViewModels
                                 ? $"{ocr.Name}: \"{ocr.RecognizedText}\" ({ocr.Confidence:P0}) [{(ocr.Pass ? "OK" : "NG")}]"
                                 : $"{ocr.Name}: [NG] {(string.IsNullOrWhiteSpace(ocr.Message) ? "Không tìm thấy ký tự" : ocr.Message)}";
 
-                            dst.Add(new OverlayRectItem
+                            var ocrBannerRoi = new Roi
                             {
                                 X = ocrDef.SearchRoi.X,
                                 Y = Math.Max(0, ocrDef.SearchRoi.Y - 22),
                                 Width = ocrDef.SearchRoi.Width,
                                 Height = 22,
-                                Angle = ocrDef.SearchRoi.Angle,
-                                Stroke = brush,
-                                Label = textLabel
-                            });
+                                Angle = ocrDef.SearchRoi.Angle
+                            };
+                            dst.Add(CreateRotatedRoiWithPose(ocrBannerRoi, brush, textLabel));
                         }
                     }
                 }
@@ -8929,7 +8933,18 @@ namespace VisionInspectionApp.UI.ViewModels
             if (!IsRawImageRoi(label) && _lastRun is not null && _config is not null && _lastRun.Origin is not null)
             {
                 var originTeach = new OpenCvSharp.Point2d(_config.Origin.WorldPosition.X, _config.Origin.WorldPosition.Y);
-                var originFound = new OpenCvSharp.Point2d(_lastRun.Origin.Position.X, _lastRun.Origin.Position.Y);
+                if (originTeach.X == 0 && originTeach.Y == 0 && _config.Origin.TemplateRoi.Width > 0)
+                {
+                    originTeach = new OpenCvSharp.Point2d(_config.Origin.TemplateRoi.X + _config.Origin.TemplateRoi.Width / 2.0, _config.Origin.TemplateRoi.Y + _config.Origin.TemplateRoi.Height / 2.0);
+                }
+                else if (originTeach.X == 0 && originTeach.Y == 0 && _config.Origin.SearchRoi.Width > 0)
+                {
+                    originTeach = new OpenCvSharp.Point2d(_config.Origin.SearchRoi.X + _config.Origin.SearchRoi.Width / 2.0, _config.Origin.SearchRoi.Y + _config.Origin.SearchRoi.Height / 2.0);
+                }
+                var mr = _lastRun.Origin.MatchRect;
+                var originFound = (mr.Width > 0 && mr.Height > 0)
+                    ? new OpenCvSharp.Point2d(mr.X + mr.Width / 2.0, mr.Y + mr.Height / 2.0)
+                    : new OpenCvSharp.Point2d(_lastRun.Origin.Position.X, _lastRun.Origin.Position.Y);
                 var angleDeg = _lastRun.Origin.AngleDeg;
                 if (Math.Abs(angleDeg) < 0.0001 && Math.Abs(originFound.X - originTeach.X) < 0.0001 && Math.Abs(originFound.Y - originTeach.Y) < 0.0001)
                 {
