@@ -34,6 +34,7 @@ public static class OriginTemplateJobTest
 
         Test_OriginTemplateContourRotationTransform();
         Test_OriginTrainViewModel_LifecycleAndCommands();
+        Test_OriginAutoCompensateOtherTools_DefaultUncheckedAndShiftRotate();
 
         var testBaseDir = Path.Combine(Path.GetTempPath(), "Vision2026_Test_Origin", Guid.NewGuid().ToString());
         Directory.CreateDirectory(testBaseDir);
@@ -305,6 +306,199 @@ public static class OriginTemplateJobTest
             }
 
             Console.WriteLine("  ✅ PASS: OriginTrainViewModel lifecycle and commands executed successfully");
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(tempDir))
+                    Directory.Delete(tempDir, recursive: true);
+            }
+            catch { }
+        }
+    }
+
+    private static void Test_OriginAutoCompensateOtherTools_DefaultUncheckedAndShiftRotate()
+    {
+        Console.WriteLine("\n--- Test: Origin Auto-Compensate Other Tools (Default Unchecked + Shift & Rotate + No Double Apply) ---");
+
+        // 1. Verify XAML contains the checkbox with exact label and binding
+        var xamlPath = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "..", "..", "VisionInspectionApp.UI", "Views", "OriginTrainWindow.xaml"));
+        if (File.Exists(xamlPath))
+        {
+            var xaml = File.ReadAllText(xamlPath);
+            Assert(xaml.Contains("ChkAutoCompensateOtherTools", StringComparison.Ordinal), "OriginTrainWindow.xaml has ChkAutoCompensateOtherTools");
+            Assert(xaml.Contains("AutoCompensateOtherTools", StringComparison.Ordinal), "OriginTrainWindow.xaml binds AutoCompensateOtherTools");
+            Assert(xaml.Contains("Tự động bù trừ tọa độ các tool khác có trong job", StringComparison.Ordinal), "OriginTrainWindow.xaml has exact checkbox label");
+        }
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "Vision2026_Test_OriginComp", Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            using var sampleMat = new Mat(600, 600, MatType.CV_8UC3, new Scalar(230, 230, 230));
+            Cv2.Rectangle(sampleMat, new Rect(150, 150, 100, 100), new Scalar(20, 20, 20), -1);
+
+            VisionConfig BuildTestConfig()
+            {
+                return new VisionConfig
+                {
+                    ProductCode = "TEST_COMP",
+                    Origin = new PointDefinition
+                    {
+                        Name = "Origin",
+                        // Center = (200, 200), Angle = 0
+                        TemplateRoi = new Roi { X = 150, Y = 150, Width = 100, Height = 100, Angle = 0 },
+                        WorldPosition = new Point2dModel { X = 200, Y = 200 },
+                        MvpOriginX = 200,
+                        MvpOriginY = 200,
+                        MvpLockOriginCenter = true
+                    },
+                    Calipers = new System.Collections.Generic.List<CaliperDefinition>
+                    {
+                        new CaliperDefinition
+                        {
+                            Name = "Caliper1",
+                            // Center = (300, 200), W=40, H=60, Angle=0
+                            SearchRoi = new Roi { X = 280, Y = 170, Width = 40, Height = 60, Angle = 0 }
+                        }
+                    },
+                    BlobDetections = new System.Collections.Generic.List<BlobDetectionDefinition>
+                    {
+                        new BlobDetectionDefinition
+                        {
+                            Name = "Blob1",
+                            // Center = (200, 300), W=80, H=40, Angle=10
+                            InspectRoi = new Roi { X = 160, Y = 280, Width = 80, Height = 40, Angle = 10 },
+                            Rois = new System.Collections.Generic.List<BlobRoiDefinition>
+                            {
+                                new BlobRoiDefinition { Roi = new Roi { X = 180, Y = 290, Width = 20, Height = 20, Angle = 5 } }
+                            }
+                        }
+                    },
+                    Points = new System.Collections.Generic.List<PointDefinition>
+                    {
+                        new PointDefinition
+                        {
+                            Name = "P1",
+                            SearchRoi = new Roi { X = 250, Y = 200, Width = 100, Height = 100, Angle = 0 },
+                            TemplateRoi = new Roi { X = 280, Y = 230, Width = 40, Height = 40, Angle = 0 },
+                            WorldPosition = new Point2dModel { X = 300, Y = 250 }
+                        }
+                    },
+                    PreprocessNodes = new System.Collections.Generic.List<PreprocessNodeDefinition>
+                    {
+                        new PreprocessNodeDefinition
+                        {
+                            Name = "Pre1",
+                            Rois = new System.Collections.Generic.List<PreprocessRoiDefinition>
+                            {
+                                new PreprocessRoiDefinition { Shape = PreprocessRoiShape.Circle, FollowOrigin = true, CircleCenterX = 300, CircleCenterY = 200, CircleRadius = 25 },
+                                new PreprocessRoiDefinition { Shape = PreprocessRoiShape.Circle, FollowOrigin = false, CircleCenterX = 50, CircleCenterY = 60, CircleRadius = 15 }
+                            }
+                        }
+                    },
+                    Crops = new System.Collections.Generic.List<CropDefinition>
+                    {
+                        new CropDefinition { Name = "Crop1", CropRoi = new Roi { X = 10, Y = 20, Width = 500, Height = 500, Angle = 0 } }
+                    }
+                };
+            }
+
+            Exception? threadEx = null;
+            var thread = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    // Case A: Mặc định unchecked -> các tool khác KHÔNG bị thay đổi dù ảnh hiện tại bị dịch/xoay
+                    var cfgOff = BuildTestConfig();
+                    using (var vmOff = new OriginTrainViewModel(sampleMat, sampleMat, cfgOff.Origin, tempDir, null, cfgOff, (240.0, 170.0, 90.0)))
+                    {
+                        Assert(vmOff.AutoCompensateOtherTools == false, "Default AutoCompensateOtherTools must be false (unchecked)");
+                        vmOff.UpdateRoi(190, 120, 100, 100, 90.0);
+                        vmOff.OkCommand.Execute(null);
+
+                        Assert(vmOff.WasSaved == true, "WasSaved is true after OkCommand");
+                        Assert(cfgOff.Calipers[0].SearchRoi.X == 280 && cfgOff.Calipers[0].SearchRoi.Y == 170 && Math.Abs(cfgOff.Calipers[0].SearchRoi.Angle) < 1e-6,
+                            "When unchecked: Caliper1 SearchRoi remains completely unchanged");
+                        Assert(vmOff.LastCompensatedToolItemsCount == 0, "When unchecked: LastCompensatedToolItemsCount == 0");
+                    }
+
+                    // Case B (Kịch bản ảnh chụp màn hình của user): Trên CÙNG 1 ảnh (sản phẩm không di chuyển: found == oldOrigin, angle == 0),
+                    // user kéo & xoay Origin T sang đặc trưng khác (270, 170, +15°) và check AutoCompensateOtherTools:
+                    // => Toàn bộ ROI các tool khác PHẢI ĐỨNG YÊN tại đúng vị trí trên sản phẩm, KHÔNG được tịnh tiến theo khung Origin T!
+                    var cfgSameImg = BuildTestConfig();
+                    using (var vmSame = new OriginTrainViewModel(sampleMat, sampleMat, cfgSameImg.Origin, tempDir, null, cfgSameImg, (200.0, 200.0, 0.0)))
+                    {
+                        vmSame.AutoCompensateOtherTools = true;
+                        vmSame.UpdateRoi(220, 120, 100, 100, 15.0);
+                        vmSame.OkCommand.Execute(null);
+
+                        Assert(cfgSameImg.Calipers[0].SearchRoi.X == 280 && cfgSameImg.Calipers[0].SearchRoi.Y == 170 && Math.Abs(cfgSameImg.Calipers[0].SearchRoi.Angle) < 1e-6,
+                            "On SAME image: moving/rotating Origin T to another feature must NOT shift Caliper1");
+                        Assert(cfgSameImg.BlobDetections[0].InspectRoi.X == 160 && cfgSameImg.BlobDetections[0].InspectRoi.Y == 280,
+                            "On SAME image: moving/rotating Origin T to another feature must NOT shift Blob1");
+                        Assert(vmSame.LastCompensatedToolItemsCount == 0, "On SAME image: 0 shift applied");
+                    }
+
+                    // Case C: Trên ảnh mới mà sản phẩm thực tế đã dịch (+40, -30) và xoay +90° (Origin cũ bắt được tại (240, 170, +90°)),
+                    // user chọn lại Origin T ở BẤT KỲ vị trí/góc nào trên sản phẩm mới (vd (310, 250, +30°)) và check AutoCompensateOtherTools:
+                    // => Toàn bộ tool được bake đúng phép dịch/xoay của sản phẩm (200,200,0°) -> (240,170,+90°), không bị lệch đi chỗ khác!
+                    var cfgOn = BuildTestConfig();
+                    using (var vmOn = new OriginTrainViewModel(sampleMat, sampleMat, cfgOn.Origin, tempDir, null, cfgOn, (240.0, 170.0, 90.0)))
+                    {
+                        vmOn.AutoCompensateOtherTools = true;
+                        vmOn.UpdateRoi(260, 200, 100, 100, 30.0);
+                        vmOn.SaveCommand.Execute(null);
+
+                        // Caliper1 center old = (300, 200) => dx0=+100, dy0=0 => rot +90° => (0, +100) => + (240, 170) = (240, 270)
+                        // W=40, H=60 => X = 240 - 20 = 220, Y = 270 - 30 = 240, Angle = 90°
+                        var calRoi = cfgOn.Calipers[0].SearchRoi;
+                        Assert(calRoi.X == 220 && calRoi.Y == 240 && calRoi.Width == 40 && calRoi.Height == 60 && Math.Abs(calRoi.Angle - 90.0) < 0.01,
+                            $"Caliper1 baked accurately onto shifted/rotated part: ({calRoi.X},{calRoi.Y},{calRoi.Width}x{calRoi.Height}, ang={calRoi.Angle})");
+
+                        // Blob1 center old = (200, 300) => dx0=0, dy0=+100 => rot +90° => (-100, 0) => + (240, 170) = (140, 170)
+                        // W=80, H=40 => X = 140 - 40 = 100, Y = 170 - 20 = 150, Angle = 10 + 90 = 100°
+                        var blobRoi = cfgOn.BlobDetections[0].InspectRoi;
+                        Assert(blobRoi.X == 100 && blobRoi.Y == 150 && Math.Abs(blobRoi.Angle - 100.0) < 0.01,
+                            $"Blob1 InspectRoi baked accurately: ({blobRoi.X},{blobRoi.Y}, ang={blobRoi.Angle})");
+
+                        // Point P1 WorldPosition old = (300, 250) => dx0=+100, dy0=+50 => rot +90° => (-50, +100) => + (240, 170) = (190, 270)
+                        Assert(Math.Abs(cfgOn.Points[0].WorldPosition.X - 190.0) < 0.01 && Math.Abs(cfgOn.Points[0].WorldPosition.Y - 270.0) < 0.01,
+                            $"Point P1 WorldPosition baked accurately: ({cfgOn.Points[0].WorldPosition.X},{cfgOn.Points[0].WorldPosition.Y})");
+
+                        // Preprocess Circle FollowOrigin=true (300, 200) -> (240, 270); FollowOrigin=false (50, 60) stays (50, 60)
+                        var preFollow = cfgOn.PreprocessNodes[0].Rois[0];
+                        var preFixed = cfgOn.PreprocessNodes[0].Rois[1];
+                        Assert(preFollow.CircleCenterX == 240 && preFollow.CircleCenterY == 270,
+                            $"Preprocess FollowOrigin=true Circle baked: ({preFollow.CircleCenterX},{preFollow.CircleCenterY})");
+                        Assert(preFixed.CircleCenterX == 50 && preFixed.CircleCenterY == 60,
+                            "Preprocess FollowOrigin=false Circle untouched");
+
+                        // Crop untouched
+                        Assert(cfgOn.Crops[0].CropRoi.X == 10 && cfgOn.Crops[0].CropRoi.Y == 20, "Crop1 ROI untouched");
+
+                        // Clicking Save a second time must NOT double-compensate
+                        vmOn.SaveCommand.Execute(null);
+                        Assert(cfgOn.Calipers[0].SearchRoi.X == 220 && cfgOn.Calipers[0].SearchRoi.Y == 240,
+                            "Second Save does not double-compensate");
+                        Assert(vmOn.LastCompensatedToolItemsCount == 0, "Second Save reports 0 compensated items");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    threadEx = ex;
+                }
+            });
+            thread.SetApartmentState(System.Threading.ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+
+            if (threadEx != null)
+            {
+                throw threadEx;
+            }
         }
         finally
         {

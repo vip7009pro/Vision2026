@@ -10,6 +10,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using OpenCvSharp;
 using OpenCvSharp.WpfExtensions;
+using VisionInspectionApp.Application.Services;
 using VisionInspectionApp.Models;
 using VisionInspectionApp.VisionEngine;
 using VisionInspectionApp.UI.Controls;
@@ -22,8 +23,25 @@ namespace VisionInspectionApp.UI.ViewModels
         private Mat _rawFullMat;
         private Mat _globalPreprocessedMat;
         private readonly PointDefinition _originDef;
+        private readonly VisionConfig? _jobConfig;
         private readonly string _workingDir;
         private Func<Mat>? _refreshImageFunc;
+
+        // Mốc Origin ban đầu trước khi chỉnh sửa (dùng để bù trừ tọa độ các tool khác trong Job)
+        private bool _hasBaselineOriginPose;
+        private double _baselineOriginX;
+        private double _baselineOriginY;
+        private double _baselineOriginAngleDeg;
+
+        // Pose thực tế của Origin trên ảnh hiện tại từ lần Run gần nhất (_lastRun.Origin)
+        // Dùng để "bake" đúng vị trí hiển thị hiện tại của các tool trên sản phẩm khi thay đổi Origin.
+        private bool _hasCurrentFoundOriginPose;
+        private double _currentFoundOriginX;
+        private double _currentFoundOriginY;
+        private double _currentFoundPoseAngleDeg;
+
+        /// <summary>True nếu người dùng đã bấm Lưu / OK trong phiên mở cửa sổ này.</summary>
+        public bool WasSaved { get; private set; }
 
         [ObservableProperty]
         private BitmapSource? _fullPreviewImage;
@@ -51,6 +69,19 @@ namespace VisionInspectionApp.UI.ViewModels
 
         [ObservableProperty]
         private bool _lockOriginCenter = true;
+
+        /// <summary>
+        /// Mặc định false (unchecked) để đảm bảo tương thích ngược.
+        /// Khi bật: tự động bù trừ (tịnh tiến + xoay) tọa độ của toàn bộ các tool khác trong Job
+        /// theo độ lệch vị trí/góc của Origin template khi lưu.
+        /// </summary>
+        [ObservableProperty]
+        private bool _autoCompensateOtherTools = false;
+
+        /// <summary>
+        /// Số lượng phần tử (ROI/điểm) của các tool khác đã được bù trừ trong lần lưu gần nhất.
+        /// </summary>
+        public int LastCompensatedToolItemsCount { get; private set; }
 
         [ObservableProperty]
         private double _originX;
@@ -106,17 +137,36 @@ namespace VisionInspectionApp.UI.ViewModels
         public event Action? RequestCloseDialog;
 
         public OriginTrainViewModel(Mat inputMat, PointDefinition originDef, string workingDir)
-            : this(inputMat, inputMat, originDef, workingDir, null)
+            : this(inputMat, inputMat, originDef, workingDir, null, null, null)
         {
         }
 
-        public OriginTrainViewModel(Mat inputMat, Mat globalPreprocessedMat, PointDefinition originDef, string workingDir, Func<Mat>? refreshImageFunc = null)
+        public OriginTrainViewModel(
+            Mat inputMat,
+            Mat globalPreprocessedMat,
+            PointDefinition originDef,
+            string workingDir,
+            Func<Mat>? refreshImageFunc = null,
+            VisionConfig? jobConfig = null,
+            (double X, double Y, double PoseAngleDeg)? currentFoundOriginPose = null)
         {
             _rawFullMat = inputMat.Clone();
             _globalPreprocessedMat = globalPreprocessedMat?.Clone() ?? inputMat.Clone();
             _originDef = originDef ?? new PointDefinition();
+            _jobConfig = jobConfig;
             _workingDir = workingDir;
             _refreshImageFunc = refreshImageFunc;
+
+            // Ghi nhận mốc tọa độ & góc Origin ban đầu trước khi người dùng chỉnh sửa
+            CaptureInitialOriginBaseline(_originDef);
+
+            if (currentFoundOriginPose.HasValue)
+            {
+                _hasCurrentFoundOriginPose = true;
+                _currentFoundOriginX = currentFoundOriginPose.Value.X;
+                _currentFoundOriginY = currentFoundOriginPose.Value.Y;
+                _currentFoundPoseAngleDeg = currentFoundOriginPose.Value.PoseAngleDeg;
+            }
 
             // Load initial values from originDef
             _autoThresh = originDef.MvpAutoThresh;
@@ -341,6 +391,42 @@ namespace VisionInspectionApp.UI.ViewModels
             RequestCloseDialog?.Invoke();
         }
 
+        private void CaptureInitialOriginBaseline(PointDefinition def)
+        {
+            var hasWorld = def.WorldPosition != null && (Math.Abs(def.WorldPosition.X) > 1e-6 || Math.Abs(def.WorldPosition.Y) > 1e-6);
+            var hasMvpOrigin = Math.Abs(def.MvpOriginX) > 1e-6 || Math.Abs(def.MvpOriginY) > 1e-6;
+            var hasTemplateRoi = def.TemplateRoi != null && def.TemplateRoi.Width > 0 && def.TemplateRoi.Height > 0;
+
+            if (hasWorld)
+            {
+                _hasBaselineOriginPose = true;
+                _baselineOriginX = def.WorldPosition!.X;
+                _baselineOriginY = def.WorldPosition.Y;
+                _baselineOriginAngleDeg = def.TemplateRoi?.Angle ?? 0.0;
+            }
+            else if (hasMvpOrigin)
+            {
+                _hasBaselineOriginPose = true;
+                _baselineOriginX = def.MvpOriginX;
+                _baselineOriginY = def.MvpOriginY;
+                _baselineOriginAngleDeg = def.TemplateRoi?.Angle ?? 0.0;
+            }
+            else if (hasTemplateRoi)
+            {
+                _hasBaselineOriginPose = true;
+                _baselineOriginX = def.TemplateRoi!.X + def.TemplateRoi.Width / 2.0;
+                _baselineOriginY = def.TemplateRoi.Y + def.TemplateRoi.Height / 2.0;
+                _baselineOriginAngleDeg = def.TemplateRoi.Angle;
+            }
+            else
+            {
+                _hasBaselineOriginPose = false;
+                _baselineOriginX = 0.0;
+                _baselineOriginY = 0.0;
+                _baselineOriginAngleDeg = 0.0;
+            }
+        }
+
         private void SaveToOriginDefinition()
         {
             _originDef.TemplateRoi = new Roi
@@ -351,6 +437,12 @@ namespace VisionInspectionApp.UI.ViewModels
                 Height = (int)RoiHeight,
                 Angle = RoiAngle
             };
+
+            if (LockOriginCenter)
+            {
+                OriginX = Math.Round(_originDef.TemplateRoi.X + _originDef.TemplateRoi.Width / 2.0, 3);
+                OriginY = Math.Round(_originDef.TemplateRoi.Y + _originDef.TemplateRoi.Height / 2.0, 3);
+            }
 
             if (_originDef.OriginAlgorithm != OriginAlgorithm.MvpShapeMatch2 
                 && _originDef.OriginAlgorithm != OriginAlgorithm.MvpShapeMatch3 
@@ -372,6 +464,33 @@ namespace VisionInspectionApp.UI.ViewModels
             _originDef.MaxAngle = MaxAngle;
             _originDef.AngleStep = AngleStep;
             _originDef.WorldPosition = new Point2dModel { X = OriginX, Y = OriginY };
+
+            // Tự động bù trừ tọa độ & góc xoay của toàn bộ các tool khác trong Job nếu người dùng bật tùy chọn:
+            // Giữ nguyên vị trí thực tế của các tool trên sản phẩm hiện tại (bake phép biến đổi từ Origin cũ -> vị trí Origin đang bắt được
+            // trên ảnh hiện tại), để dù người dùng đổi vị trí/góc template Origin sang đặc trưng khác trên cùng ảnh hoặc ảnh mới thì các tool
+            // khác KHÔNG bị xê dịch ra chỗ khác.
+            LastCompensatedToolItemsCount = 0;
+            if (AutoCompensateOtherTools && _hasBaselineOriginPose && _hasCurrentFoundOriginPose && _jobConfig != null)
+            {
+                LastCompensatedToolItemsCount = OriginCoordinateCompensator.CompensateAllTools(
+                    _jobConfig,
+                    _baselineOriginX,
+                    _baselineOriginY,
+                    0.0,
+                    _currentFoundOriginX,
+                    _currentFoundOriginY,
+                    _currentFoundPoseAngleDeg);
+
+                // Đã bake xong độ lệch của ảnh hiện tại => xóa cờ để bấm Lưu nhiều lần không bị bù trừ lặp
+                _hasCurrentFoundOriginPose = false;
+            }
+
+            // Cập nhật lại mốc baseline và đánh dấu đã lưu
+            _hasBaselineOriginPose = true;
+            _baselineOriginX = OriginX;
+            _baselineOriginY = OriginY;
+            _baselineOriginAngleDeg = _originDef.TemplateRoi.Angle;
+            WasSaved = true;
 
             // Ensure SearchRoi is valid; preserve existing SearchRoi if it has positive dimensions
             if (_originDef.SearchRoi == null || _originDef.SearchRoi.Width <= 0 || _originDef.SearchRoi.Height <= 0)

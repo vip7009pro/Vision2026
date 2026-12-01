@@ -233,6 +233,9 @@ namespace VisionInspectionApp.UI.ViewModels
             _config.Origin.WorldPosition = RoiCenterToWorld(roi);
             TrySaveTemplateImage("origin", roi, isOrigin: true, pointName: null);
 
+            // Origin mới đã thay đổi => xóa _lastRun cũ để CreateRotatedRoi không áp độ lệch cũ gây xê dịch ROI hiển thị
+            _lastRun = null;
+
             InvalidateOriginTemplatePreviewCache();
             RefreshOriginTemplatePreview();
             RefreshPreviews();
@@ -289,12 +292,26 @@ namespace VisionInspectionApp.UI.ViewModels
             using var prepSnap = toolNode != null ? ResolveToolImageForPreview(snap, toolNode) : snap.Clone();
             using var globalPrepSnap = prepSnap.Clone();
 
+            // Lấy pose thực tế của Origin trên ảnh hiện tại từ lần Run gần nhất (nếu có và đạt PASS)
+            (double X, double Y, double PoseAngleDeg)? currentFoundOriginPose = null;
+            if (_lastRun?.Origin is { Pass: true } lastOri &&
+                (lastOri.MatchRect.Width > 0 || Math.Abs(lastOri.Position.X) > 1e-6 || Math.Abs(lastOri.Position.Y) > 1e-6))
+            {
+                var foundX = lastOri.MatchRect.Width > 0
+                    ? lastOri.MatchRect.X + lastOri.MatchRect.Width / 2.0
+                    : lastOri.Position.X;
+                var foundY = lastOri.MatchRect.Height > 0
+                    ? lastOri.MatchRect.Y + lastOri.MatchRect.Height / 2.0
+                    : lastOri.Position.Y;
+                currentFoundOriginPose = (foundX, foundY, lastOri.AngleDeg);
+            }
+
             var workingDir = EnsureCurrentTempWorkingDir();
             var vm = new OriginTrainViewModel(prepSnap, globalPrepSnap, _config.Origin, workingDir, () =>
             {
                 using var freshSnap = GetCurrentWorkingImageSnapshot();
                 return toolNode != null ? ResolveToolImageForPreview(freshSnap, toolNode) : freshSnap.Clone();
-            });
+            }, _config, currentFoundOriginPose);
             var win = new Views.OriginTrainWindow(vm);
             var mainWin = System.Windows.Application.Current?.Windows.OfType<MainWindow>().FirstOrDefault()
                           ?? System.Windows.Application.Current?.MainWindow;
@@ -303,8 +320,14 @@ namespace VisionInspectionApp.UI.ViewModels
                 win.Owner = mainWin;
             }
 
-            if (win.ShowDialog() == true || true)
+            win.ShowDialog();
+
+            if (vm.WasSaved)
             {
+                // Origin đã được huấn luyện lại => xóa kết quả _lastRun cũ (vốn thuộc Origin cũ)
+                // để CreateRotatedRoi không cộng sai lệch (oldFound - newOriginTeach) làm nhảy ROI các tool khác trên Preview.
+                _lastRun = null;
+
                 InvalidateOriginTemplatePreviewCache();
                 OnPropertyChanged(nameof(Origin_Algorithm));
                 OnPropertyChanged(nameof(IsOriginShapePyramid));
@@ -313,6 +336,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(Origin_MaxAngle));
                 OnPropertyChanged(nameof(Origin_AngleStep));
                 RefreshOriginTemplatePreview();
+                RaiseToolPropertyPanelsChanged();
                 RefreshPreviews();
                 RequestAutoSave();
             }

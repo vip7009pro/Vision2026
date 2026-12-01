@@ -193,6 +193,14 @@
                                     <TextBox Text="{Binding OriginY, StringFormat={}{0:F2}}" IsReadOnly="{Binding LockOriginCenter}"/>
                                 </StackPanel>
                             </Grid>
+
+                            <CheckBox x:Name="ChkAutoCompensateOtherTools"
+                                      IsChecked="{Binding AutoCompensateOtherTools}"
+                                      Margin="0,10,0,0"
+                                      VerticalAlignment="Center"
+                                      ToolTip="Khi thay đổi vị trí hoặc góc xoay template Origin, tự động tịnh tiến và xoay lại tọa độ toàn bộ các tool khác có trong Job để không bị xê dịch theo Origin mới">
+                                <TextBlock Text="Tự động bù trừ tọa độ các tool khác có trong job" TextWrapping="Wrap" Foreground="White"/>
+                            </CheckBox>
                         </StackPanel>
                     </Border>
 
