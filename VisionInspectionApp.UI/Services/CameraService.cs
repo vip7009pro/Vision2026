@@ -22,6 +22,18 @@ public sealed class CameraService : IDisposable
     private CameraParameters _currentParameters = new();
     private CameraParameters _systemParameters = new();
     private readonly HashSet<string> _activeLiveConsumers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _liveConsumersLock = new();
+
+    public bool HasActiveLiveConsumers
+    {
+        get
+        {
+            lock (_liveConsumersLock)
+            {
+                return _activeLiveConsumers.Count > 0;
+            }
+        }
+    }
 
     private bool _isRunning;
     private bool _isDisposed;
@@ -260,12 +272,12 @@ public sealed class CameraService : IDisposable
                             };
             }
 
-            // 4. Mở camera và bật Live View ngay lập tức để người dùng sẵn sàng căn chỉnh trên tab OQC Scanner
+            // 4. Mở camera ở trạng thái Standby (TriggerMode = Off, không tự ép consumer "OQCScanner").
+            //    Các màn hình cần Live View (OQC Scanner, Camera Settings, Calibration...) sẽ tự đăng ký qua RequestLiveStreamAsync.
             _currentParameters.TriggerMode = CameraTriggerMode.Off;
-            _currentParameters.IsLiveViewEnabled = true;
-            _activeLiveConsumers.Add("OQCScanner");
+            _currentParameters.IsLiveViewEnabled = HasActiveLiveConsumers;
             bool ok = await StartDriverCameraInternalAsync(targetDevice, _currentParameters);
-            if (ok && _activeDriver != null && !_activeDriver.IsGrabbing)
+            if (ok && _activeDriver != null && HasActiveLiveConsumers && !_activeDriver.IsGrabbing)
             {
                 await _activeDriver.StartGrabbingAsync();
             }
@@ -453,16 +465,21 @@ public sealed class CameraService : IDisposable
         try
         {
             bool wasRemoved = false;
-            if (enable)
+            bool shouldGrab;
+            lock (_liveConsumersLock)
             {
-                _activeLiveConsumers.Add(consumerId);
-            }
-            else
-            {
-                wasRemoved = _activeLiveConsumers.Remove(consumerId);
+                if (enable)
+                {
+                    _activeLiveConsumers.Add(consumerId);
+                }
+                else
+                {
+                    wasRemoved = _activeLiveConsumers.Remove(consumerId);
+                }
+                shouldGrab = _activeLiveConsumers.Count > 0;
             }
 
-            bool shouldGrab = _activeLiveConsumers.Count > 0;
+            _currentParameters.IsLiveViewEnabled = shouldGrab;
 
             if (_activeDriver != null && _activeDriver.IsOpened)
             {
@@ -472,6 +489,7 @@ public sealed class CameraService : IDisposable
                     {
                         var p = _currentParameters.Clone();
                         p.TriggerMode = CameraTriggerMode.Off;
+                        p.IsLiveViewEnabled = true;
                         _currentParameters.TriggerMode = CameraTriggerMode.Off;
                         await _activeDriver.ApplyParametersAsync(p);
                     }
@@ -492,6 +510,77 @@ public sealed class CameraService : IDisposable
                 }
             }
             return true;
+        }
+        finally
+        {
+            try { _cameraLock.Release(); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// Dừng luồng chạy liên tục: dừng grabbing trước khi chuyển TriggerMode = Off để camera công nghiệp
+    /// (Hikrobot / Basler / Cognex) không bắn frame Free-Run ngầm gây chiếm CPU khi không có màn hình Live View nào mở.
+    /// </summary>
+    public async Task StopContinuousCaptureAsync()
+    {
+        if (_isDisposed) return;
+
+        try
+        {
+            await _cameraLock.WaitAsync();
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_isDisposed || _activeDriver == null || !_activeDriver.IsOpened)
+            {
+                return;
+            }
+
+            bool hasActiveLiveConsumers = HasActiveLiveConsumers;
+
+            // 1. Dừng grabbing TRƯỚC khi trả TriggerMode = Off nếu không có Live consumer đang hiển thị
+            if (!hasActiveLiveConsumers && _activeDriver.IsGrabbing)
+            {
+                await _activeDriver.StopGrabbingAsync();
+            }
+
+            // 2. Trả TriggerMode về Off để Snapshot / Chạy 1 lần / Live View sau đó hoạt động chuẩn
+            if (_currentParameters.TriggerMode != CameraTriggerMode.Off)
+            {
+                var p = _currentParameters.Clone();
+                p.TriggerMode = CameraTriggerMode.Off;
+                p.IsLiveViewEnabled = hasActiveLiveConsumers;
+                _currentParameters = p.Clone();
+                await _activeDriver.ApplyParametersAsync(_currentParameters);
+            }
+            else
+            {
+                _currentParameters.IsLiveViewEnabled = hasActiveLiveConsumers;
+            }
+
+            // 3. Đồng bộ lại trạng thái grabbing đúng với số consumer Live đang mở
+            if (hasActiveLiveConsumers)
+            {
+                if (!_activeDriver.IsGrabbing)
+                {
+                    await _activeDriver.StartGrabbingAsync();
+                }
+            }
+            else if (_activeDriver.IsGrabbing)
+            {
+                await _activeDriver.StopGrabbingAsync();
+            }
+
+            _isRunning = _activeDriver.IsOpened;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[CameraService] StopContinuousCaptureAsync error: {ex.Message}");
         }
         finally
         {
@@ -610,7 +699,7 @@ public sealed class CameraService : IDisposable
                 SaveSettings();
             }
 
-            bool shouldGrab = _activeLiveConsumers.Count > 0 || _currentParameters.IsLiveViewEnabled;
+            bool shouldGrab = HasActiveLiveConsumers || _currentParameters.IsLiveViewEnabled;
             if (shouldGrab)
             {
                 bool grabbing = await _activeDriver.StartGrabbingAsync();
@@ -727,7 +816,10 @@ public sealed class CameraService : IDisposable
     private async Task StopCameraInternalAsync()
     {
         _isRunning = false;
-        _activeLiveConsumers.Clear();
+        lock (_liveConsumersLock)
+        {
+            _activeLiveConsumers.Clear();
+        }
 
         if (_activeDriver != null)
         {
@@ -765,7 +857,7 @@ public sealed class CameraService : IDisposable
 
         // Nếu đang có bên đăng ký xem Live Stream (ví dụ OQC Scanner hoặc Camera Settings),
         // bắt buộc duy trì TriggerMode là Off và IsLiveViewEnabled là true để luồng Live Stream không bị gián đoạn.
-        bool hasActiveLiveConsumers = _activeLiveConsumers.Count > 0;
+        bool hasActiveLiveConsumers = HasActiveLiveConsumers;
         if (hasActiveLiveConsumers)
         {
             _currentParameters.TriggerMode = CameraTriggerMode.Off;
@@ -813,7 +905,7 @@ public sealed class CameraService : IDisposable
             _systemParameters.EnableRandomTransform = _simulatorEnableRandomTransform;
         }
 
-        bool hasActiveLiveConsumers = _activeLiveConsumers.Count > 0;
+        bool hasActiveLiveConsumers = HasActiveLiveConsumers;
         if (hasActiveLiveConsumers)
         {
             _currentParameters.TriggerMode = CameraTriggerMode.Off;

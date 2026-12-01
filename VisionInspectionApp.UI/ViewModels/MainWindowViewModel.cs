@@ -186,7 +186,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OpenSystemConfigBackupCommand = new RelayCommand(OpenSystemConfigBackup);
         OpenDefaultJobTemplateSettingsCommand = new RelayCommand(OpenDefaultJobTemplateSettings);
 
-        if (_selectedTabIndex == 3)
+        if (_selectedTabIndex == 1)
+        {
+            OqcScanner?.OnViewActivated();
+        }
+        else if (_selectedTabIndex == 3)
         {
             CameraSettings?.OnViewActivated();
         }
@@ -459,6 +463,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (value != 0)
         {
             ToolEditor?.ReleaseActiveHmiShortcutButtons();
+        }
+
+        if (value == 1)
+        {
+            OqcScanner?.OnViewActivated();
+        }
+        else
+        {
+            OqcScanner?.OnViewDeactivated();
         }
 
         if (value == 3)

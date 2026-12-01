@@ -48,6 +48,7 @@ public static class MainWindowContinuousTabLockTests
             {
                 Test_03_LiveWpfMainWindow_HidesTabBarLocksMenuAndShortcuts();
                 Test_04_CameraSettingsAndTriggerMode_DoNotPushFreeRunFramesAfterAutoReturn().GetAwaiter().GetResult();
+                Test_05_StopContinuousCapture_StopsGrabbingAndOqcDeactivatesOnTabLeave().GetAwaiter().GetResult();
             }
             catch (Exception ex)
             {
@@ -63,7 +64,7 @@ public static class MainWindowContinuousTabLockTests
             throw new Exception(staEx.Message, staEx);
         }
 
-        Console.WriteLine("✅ ALL 4 MAIN WINDOW CONTINUOUS TAB BAR & NAVIGATION LOCK TESTS PASSED!");
+        Console.WriteLine("✅ ALL 5 MAIN WINDOW CONTINUOUS TAB BAR & CAMERA STANDBY TESTS PASSED!");
         Console.WriteLine("======================================================================\n");
     }
 
@@ -404,6 +405,110 @@ public static class MainWindowContinuousTabLockTests
 
             cameraService.FrameCaptured -= FrameCounter;
             toolEditor.IsRunningFolderFlow = false;
+            await cameraService.StopCameraAsync();
+        }
+        finally
+        {
+            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+
+        Console.WriteLine("PASSED");
+    }
+
+    private static async Task Test_05_StopContinuousCapture_StopsGrabbingAndOqcDeactivatesOnTabLeave()
+    {
+        Console.Write("--- [5/5] StopContinuousCapture & OQC Scanner: tắt chạy liên tục dừng grabbing (0 frame free-run) & rời tab OQC tắt live consumer... ");
+
+        string tempDir = Path.Combine(Path.GetTempPath(), $"vision_standby_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        var settingsPath = Path.Combine(tempDir, "global_settings.json");
+        var settingsService = new GlobalAppSettingsService(settingsPath, disableBackupSync: true);
+        using var cameraService = new CameraService();
+        using var cameraSettings = new CameraSettingsViewModel(cameraService, settingsService);
+        using var manualInspection = new ManualInspectionViewModel(settingsService, cameraService);
+        var toolEditor = new ToolEditorViewModel { IsRunningFolderFlow = false };
+        var inspectionVm = new InspectionViewModel(null!, null!, null!, cameraService, null!);
+        var oqcService = new VisionInspectionApp.Application.OQC.OqcScannerService(
+            Path.Combine(tempDir, "oqc_config.json"),
+            Path.Combine(tempDir, "oqc_history.json"),
+            disableBackupSync: true);
+        var oqcVm = new OqcScannerViewModel(oqcService, null!, null!, inspectionVm, toolEditor, cameraService, null, null, settingsService);
+
+        try
+        {
+            var simDev = new CameraDeviceInfo
+            {
+                Vendor = CameraVendor.Simulator,
+                InterfaceType = CameraInterfaceType.Virtual,
+                Index = CameraService.SimulatorCameraIndex,
+                ModelName = "Simulator Standby Test"
+            };
+            bool started = await cameraService.StartDriverCameraAsync(simDev, new CameraParameters
+            {
+                Width = 320,
+                Height = 240,
+                TargetFps = 30,
+                TriggerMode = CameraTriggerMode.Off,
+                IsLiveViewEnabled = false
+            });
+            Assert(started, "Không thể khởi động Simulator Camera");
+            Assert(cameraService.ActiveDriver != null && !cameraService.ActiveDriver.IsGrabbing,
+                "Khởi động Standby (IsLiveViewEnabled=false) không được tự grabbing");
+
+            // 1. Khởi tạo MainWindowViewModel ở Tab 1 (OQC Scanner) -> OQC active và bật Live View
+            var mainVm = new MainWindowViewModel(toolEditor, null!, manualInspection, inspectionVm, oqcVm, cameraSettings);
+            await Task.Delay(80);
+            Assert(mainVm.SelectedTabIndex == 1 && oqcVm.IsViewActive, "Ở Tab 1 OqcScanner.IsViewActive phải là true");
+            Assert(cameraService.HasActiveLiveConsumers, "Ở Tab 1 phải có consumer OQCScanner");
+            Assert(cameraService.ActiveDriver!.IsGrabbing, "Ở Tab 1 camera phải đang grabbing cho Live View");
+
+            // 2. Chuyển sang Tab 0 (Tool Editor) -> OQC deactivate, gỡ consumer và dừng grabbing về Standby (0% CPU)
+            mainVm.SelectedTabIndex = 0;
+            await Task.Delay(80);
+            Assert(!oqcVm.IsViewActive, "Rời Tab 1 sang Tab 0 thì OqcScanner.IsViewActive phải là false");
+            Assert(!cameraService.HasActiveLiveConsumers, "Rời Tab 1 thì không còn Live consumer nào");
+            Assert(!cameraService.ActiveDriver!.IsGrabbing, "Rời Tab 1 khi không còn Live consumer phải dừng grabbing về Standby");
+
+            // 3. Mô phỏng chạy liên tục TriggerMode=On (Line0) rồi dừng chạy liên tục bằng StopContinuousCaptureAsync()
+            await cameraService.ActiveDriver.StartGrabbingAsync();
+            await cameraService.ApplyParametersAsync(new CameraParameters
+            {
+                Width = 320,
+                Height = 240,
+                TargetFps = 30,
+                TriggerMode = CameraTriggerMode.On,
+                TriggerSource = CameraTriggerSource.Line0,
+                IsLiveViewEnabled = false
+            });
+            Assert(cameraService.ActiveDriver.IsGrabbing && cameraService.CurrentParameters.TriggerMode == CameraTriggerMode.On,
+                "Trong lúc chạy liên tục Line0 camera phải đang grabbing ở TriggerMode=On");
+
+            await cameraService.StopContinuousCaptureAsync();
+
+            Assert(cameraService.CurrentParameters.TriggerMode == CameraTriggerMode.Off,
+                $"Sau StopContinuousCaptureAsync TriggerMode phải về Off, thực tế: {cameraService.CurrentParameters.TriggerMode}");
+            Assert(!cameraService.ActiveDriver.IsGrabbing,
+                "Sau StopContinuousCaptureAsync khi không có Live consumer, camera PHẢI dừng grabbing (Standby) để không đốt CPU Free-Run");
+
+            int leakedFrames = 0;
+            void LeakCounter(object? s, OpenCvSharp.Mat f) => Interlocked.Increment(ref leakedFrames);
+            cameraService.FrameCaptured += LeakCounter;
+            await Task.Delay(250);
+            cameraService.FrameCaptured -= LeakCounter;
+            Assert(leakedFrames == 0,
+                $"Sau khi dừng chạy liên tục ở Tab Tool Editor không được phát sinh frame Free-Run ngầm, thực tế: {leakedFrames}");
+
+            // 4. Snapshot ở trạng thái Standby vẫn chụp được bình thường và không làm kẹt IsGrabbing = true
+            using var snap = await cameraService.CaptureSnapshotAsync();
+            Assert(snap != null && !snap.Empty(), "Chụp Snapshot ở trạng thái Standby phải thành công");
+            Assert(!cameraService.ActiveDriver.IsGrabbing, "Sau khi chụp Snapshot Standby, driver phải giữ !IsGrabbing");
+
+            // 5. Quay lại Tab 1 (OQC Scanner) -> bật lại Live View bình thường
+            mainVm.SelectedTabIndex = 1;
+            await Task.Delay(80);
+            Assert(oqcVm.IsViewActive && cameraService.HasActiveLiveConsumers && cameraService.ActiveDriver.IsGrabbing,
+                "Quay lại Tab 1 (OQC Scanner) phải tự bật lại Live View bình thường");
+
             await cameraService.StopCameraAsync();
         }
         finally

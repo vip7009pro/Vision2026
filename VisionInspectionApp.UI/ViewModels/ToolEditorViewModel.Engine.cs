@@ -5441,11 +5441,9 @@ namespace VisionInspectionApp.UI.ViewModels
                 _folderFlowCts = null;
             }
 
-            if (_cameraService?.ActiveDriver != null && _cameraService.ActiveDriver.IsOpened && _cameraService.CurrentParameters?.TriggerMode != CameraTriggerMode.Off)
+            if (_cameraService?.ActiveDriver != null && _cameraService.ActiveDriver.IsOpened)
             {
-                var p = _cameraService.CurrentParameters.Clone();
-                p.TriggerMode = CameraTriggerMode.Off;
-                _ = _cameraService.ApplyParametersAsync(p);
+                _ = _cameraService.StopContinuousCaptureAsync();
             }
 
             _continuousStopwatch.Reset();

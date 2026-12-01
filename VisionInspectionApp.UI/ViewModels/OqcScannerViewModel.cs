@@ -287,19 +287,60 @@ public partial class OqcScannerViewModel : ObservableObject
         _toolEditorViewModel.InspectionCompletedAsync += HandleInspectionCompletedAsync;
         _toolEditorViewModel.PropertyChanged += OnToolEditorPropertyChanged;
 
-        // Subscribe to CameraService frame stream for live alignment preview
+        // Subscribe to CameraService frame stream for live alignment preview.
+        // Live stream chỉ được kích hoạt khi tab OQC Scanner thực sự đang hiển thị (OnViewActivated)
+        // để tránh camera chạy Free-Run và render nền tốn CPU khi người dùng đang ở tab khác.
         _cameraService.FrameCaptured += OnCameraFrameCaptured;
-        if (!_cameraService.IsRunning)
-        {
-            _ = _cameraService.StartSavedCameraAsync();
-        }
-        else if (IsShowingLiveCamera)
-        {
-            _ = _cameraService.RequestLiveStreamAsync("OQCScanner", true);
-        }
 
         // Initialize Settings properties
         InitSettingsProperties();
+    }
+
+    public bool IsViewActive { get; private set; }
+
+    public void OnViewActivated()
+    {
+        if (IsViewActive)
+        {
+            return;
+        }
+
+        IsViewActive = true;
+        if (IsShowingLiveCamera)
+        {
+            _ = EnsureOqcLiveStreamAsync();
+        }
+    }
+
+    public void OnViewDeactivated()
+    {
+        if (!IsViewActive)
+        {
+            return;
+        }
+
+        IsViewActive = false;
+        _ = _cameraService.RequestLiveStreamAsync("OQCScanner", false);
+    }
+
+    private async Task EnsureOqcLiveStreamAsync()
+    {
+        try
+        {
+            if (!_cameraService.IsRunning)
+            {
+                await _cameraService.StartSavedCameraAsync();
+            }
+
+            if (IsViewActive && IsShowingLiveCamera)
+            {
+                await _cameraService.RequestLiveStreamAsync("OQCScanner", true);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[OqcScannerViewModel] EnsureOqcLiveStreamAsync error: {ex.Message}");
+        }
     }
 
     private void OnToolEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -414,7 +455,10 @@ public partial class OqcScannerViewModel : ObservableObject
             ShowRois = true;
             ShowCrosshair = true;
             OverlayItems = (_originLiveGuideOverlays.Count > 0) ? _originLiveGuideOverlays : null;
-            _ = _cameraService?.RequestLiveStreamAsync("OQCScanner", true);
+            if (IsViewActive)
+            {
+                _ = EnsureOqcLiveStreamAsync();
+            }
             SetWaitingForInspectionState();
         }
         else
@@ -468,10 +512,9 @@ public partial class OqcScannerViewModel : ObservableObject
         }
         else
         {
-            _ = _cameraService.RequestLiveStreamAsync("OQCScanner", true);
-            if (!_cameraService.IsRunning)
+            if (IsViewActive)
             {
-                _ = _cameraService.StartSavedCameraAsync();
+                _ = EnsureOqcLiveStreamAsync();
             }
             OverlayItems = (_originLiveGuideOverlays.Count > 0) ? _originLiveGuideOverlays : null;
         }
@@ -625,16 +668,16 @@ public partial class OqcScannerViewModel : ObservableObject
     [RelayCommand]
     private void EnableLiveCamera()
     {
-        if (!_cameraService.IsRunning)
-        {
-            _ = _cameraService.StartSavedCameraAsync();
-        }
         if (!IsShowingLiveCamera)
         {
             IsShowingLiveCamera = true;
         }
         else
         {
+            if (IsViewActive)
+            {
+                _ = EnsureOqcLiveStreamAsync();
+            }
             SetWaitingForInspectionState();
         }
 
@@ -790,7 +833,7 @@ public partial class OqcScannerViewModel : ObservableObject
 
     private void OnCameraFrameCaptured(object? sender, Mat frame)
     {
-        if (!IsShowingLiveCamera || frame == null || frame.IsDisposed || frame.Empty())
+        if (!IsViewActive || !IsShowingLiveCamera || frame == null || frame.IsDisposed || frame.Empty())
         {
             return;
         }
@@ -818,7 +861,7 @@ public partial class OqcScannerViewModel : ObservableObject
             {
                 try
                 {
-                    if (IsShowingLiveCamera && frameCopy != null && !frameCopy.IsDisposed && !frameCopy.Empty())
+                    if (IsViewActive && IsShowingLiveCamera && frameCopy != null && !frameCopy.IsDisposed && !frameCopy.Empty())
                     {
                         var bitmap = _liveRenderer.UpdateFromMat(frameCopy, 1920, 1080);
                         if (bitmap != null && !ReferenceEquals(PreviewImage, bitmap))
@@ -1606,10 +1649,9 @@ public partial class OqcScannerViewModel : ObservableObject
                 }
                 else
                 {
-                    _ = _cameraService.RequestLiveStreamAsync("OQCScanner", true);
-                    if (!_cameraService.IsRunning)
+                    if (IsViewActive)
                     {
-                        _ = _cameraService.StartSavedCameraAsync();
+                        _ = EnsureOqcLiveStreamAsync();
                     }
                     OverlayItems = (ShowRois && _originLiveGuideOverlays.Count > 0) ? _originLiveGuideOverlays : null;
                 }
