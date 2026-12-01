@@ -178,6 +178,73 @@ public static class MvpShapeMatch3AndInt8Tests
         Assert(msV3 < msV2, $"Test 5: MvpShapeMatch3 ({msV3:F2}ms) phải nhanh hơn MvpShapeMatch2 ({msV2:F2}ms)");
         Assert(msInt8 < msV2, $"Test 6: MvpShapeMatchInt8 ({msInt8:F2}ms) phải nhanh hơn MvpShapeMatch2 ({msV2:F2}ms)");
 
+        RunBinaryPreprocessRegressionTests();
+
         Console.WriteLine("\n✅ TOÀN BỘ CÁC BÀI KIỂM THỬ MVPSHAPEMATCH3 VÀ MVPSHAPEMATCHINT8 ĐÃ VƯỢT QUA 100%!\n");
+    }
+
+    public static void RunBinaryPreprocessRegressionTests()
+    {
+        Console.WriteLine("\n--- 🔬 REGRESSION TESTS: PREPROCESS NHỊ PHÂN / MORPHOLOGY / ODD ROI SIZE (Mvp3 & Int8) ---");
+        // Tạo ảnh camera 2000x1500 có biên mượt (giống thực tế)
+        using var grayFull = new Mat(1500, 2000, MatType.CV_8UC1, new Scalar(40));
+        Cv2.Rectangle(grayFull, new Rect(200, 150, 1600, 1200), new Scalar(185), -1);
+        Cv2.Rectangle(grayFull, new Rect(240, 190, 1520, 1120), new Scalar(230), -1);
+        int cx = 987, cy = 743;
+        Cv2.Rectangle(grayFull, new Rect(cx - 75, cy - 60, 150, 120), new Scalar(35), 4);
+        Cv2.Circle(grayFull, new Point(cx, cy), 42, new Scalar(35), 3);
+        Cv2.Ellipse(grayFull, new RotatedRect(new Point2f(cx, cy), new Size2f(105, 52), 27), new Scalar(35), 3);
+        Cv2.Line(grayFull, new Point(cx - 65, cy + 5), new Point(cx + 65, cy - 5), new Scalar(35), 3);
+        Cv2.GaussianBlur(grayFull, grayFull, new Size(5, 5), 1.4);
+
+        var prep = new ImagePreprocessor();
+        using var binFull = prep.Run(grayFull, new PreprocessSettings { UseThreshold = true, ThresholdValue = 128 });
+        using var morphBinFull = prep.Run(grayFull, new PreprocessSettings { UseThreshold = true, ThresholdValue = 128, UseMorphology = true, MorphIterations = 1 });
+
+        var cases = new (string Name, Mat Img, Rect TplRoi, double AngleStep)[]
+        {
+            ("Bin_EvenPos_EvenSize_Step1.0", binFull,      new Rect(cx - 81, cy - 71, 160, 140), 1.0),
+            ("Bin_OddPos_OddSize_Step1.0",   binFull,      new Rect(cx - 80, cy - 70, 161, 141), 1.0),
+            ("Bin_OddPos_EvenSize_Step0.5",  binFull,      new Rect(cx - 80, cy - 70, 160, 140), 0.5),
+            ("Bin_EvenPos_OddSize_Step0.3",  binFull,      new Rect(cx - 81, cy - 71, 161, 141), 0.3),
+            ("Bin_OddW_EvenH_Step0.7",       binFull,      new Rect(cx - 80, cy - 71, 161, 140), 0.7),
+            ("MorphBin_OddSize_Step1.0",     morphBinFull, new Rect(cx - 80, cy - 70, 161, 141), 1.0),
+        };
+
+        var matcher = new OriginMatcher();
+        var algos = new[] { OriginAlgorithm.MvpShapeMatch3, OriginAlgorithm.MvpShapeMatchInt8 };
+
+        foreach (var c in cases)
+        {
+            using var tpl = new Mat(c.Img, c.TplRoi).Clone();
+            double expectedCenterX = c.TplRoi.X + c.TplRoi.Width / 2.0;
+            double expectedCenterY = c.TplRoi.Y + c.TplRoi.Height / 2.0;
+
+            foreach (var algo in algos)
+            {
+                var def = new PointDefinition
+                {
+                    Name = $"Reg_{c.Name}_{algo}",
+                    OriginAlgorithm = algo,
+                    TemplateRoi = new Roi { X = c.TplRoi.X, Y = c.TplRoi.Y, Width = c.TplRoi.Width, Height = c.TplRoi.Height, Angle = 0 },
+                    SearchRoi = new Roi { X = 0, Y = 0, Width = 2000, Height = 1500, Angle = 0 },
+                    MinAngle = -20.0,
+                    MaxAngle = 20.0,
+                    AngleStep = c.AngleStep,
+                    MinScore = 0.6,
+                    MvpAutoThresh = true,
+                    MvpMaxPyramidLayers = 4
+                };
+
+                OriginMatcher.ClearCache();
+                var res = matcher.MatchWithRotation(c.Img, def, tpl, null, def.MinAngle, def.MaxAngle, def.AngleStep);
+                double errX = Math.Abs(res.Position.X - expectedCenterX);
+                double errY = Math.Abs(res.Position.Y - expectedCenterY);
+                double errA = Math.Abs(res.AngleDeg);
+
+                Assert(res.Score >= 0.9999 && errX <= 0.5 && errY <= 0.5 && errA <= 0.2,
+                    $"[{c.Name}] {algo}: Score={res.Score:F4} (==1.0), Pos=({res.Position.X:F2},{res.Position.Y:F2}) vs ({expectedCenterX:F2},{expectedCenterY:F2}), Angle={res.AngleDeg:F3}°");
+            }
+        }
     }
 }

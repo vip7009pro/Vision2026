@@ -53,8 +53,8 @@ public sealed class MvpInt8TemplateModel
 
                 rotFeat[i] = new Int8FeaturePoint
                 {
-                    Dx = (short)Math.Round(rx),
-                    Dy = (short)Math.Round(ry),
+                    Dx = (short)Math.Floor(rx + 0.5f),
+                    Dy = (short)Math.Floor(ry + 0.5f),
                     Gx = (sbyte)Math.Clamp((int)Math.Round(rGx * 127.0f), -127, 127),
                     Gy = (sbyte)Math.Clamp((int)Math.Round(rGy * 127.0f), -127, 127)
                 };
@@ -259,17 +259,17 @@ public static class MvpShapeMatchInt8Engine
             return new MatchResult(centerFallback, 0.0, 0.0, roiRect);
         }
 
-        // Lấy top 3 ứng viên tốt nhất (ưu tiên góc 0° nếu có)
+        // Lấy top 3 ứng viên tốt nhất (ưu tiên thêm ứng viên điểm cao nhất ở góc 0° nếu có)
         var topCandidates = candidates.OrderByDescending(c => c.Score).Take(3).ToList();
-        var zeroCand = candidates.OrderBy(c => Math.Abs(c.Angle)).FirstOrDefault();
-        if (!topCandidates.Any(c => Math.Abs(c.Angle - zeroCand.Angle) < 1e-4))
+        var zeroCand = candidates.OrderBy(c => Math.Abs(c.Angle)).ThenByDescending(c => c.Score).FirstOrDefault();
+        if (!topCandidates.Any(c => Math.Abs(c.Angle - zeroCand.Angle) < 1e-4 && Math.Abs(c.X - zeroCand.X) <= 2.0 && Math.Abs(c.Y - zeroCand.Y) <= 2.0))
         {
             topCandidates.Add(zeroCand);
         }
 
         // 5. Tinh chỉnh qua các tầng trung gian
         var refinedCandidates = new List<(double X, double Y, double Angle, double Score)>();
-        int intermRadius = 2;
+        int intermRadius = 3;
 
         foreach (var cand in topCandidates)
         {
@@ -309,47 +309,75 @@ public static class MvpShapeMatchInt8Engine
         double bestAngle = 0;
         Point2d bestCenterLvl0 = new Point2d();
 
-        var bestInterm = refinedCandidates.OrderByDescending(c => c.Score).First();
+        double lvl0AngleRange = Math.Max(1.0, coarseAngleStep / (1 << maxPyramidLevel));
+        double lvl0AngleStep = Math.Clamp(stepDeg, 0.1, 0.5);
+
+        var distinctLvl0Cands = new List<(double X, double Y, double Angle, double Score)>();
+        foreach (var c in refinedCandidates.OrderByDescending(c => c.Score))
+        {
+            if (distinctLvl0Cands.Count == 0 ||
+                !distinctLvl0Cands.Any(d => Math.Abs(d.X - c.X) <= 4.0 && Math.Abs(d.Y - c.Y) <= 4.0 && Math.Abs(d.Angle - c.Angle) <= 1.0))
+            {
+                distinctLvl0Cands.Add(c);
+                if (distinctLvl0Cands.Count >= 2) break;
+            }
+        }
+        if (refinedCandidates.Count > 0)
+        {
+            var bestZeroRefined = refinedCandidates.OrderBy(c => Math.Abs(c.Angle)).ThenByDescending(c => c.Score).First();
+            if (!distinctLvl0Cands.Any(d => Math.Abs(d.X - bestZeroRefined.X) <= 4.0 && Math.Abs(d.Y - bestZeroRefined.Y) <= 4.0 && Math.Abs(d.Angle - bestZeroRefined.Angle) <= lvl0AngleRange))
+            {
+                distinctLvl0Cands.Add(bestZeroRefined);
+            }
+        }
 
         int tplW = templInput.Width;
         int tplH = templInput.Height;
         int pad = Math.Max(16, (1 << maxPyramidLevel) * 2);
 
-        int cropX = Math.Max(0, (int)Math.Round(bestInterm.X - tplW / 2.0 - pad));
-        int cropY = Math.Max(0, (int)Math.Round(bestInterm.Y - tplH / 2.0 - pad));
-        int cropW = Math.Min(pyrRoi[0].Width - cropX, tplW + pad * 2);
-        int cropH = Math.Min(pyrRoi[0].Height - cropY, tplH + pad * 2);
-
-        if (cropW >= tplW && cropH >= tplH)
+        foreach (var candLvl0 in distinctLvl0Cands)
         {
+            int cropX = Math.Max(0, (int)Math.Round(candLvl0.X - tplW / 2.0 - pad));
+            int cropY = Math.Max(0, (int)Math.Round(candLvl0.Y - tplH / 2.0 - pad));
+            int cropW = Math.Min(pyrRoi[0].Width - cropX, tplW + pad * 2);
+            int cropH = Math.Min(pyrRoi[0].Height - cropY, tplH + pad * 2);
+
+            if (cropW < tplW || cropH < tplH) continue;
+
             using var localRoi = new Mat(pyrRoi[0], new Rect(cropX, cropY, cropW, cropH));
             ComputeInt8Gradients(localRoi, out var localNx, out var localNy);
 
-            double localTargetX = bestInterm.X - cropX;
-            double localTargetY = bestInterm.Y - cropY;
-            double lvl0AngleRange = Math.Max(1.0, coarseAngleStep / (1 << maxPyramidLevel));
+            double localTargetX = candLvl0.X - cropX;
+            double localTargetY = candLvl0.Y - cropY;
 
             RefineSearchFastInt8(
                 localNx, localNy, cropW, cropH, pyrModels[0],
-                localTargetX, localTargetY, bestInterm.Angle,
-                searchRadius: 2, angleRange: lvl0AngleRange, angleStep: Math.Clamp(stepDeg, 0.1, 0.5),
+                localTargetX, localTargetY, candLvl0.Angle,
+                searchRadius: 3, angleRange: lvl0AngleRange, angleStep: lvl0AngleStep,
                 out double refLvl0X, out double refLvl0Y, out double refLvl0Angle, out double refLvl0Score);
-
-            bestScore = refLvl0Score;
-            bestAngle = refLvl0Angle;
-            bestCenterLvl0 = new Point2d(cropX + refLvl0X, cropY + refLvl0Y);
 
             // Tinh chỉnh Sub-pixel Parabol cục bộ
             SubPixelRefineLocalInt8(
                 localNx, localNy, cropW, cropH, pyrModels[0],
-                refLvl0X, refLvl0Y, bestAngle, stepDeg,
+                refLvl0X, refLvl0Y, refLvl0Angle, stepDeg,
                 out Point2d subLocalCenter, out double subAngle, out double finalLocalScore);
+
+            double candScore = refLvl0Score;
+            double candAngle = refLvl0Angle;
+            Point2d candCenter = new Point2d(cropX + refLvl0X, cropY + refLvl0Y);
 
             if (finalLocalScore > 0)
             {
-                bestCenterLvl0 = new Point2d(cropX + subLocalCenter.X, cropY + subLocalCenter.Y);
-                bestAngle = subAngle;
-                bestScore = Math.Max(bestScore, finalLocalScore);
+                candCenter = new Point2d(cropX + subLocalCenter.X, cropY + subLocalCenter.Y);
+                candAngle = subAngle;
+                candScore = Math.Max(candScore, finalLocalScore);
+            }
+
+            if (candScore > bestScore)
+            {
+                bestScore = candScore;
+                bestAngle = candAngle;
+                bestCenterLvl0 = candCenter;
             }
         }
 
@@ -360,7 +388,16 @@ public static class MvpShapeMatchInt8Engine
 
         if (bestScore > 0.96) bestScore = 1.0;
 
-        Point2d finalWorldCenter = new Point2d(roiRect.X + bestCenterLvl0.X, roiRect.Y + bestCenterLvl0.Y);
+        // Quy đổi từ integer pivot (Center.X, Center.Y) về tâm hình học thực (templInput.Width/2.0, Height/2.0)
+        double offX = templInput.Width / 2.0 - pyrModels[0].Center.X;
+        double offY = templInput.Height / 2.0 - pyrModels[0].Center.Y;
+        double radBest = bestAngle * Math.PI / 180.0;
+        double cosBest = Math.Cos(radBest);
+        double sinBest = Math.Sin(radBest);
+        double trueCenterLvl0X = bestCenterLvl0.X + offX * cosBest - offY * sinBest;
+        double trueCenterLvl0Y = bestCenterLvl0.Y + offX * sinBest + offY * cosBest;
+
+        Point2d finalWorldCenter = new Point2d(roiRect.X + trueCenterLvl0X, roiRect.Y + trueCenterLvl0Y);
 
         Rect matchRect = new Rect(
             (int)Math.Round(finalWorldCenter.X - templInput.Width / 2.0),
@@ -566,8 +603,12 @@ public static class MvpShapeMatchInt8Engine
                 int cxCenter = (int)Math.Round(startX);
                 int bestSum = 0;
 
-                for (double angle = startAngle - angleRange; angle <= startAngle + angleRange + 1e-5; angle += angleStep)
+                int halfAngleSteps = (angleRange > 1e-6 && angleStep > 1e-6) ? (int)Math.Ceiling(angleRange / angleStep) : 0;
+                for (int s = -halfAngleSteps; s <= halfAngleSteps; s++)
                 {
+                    double angle = startAngle + s * angleStep;
+                    if (angle < startAngle - angleRange - 1e-5 || angle > startAngle + angleRange + 1e-5) continue;
+
                     var rotSet = model.GetOrCreateRotated(angle);
                     var rotFeat = rotSet.Features;
 
