@@ -284,6 +284,11 @@ public class OqcMeasurementDetail
 
 public class OqcScanHistoryEntry : System.ComponentModel.INotifyPropertyChanged
 {
+    /// <summary>
+    /// Định danh duy nhất cho mỗi bản ghi lịch sử quét OQC (phục vụ ghi nối O(1) NDJSON và cập nhật trạng thái không trùng lặp).
+    /// </summary>
+    public string HistoryEntryId { get; set; } = Guid.NewGuid().ToString("N");
+
     public DateTime Time { get; set; } = DateTime.Now;
     public string ScannedCode { get; set; } = "";
     public string Uuid { get; set; } = "";

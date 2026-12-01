@@ -93,6 +93,16 @@ public partial class OqcScanHistoryWindow : Window
     private void UpdateCount()
     {
         if (_historyView == null) return;
+
+        // O(1) khi không bật bộ lọc (tránh duyệt 200.000 phần tử trên UI thread mỗi lần quét)
+        bool hasSearch = !string.IsNullOrWhiteSpace(TxtSearchFilter?.Text);
+        bool onlyPass = ChkOnlyPass?.IsChecked == true;
+        if (!hasSearch && !onlyPass)
+        {
+            TxtRecordCount.Text = _viewModel.ScanHistory.Count.ToString();
+            return;
+        }
+
         int count = 0;
         foreach (var _ in _historyView) count++;
         TxtRecordCount.Text = count.ToString();

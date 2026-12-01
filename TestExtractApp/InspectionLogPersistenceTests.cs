@@ -29,8 +29,8 @@ public static class InspectionLogPersistenceTests
             ("4. InspectionLogExporter handles NaN/Infinity cleanly in JSON, CSV, and Excel XML", Test_Exporter_WithNaNAndInfinityAsync),
             ("5. Verify existing saved History directory on disk loads cleanly (read-only)", Test_VerifyRealHistoryDirectoryReadOnlyAsync),
             ("6. OQC Scan History saves & reloads entries after NaN/Infinity NG scan (no silent data loss)", Test_OqcScanHistory_NaNAndInfinityDoesNotBlockSavingAsync),
-            ("7. OQC Scan History preserves >500 entries (up to 10,000 limit)", Test_OqcScanHistory_StoresOver500EntriesAsync),
-            ("8. OQC Scan History recovers automatically from .bak if primary JSON is corrupted", Test_OqcScanHistory_BackupRecoveryOnCorruptedPrimaryFileAsync),
+            ("7. OQC Scan History supports 200,000 entries with fast O(1) append & head-update dedup", Test_OqcScanHistory_Supports200000EntriesAndFastAppendAsync),
+            ("8. OQC Scan History survives truncated NDJSON tail line & recovers from .bak", Test_OqcScanHistory_BackupRecoveryOnCorruptedPrimaryFileAsync),
         };
 
         int passed = 0;
@@ -486,8 +486,11 @@ public static class InspectionLogPersistenceTests
         return Task.CompletedTask;
     }
 
-    private static Task Test_OqcScanHistory_StoresOver500EntriesAsync()
+    private static Task Test_OqcScanHistory_Supports200000EntriesAndFastAppendAsync()
     {
+        if (OqcScannerService.MaxScanHistoryCount != 200000)
+            throw new Exception($"Expected MaxScanHistoryCount == 200000, got {OqcScannerService.MaxScanHistoryCount}");
+
         string tempDir = CreateTempHistoryDir();
         try
         {
@@ -495,21 +498,60 @@ public static class InspectionLogPersistenceTests
             string histPath = Path.Combine(tempDir, "oqc_scan_history.json");
             var svc = new OqcScannerService(cfgPath, histPath, disableBackupSync: true);
 
-            var entries = Enumerable.Range(1, 1200).Select(i => new OqcScanHistoryEntry
+            // Tạo 200.005 bản ghi -> phải cắt đúng trần 200.000
+            var baseTime = DateTime.Now;
+            var entries = new List<OqcScanHistoryEntry>(200005);
+            for (int i = 0; i < 200005; i++)
             {
-                Time = DateTime.Now.AddSeconds(-i),
-                ScannedCode = $"LOT-{i:D5}",
-                ProductName = "ProdBig",
-                InspectResult = "PASS (OK)",
-                Success = true
-            }).ToList();
+                entries.Add(new OqcScanHistoryEntry
+                {
+                    Time = baseTime.AddSeconds(-i),
+                    ScannedCode = $"LOT-{i:D6}",
+                    ProductName = "Prod200K",
+                    InspectResult = "PASS (OK)",
+                    Success = true
+                });
+            }
 
             svc.SaveScanHistory(entries);
 
+            // Giữ đúng 200.000 trong RAM rồi mô phỏng 1 lượt quét mới (chèn đầu + cập nhật trạng thái + cập nhật DB)
+            entries.RemoveRange(200000, entries.Count - 200000);
+            var newEntry = new OqcScanHistoryEntry
+            {
+                Time = DateTime.Now,
+                ScannedCode = "LOT-NEWEST",
+                ProductName = "Prod200K",
+                InspectResult = "Đang kiểm tra...",
+                Success = true
+            };
+            entries.Insert(0, newEntry);
+            entries.RemoveAt(entries.Count - 1);
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            svc.SaveScanHistory(entries); // O(1) append head insert
+
+            newEntry.InspectResult = "PASS (OK)";
+            svc.SaveScanHistory(entries); // O(1) append head update
+
+            newEntry.DbLogStatus = "DB: OK";
+            svc.SaveScanHistory(entries); // O(1) append head update (DB)
+            sw.Stop();
+
+            if (sw.ElapsedMilliseconds > 500)
+                throw new Exception($"3x O(1) append at 200,000 records took too long: {sw.ElapsedMilliseconds}ms");
+
+            // Nạp lại từ đĩa bằng instance mới
             var svc2 = new OqcScannerService(cfgPath, histPath, disableBackupSync: true);
             var loaded = svc2.LoadScanHistory();
-            if (loaded.Count != 1200)
-                throw new Exception($"Expected 1200 OQC entries (>500), got {loaded.Count}");
+            if (loaded.Count != 200000)
+                throw new Exception($"Expected 200,000 reloaded entries, got {loaded.Count}");
+            if (loaded[0].ScannedCode != "LOT-NEWEST" || loaded[0].InspectResult != "PASS (OK)" || loaded[0].DbLogStatus != "DB: OK")
+                throw new Exception($"Top entry mismatch after dedup reload: Code={loaded[0].ScannedCode}, Res={loaded[0].InspectResult}, DB={loaded[0].DbLogStatus}");
+            if (loaded.Count(e => e.ScannedCode == "LOT-NEWEST") != 1)
+                throw new Exception("Head update produced duplicate entries instead of deduplicating by HistoryEntryId!");
+
+            Console.WriteLine($"       200,000-record O(1) 3x append time: {sw.ElapsedMilliseconds} ms (file size: {new FileInfo(histPath).Length / (1024.0 * 1024.0):F1} MB)");
         }
         finally
         {
@@ -530,20 +572,27 @@ public static class InspectionLogPersistenceTests
             var list1 = new List<OqcScanHistoryEntry>
             {
                 new() { ScannedCode = "BAK-001", ProductName = "P1", InspectResult = "PASS (OK)", Success = true },
-                new() { ScannedCode = "BAK-002", ProductName = "P1", InspectResult = "PASS (OK)", Success = true }
+                new() { ScannedCode = "BAK-002", ProductName = "P1", InspectResult = "PASS (OK)", Success = true },
+                new() { ScannedCode = "BAK-003", ProductName = "P1", InspectResult = "PASS (OK)", Success = true }
             };
             svc.SaveScanHistory(list1);
 
-            list1.Insert(0, new OqcScanHistoryEntry { ScannedCode = "BAK-003", ProductName = "P1", InspectResult = "PASS (OK)", Success = true });
-            svc.SaveScanHistory(list1); // creates .bak with 2 entries, primary has 3 entries
+            // 1) Mô phỏng mất điện đúng lúc ghi nối NDJSON (dòng cuối bị cắt ngang) -> phải giữ nguyên 3 bản ghi hợp lệ trước đó
+            File.AppendAllText(histPath, "{\"ScannedCode\":\"TRUNCATED_POWER_LOSS");
+            var svcMid = new OqcScannerService(cfgPath, histPath, disableBackupSync: true);
+            var afterTruncatedLine = svcMid.LoadScanHistory();
+            if (afterTruncatedLine.Count != 3)
+                throw new Exception($"Expected 3 valid entries when last NDJSON line is truncated, got {afterTruncatedLine.Count}");
 
-            // Simulate power-loss / truncated primary file
-            File.WriteAllText(histPath, "[{\"ScannedCode\":\"CORRUPT");
+            // 2) Kích hoạt full atomic rewrite (xóa 1 dòng -> tạo .bak với 3 dòng), rồi làm hỏng toàn bộ file chính -> phục hồi từ .bak
+            list1.RemoveAt(2);
+            svc.SaveScanHistory(list1);
+            File.WriteAllText(histPath, "[{\"ScannedCode\":\"TOTAL_CORRUPT");
 
             var svc2 = new OqcScannerService(cfgPath, histPath, disableBackupSync: true);
             var recovered = svc2.LoadScanHistory();
-            if (recovered.Count != 2)
-                throw new Exception($"Expected automatic recovery of 2 entries from .bak, got {recovered.Count}");
+            if (recovered.Count != 3)
+                throw new Exception($"Expected automatic recovery of 3 entries from .bak, got {recovered.Count}");
         }
         finally
         {

@@ -18,9 +18,14 @@ namespace VisionInspectionApp.Application.OQC;
 public sealed class OqcScannerService : IOqcScannerService
 {
     /// <summary>
-    /// Giới hạn số bản ghi tối đa lưu trong Lịch sử quét mã OQC (nâng từ 500 lên 10.000 để đáp ứng chạy cả ngày/nhiều ca).
+    /// Giới hạn số bản ghi tối đa lưu trong Lịch sử quét mã OQC (200.000 bản ghi — đáp ứng vận hành liên tục dài ngày).
     /// </summary>
-    public const int MaxScanHistoryCount = 10000;
+    public const int MaxScanHistoryCount = 200000;
+
+    /// <summary>
+    /// Ngưỡng dư trước khi nén (compaction) file NDJSON về đúng <see cref="MaxScanHistoryCount"/> dòng.
+    /// </summary>
+    private const int CompactionHeadroom = 5000;
 
     /// <summary>
     /// Cho phép tuần tự hóa / giải tuần tự hóa <see cref="double.NaN"/>, <see cref="double.PositiveInfinity"/>,
@@ -35,11 +40,19 @@ public sealed class OqcScannerService : IOqcScannerService
         NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
     };
 
+    private static readonly System.Text.UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
     private readonly string _configFilePath;
     private readonly string _historyFilePath;
     private readonly bool _isIsolatedSandbox;
     private readonly bool _disableBackupSync;
     private readonly object _historyIoLock = new();
+    private bool _isDiskNdjsonFormat;
+    private int _diskLineCount;
+    private int _lastSavedCount;
+    private string? _lastSavedHeadId;
+    private string? _lastSavedSecondId;
+    private string? _lastSavedTailId;
     public OqcScannerConfig Config { get; private set; } = new();
 
     public OqcScannerService(string? customConfigFilePath = null, string? customHistoryFilePath = null, bool disableBackupSync = false)
@@ -325,8 +338,6 @@ public sealed class OqcScannerService : IOqcScannerService
         try
         {
             if (history == null) return;
-            var list = history.Take(MaxScanHistoryCount).ToList();
-            var json = JsonSerializer.Serialize(list, HistoryJsonOptions);
 
             lock (_historyIoLock)
             {
@@ -336,19 +347,89 @@ public sealed class OqcScannerService : IOqcScannerService
                     Directory.CreateDirectory(dir);
                 }
 
+                // ── FAST PATH TRUE O(1): Không cần clone 200.000 phần tử khi truyền ObservableCollection / List ──
+                if (history is IList<OqcScanHistoryEntry> directList && CanAppendSingleHeadEntry(directList))
+                {
+                    var head = directList[0];
+                    if (string.IsNullOrWhiteSpace(head.HistoryEntryId))
+                    {
+                        head.HistoryEntryId = Guid.NewGuid().ToString("N");
+                    }
+
+                    var headJson = JsonSerializer.Serialize(head, HistoryJsonOptions);
+                    using (var fs = new FileStream(_historyFilePath, FileMode.Append, FileAccess.Write, FileShare.Read))
+                    using (var sw = new StreamWriter(fs, Utf8NoBom))
+                    {
+                        sw.WriteLine(headJson);
+                    }
+
+                    _diskLineCount++;
+                    UpdateSavedTracking(directList, isNdjson: true, diskLineCount: _diskLineCount);
+                    return;
+                }
+
+                var list = history.Take(MaxScanHistoryCount).ToList();
+
+                // Đảm bảo mọi entry đều có HistoryEntryId hợp lệ
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (string.IsNullOrWhiteSpace(list[i].HistoryEntryId))
+                    {
+                        list[i].HistoryEntryId = Guid.NewGuid().ToString("N");
+                    }
+                }
+
+                // ── FAST PATH O(1) cho IEnumerable thuần ──
+                if (CanAppendSingleHeadEntry(list))
+                {
+                    var headJson = JsonSerializer.Serialize(list[0], HistoryJsonOptions);
+                    using (var fs = new FileStream(_historyFilePath, FileMode.Append, FileAccess.Write, FileShare.Read))
+                    using (var sw = new StreamWriter(fs, Utf8NoBom))
+                    {
+                        sw.WriteLine(headJson);
+                    }
+
+                    _diskLineCount++;
+                    UpdateSavedTracking(list, isNdjson: true, diskLineCount: _diskLineCount);
+                    return;
+                }
+
+                // ── FULL ATOMIC REWRITE (khi xóa / clear / nén file vượt ngưỡng / lần ghi đầu tiên) ──
                 string tempPath = $"{_historyFilePath}.{Guid.NewGuid():N}.tmp";
                 string backupPath = $"{_historyFilePath}.bak";
                 try
                 {
-                    File.WriteAllText(tempPath, json);
+                    if (list.Count == 0)
+                    {
+                        File.WriteAllText(tempPath, "[]", Utf8NoBom);
+                        File.Move(tempPath, _historyFilePath, overwrite: true);
+                        try
+                        {
+                            if (File.Exists(backupPath)) File.Delete(backupPath);
+                        }
+                        catch { }
 
-                    // Lưu bản sao lưu (.bak) của tệp hợp lệ gần nhất trước khi thay thế (nếu tệp cũ không rỗng)
+                        UpdateSavedTracking(list, isNdjson: false, diskLineCount: 0);
+                        return;
+                    }
+
+                    // Stream từng dòng NDJSON theo thứ tự cũ -> mới (không tạo chuỗi JSON hàng trăm MB trong RAM)
+                    using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 65536))
+                    using (var sw = new StreamWriter(fs, Utf8NoBom, bufferSize: 65536))
+                    {
+                        for (int i = list.Count - 1; i >= 0; i--)
+                        {
+                            sw.WriteLine(JsonSerializer.Serialize(list[i], HistoryJsonOptions));
+                        }
+                    }
+
+                    // Tạo bản sao lưu (.bak) cho tệp cũ hợp lệ trước khi thay thế (nếu dung lượng <= 50MB để tránh tốn I/O)
                     if (File.Exists(_historyFilePath))
                     {
                         try
                         {
                             var info = new FileInfo(_historyFilePath);
-                            if (info.Length > 2)
+                            if (info.Length > 2 && info.Length <= 50L * 1024 * 1024)
                             {
                                 File.Copy(_historyFilePath, backupPath, overwrite: true);
                             }
@@ -357,6 +438,7 @@ public sealed class OqcScannerService : IOqcScannerService
                     }
 
                     File.Move(tempPath, _historyFilePath, overwrite: true);
+                    UpdateSavedTracking(list, isNdjson: true, diskLineCount: list.Count);
                 }
                 finally
                 {
@@ -374,41 +456,185 @@ public sealed class OqcScannerService : IOqcScannerService
         }
     }
 
+    private bool CanAppendSingleHeadEntry(IList<OqcScanHistoryEntry> list)
+    {
+        int effectiveCount = Math.Min(list.Count, MaxScanHistoryCount);
+        if (!_isDiskNdjsonFormat || effectiveCount == 0 || !File.Exists(_historyFilePath))
+            return false;
+
+        if (_diskLineCount >= MaxScanHistoryCount + CompactionHeadroom)
+            return false;
+
+        string headId = list[0].HistoryEntryId;
+        string tailId = list[effectiveCount - 1].HistoryEntryId;
+
+        // Trường hợp 1: Vừa chèn 1 bản ghi mới vào đầu danh sách (chưa chạm trần)
+        if (effectiveCount == _lastSavedCount + 1 && effectiveCount >= 2)
+        {
+            return string.Equals(list[1].HistoryEntryId, _lastSavedHeadId, StringComparison.Ordinal)
+                && string.Equals(tailId, _lastSavedTailId, StringComparison.Ordinal);
+        }
+
+        // Trường hợp 2: Đã chạm trần MaxScanHistoryCount và vừa chèn 1 bản ghi mới vào đầu
+        if (effectiveCount == MaxScanHistoryCount && _lastSavedCount == MaxScanHistoryCount && effectiveCount >= 2)
+        {
+            return string.Equals(list[1].HistoryEntryId, _lastSavedHeadId, StringComparison.Ordinal);
+        }
+
+        // Trường hợp 3: Cập nhật tại chỗ bản ghi đầu tiên (vd: "Đang kiểm tra..." -> "PASS (OK)" -> "DB: OK")
+        if (effectiveCount == _lastSavedCount && effectiveCount >= 1)
+        {
+            bool headMatch = string.Equals(headId, _lastSavedHeadId, StringComparison.Ordinal);
+            bool secondMatch = effectiveCount < 2 || string.Equals(list[1].HistoryEntryId, _lastSavedSecondId, StringComparison.Ordinal);
+            bool tailMatch = string.Equals(tailId, _lastSavedTailId, StringComparison.Ordinal);
+            return headMatch && secondMatch && tailMatch;
+        }
+
+        return false;
+    }
+
+    private void UpdateSavedTracking(IList<OqcScanHistoryEntry> list, bool isNdjson, int diskLineCount)
+    {
+        int effectiveCount = Math.Min(list.Count, MaxScanHistoryCount);
+        _isDiskNdjsonFormat = isNdjson;
+        _diskLineCount = diskLineCount;
+        _lastSavedCount = effectiveCount;
+        _lastSavedHeadId = effectiveCount > 0 ? list[0].HistoryEntryId : null;
+        _lastSavedSecondId = effectiveCount > 1 ? list[1].HistoryEntryId : null;
+        _lastSavedTailId = effectiveCount > 0 ? list[effectiveCount - 1].HistoryEntryId : null;
+    }
+
     public List<OqcScanHistoryEntry> LoadScanHistory()
     {
         lock (_historyIoLock)
         {
-            if (TryReadScanHistoryFile(_historyFilePath, out var primary))
+            if (TryReadScanHistoryFile(_historyFilePath, out var primary, out bool isNdjson, out int lineCount))
             {
+                UpdateSavedTracking(primary, isNdjson, lineCount);
                 return primary;
             }
 
             // Fallback tự phục hồi từ bản sao lưu (.bak) nếu tệp chính bị hỏng/cắt ngang do mất điện hoặc crash
             string backupPath = $"{_historyFilePath}.bak";
-            if (TryReadScanHistoryFile(backupPath, out var backup))
+            if (TryReadScanHistoryFile(backupPath, out var backup, out _, out _))
             {
                 System.Diagnostics.Debug.WriteLine($"[OqcScannerService] Recovered {backup.Count} OQC scan history entries from backup file.");
+                UpdateSavedTracking(backup, isNdjson: false, diskLineCount: 0);
                 return backup;
             }
         }
         return new List<OqcScanHistoryEntry>();
     }
 
-    private static bool TryReadScanHistoryFile(string path, out List<OqcScanHistoryEntry> entries)
+    private static bool TryReadScanHistoryFile(string path, out List<OqcScanHistoryEntry> entries, out bool isNdjson, out int rawLineCount)
     {
         entries = new List<OqcScanHistoryEntry>();
+        isNdjson = false;
+        rawLineCount = 0;
+
         try
         {
             if (!File.Exists(path)) return false;
-            var json = File.ReadAllText(path);
-            if (string.IsNullOrWhiteSpace(json)) return false;
 
-            var loaded = JsonSerializer.Deserialize<List<OqcScanHistoryEntry>>(json, HistoryJsonOptions);
-            if (loaded != null)
+            // Kiểm tra ký tự hợp lệ đầu tiên để phân biệt mảng JSON cũ "[...]" và định dạng NDJSON mới
+            char firstNonWhitespace = '\0';
+            using (var peekStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (var peekReader = new StreamReader(peekStream, Utf8NoBom, detectEncodingFromByteOrderMarks: true))
             {
-                entries = loaded;
-                return true;
+                int ch;
+                while ((ch = peekReader.Read()) != -1)
+                {
+                    if (!char.IsWhiteSpace((char)ch))
+                    {
+                        firstNonWhitespace = (char)ch;
+                        break;
+                    }
+                }
             }
+
+            if (firstNonWhitespace == '\0')
+            {
+                return false;
+            }
+
+            // Định dạng mảng JSON cũ (tương thích ngược 100%)
+            if (firstNonWhitespace == '[')
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                var loaded = JsonSerializer.Deserialize<List<OqcScanHistoryEntry>>(fs, HistoryJsonOptions);
+                if (loaded != null)
+                {
+                    if (loaded.Count > MaxScanHistoryCount)
+                    {
+                        loaded = loaded.Take(MaxScanHistoryCount).ToList();
+                    }
+                    entries = loaded;
+                    isNdjson = false;
+                    rawLineCount = loaded.Count;
+                    return true;
+                }
+                return false;
+            }
+
+            // Định dạng NDJSON (mỗi dòng 1 bản ghi JSON theo thứ tự cũ -> mới)
+            var ordered = new List<OqcScanHistoryEntry>();
+            var indexById = new Dictionary<string, int>(StringComparer.Ordinal);
+            int parsedLines = 0;
+
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 65536))
+            using (var sr = new StreamReader(fs, Utf8NoBom, detectEncodingFromByteOrderMarks: true, bufferSize: 65536))
+            {
+                string? line;
+                while ((line = sr.ReadLine()) != null)
+                {
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    rawLineCount++;
+
+                    try
+                    {
+                        var item = JsonSerializer.Deserialize<OqcScanHistoryEntry>(line, HistoryJsonOptions);
+                        if (item == null) continue;
+
+                        parsedLines++;
+                        if (string.IsNullOrWhiteSpace(item.HistoryEntryId))
+                        {
+                            item.HistoryEntryId = Guid.NewGuid().ToString("N");
+                        }
+
+                        // Nếu cùng HistoryEntryId xuất hiện lại (cập nhật kết quả/DB) -> ghi đè bản mới nhất tại vị trí cũ
+                        if (indexById.TryGetValue(item.HistoryEntryId, out int existingIdx))
+                        {
+                            ordered[existingIdx] = item;
+                        }
+                        else
+                        {
+                            indexById[item.HistoryEntryId] = ordered.Count;
+                            ordered.Add(item);
+                        }
+                    }
+                    catch (Exception lineEx)
+                    {
+                        // Bỏ qua dòng đơn lẻ bị cắt ngang (nếu mất điện đúng lúc ghi nối) mà vẫn giữ nguyên 100% các dòng còn lại
+                        System.Diagnostics.Debug.WriteLine($"LoadScanHistory skipped malformed NDJSON line: {lineEx.Message}");
+                    }
+                }
+            }
+
+            if (parsedLines == 0 && rawLineCount > 0)
+            {
+                return false;
+            }
+
+            // Đảo lại thành mới nhất lên đầu (newest-first) và giữ tối đa MaxScanHistoryCount
+            ordered.Reverse();
+            if (ordered.Count > MaxScanHistoryCount)
+            {
+                ordered.RemoveRange(MaxScanHistoryCount, ordered.Count - MaxScanHistoryCount);
+            }
+
+            entries = ordered;
+            isNdjson = true;
+            return true;
         }
         catch (Exception ex)
         {
