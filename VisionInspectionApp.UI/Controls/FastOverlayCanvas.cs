@@ -291,6 +291,15 @@ public class FastOverlayCanvas : FrameworkElement
                         }
                     }
                 }
+                else if (item is OverlayMaskRegionItem m)
+                {
+                    if (m.Geometry is not null && m.Fill is not null)
+                    {
+                        dc.PushTransform(new ScaleTransform(sx, sy));
+                        dc.DrawGeometry(m.Fill, null, m.Geometry);
+                        dc.Pop();
+                    }
+                }
                 else if (item is OverlayTextItem t)
                 {
                     var vx = t.X * sx;

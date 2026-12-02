@@ -1432,7 +1432,7 @@ namespace VisionInspectionApp.UI.ViewModels
                     for (var i = 0; i < preDef.Rois.Count; i++)
                     {
                         var rr = preDef.Rois[i];
-                        var stroke = rr.Mode == PreprocessRoiMode.Exclude ? Brushes.Red : Brushes.Lime;
+                        var stroke = rr.Mode == PreprocessRoiMode.Exclude ? PreprocessMaskGeometryBuilder.ExcludeStrokeBrush : Brushes.Lime;
                         var prefix = rr.Mode == PreprocessRoiMode.Exclude ? "PRX" : "PR";
                         bool applyPose = rr.FollowOrigin && hasOriginPose;
 

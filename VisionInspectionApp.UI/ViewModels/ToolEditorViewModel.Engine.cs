@@ -194,6 +194,12 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 return;
             }
+
+            if (kind.StartsWith("PR", StringComparison.OrdinalIgnoreCase) && TryDeletePreprocessMaskRoi(name, kind))
+            {
+                return;
+            }
+
             if (string.Equals(kind, "CIR", StringComparison.OrdinalIgnoreCase))
             {
                 var c = _config.CircleFinders.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -563,7 +569,7 @@ namespace VisionInspectionApp.UI.ViewModels
             }
         }
     
-        private Mat GetNodeOutputImageForPreview(Mat raw, ToolGraphNodeViewModel node)
+        private Mat GetNodeOutputImageForPreview(Mat raw, ToolGraphNodeViewModel node, bool skipPreprocessRoiMask = false)
         {
             if (_config is null || node is null) return raw.Clone();
 
@@ -630,7 +636,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
 
                 return (_preprocessor is not null && inputMat is not null && !inputMat.Empty()) 
-                    ? _preprocessor.Run(inputMat, settings, rois, originTeach, originFound, originAngleDeg) 
+                    ? _preprocessor.Run(inputMat, settings, skipPreprocessRoiMask ? null : rois, originTeach, originFound, originAngleDeg) 
                     : (inputMat is not null && !inputMat.Empty() ? inputMat.Clone() : new Mat());
             }
 
@@ -751,6 +757,13 @@ namespace VisionInspectionApp.UI.ViewModels
         private Mat ResolveToolImageForPreview(Mat raw, ToolGraphNodeViewModel toolNode)
         {
             return ResolveToolPreprocessForPreview(raw, toolNode);
+        }
+
+        private Mat RenderSelectedNodePreviewMat(Mat raw, ToolGraphNodeViewModel node)
+        {
+            return string.Equals(node.Type, "Preprocess", StringComparison.OrdinalIgnoreCase)
+                ? GetNodeOutputImageForPreview(raw, node, skipPreprocessRoiMask: true)
+                : ResolveToolPreprocessForPreview(raw, node);
         }
     
         private void RequestBlobThresholdPreviewUpdate()
@@ -1936,6 +1949,12 @@ namespace VisionInspectionApp.UI.ViewModels
             var oldRoi = GetRoiForLabel(label);
             var oldRoiCopy = oldRoi is not null ? new Roi { X = oldRoi.X, Y = oldRoi.Y, Width = oldRoi.Width, Height = oldRoi.Height, Angle = oldRoi.Angle } : null;
             var roi = UnTransformRoi(sel.Roi, label);
+
+            if (IsPreprocessMaskRoiLabel(label))
+            {
+                HandlePreprocessMaskRoiEdited(rawLabel, oldRoiCopy, roi);
+                return;
+            }
 
             if (oldRoiCopy is not null && (Math.Abs(oldRoiCopy.X - roi.X) > 0.1 || Math.Abs(oldRoiCopy.Y - roi.Y) > 0.1 || Math.Abs(oldRoiCopy.Width - roi.Width) > 0.1 || Math.Abs(oldRoiCopy.Height - roi.Height) > 0.1 || Math.Abs(oldRoiCopy.Angle - roi.Angle) > 0.1))
             {
@@ -5939,21 +5958,21 @@ namespace VisionInspectionApp.UI.ViewModels
                     // Nếu đang chọn node Preprocess cụ thể
                     if (selNode is not null && string.Equals(selNode.Type, "Preprocess", StringComparison.OrdinalIgnoreCase))
                     {
-                        using var processedSel = ResolveToolPreprocessForPreview(snap, selNode);
+                        using var processedSel = RenderSelectedNodePreviewMat(snap, selNode);
                         if (token.IsCancellationRequested) return;
 
-                        selectedBmp = processedSel.Empty() ? null : processedSel.ToBitmapSourceSafe();
+                        selectedBmp = processedSel.Empty() ? null : processedSel.ToBitmapSourceForDisplay();
                         selectedBmp?.Freeze();
 
                         if (PreprocessPreviewEnabled)
                         {
                             using var processedFinal = _preprocessor.Run(snap, config.Preprocess);
-                            finalBmp = processedFinal.Empty() ? null : processedFinal.ToBitmapSourceSafe();
+                            finalBmp = processedFinal.Empty() ? null : processedFinal.ToBitmapSourceForDisplay();
                             finalBmp?.Freeze();
                         }
                         else
                         {
-                            finalBmp = snap.ToBitmapSourceSafe();
+                            finalBmp = snap.ToBitmapSourceForDisplay();
                             finalBmp?.Freeze();
                         }
                     }
@@ -5965,12 +5984,12 @@ namespace VisionInspectionApp.UI.ViewModels
                             using var processedFinal = _preprocessor.Run(snap, config.Preprocess);
                             if (token.IsCancellationRequested) return;
 
-                            finalBmp = processedFinal.Empty() ? null : processedFinal.ToBitmapSourceSafe();
+                            finalBmp = processedFinal.Empty() ? null : processedFinal.ToBitmapSourceForDisplay();
                             finalBmp?.Freeze();
                         }
                         else
                         {
-                            finalBmp = snap.ToBitmapSourceSafe();
+                            finalBmp = snap.ToBitmapSourceForDisplay();
                             finalBmp?.Freeze();
                         }
 
@@ -5980,10 +5999,10 @@ namespace VisionInspectionApp.UI.ViewModels
                         }
                         else if (selNode is not null)
                         {
-                            using var processedSel = ResolveToolPreprocessForPreview(snap, selNode);
+                            using var processedSel = RenderSelectedNodePreviewMat(snap, selNode);
                             if (token.IsCancellationRequested) return;
 
-                            selectedBmp = processedSel.Empty() ? null : processedSel.ToBitmapSourceSafe();
+                            selectedBmp = processedSel.Empty() ? null : processedSel.ToBitmapSourceForDisplay();
                             selectedBmp?.Freeze();
                         }
                     }
@@ -6573,7 +6592,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 string.Equals(SelectedNode.Type, "Crop", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(SelectedNode.Type, "ImgArithmetic", StringComparison.OrdinalIgnoreCase))
             {
-                using var processedSel = ResolveToolPreprocessForPreview(snapForNode, SelectedNode);
+                using var processedSel = RenderSelectedNodePreviewMat(snapForNode, SelectedNode);
                 SelectedNodePreviewImage = processedSel.Empty() ? null : processedSel.ToBitmapSourceForDisplay();
             }
             else if (_config is not null && PreprocessPreviewEnabled)
@@ -6628,7 +6647,11 @@ namespace VisionInspectionApp.UI.ViewModels
                 PointEdgePreviewImage = null;
             }
 
-            if (_lastRun is not null)
+            if (string.Equals(SelectedNode.Type, "Preprocess", StringComparison.OrdinalIgnoreCase))
+            {
+                BuildPreprocessNodeOverlay(SelectedNode, newSelectedNodeOverlayItems);
+            }
+            else if (_lastRun is not null)
             {
                 AddConfigRoisForNode(SelectedNode, newSelectedNodeOverlayItems);
                 BuildOverlayForNodeFromRunWithConfig(SelectedNode, _lastRun, newSelectedNodeOverlayItems);

@@ -248,6 +248,12 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && (args[0].Equals("mask-overlay", StringComparison.OrdinalIgnoreCase) || args[0].Equals("preprocess-mask-overlay", StringComparison.OrdinalIgnoreCase)))
+        {
+            PreprocessMaskOverlayTests.RunAllTests();
+            return;
+        }
+
         if (args.Length > 0 && (args[0].Equals("plc-layout", StringComparison.OrdinalIgnoreCase) || args[0].Equals("plc-status", StringComparison.OrdinalIgnoreCase)))
         {
             ToolEditorLayoutAndPlcStatusTests.RunAllTests();
@@ -324,5 +330,6 @@ class Program
         MainWindowContinuousTabLockTests.RunAllTests();
         ToolEditorContinuousSlotPreviewTests.RunAllTests();
         SegmentLineDistanceSelectionTests.RunAllTests();
+        PreprocessMaskOverlayTests.RunAllTests();
     }
 }

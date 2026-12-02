@@ -108,6 +108,12 @@ public sealed class OverlayTextItem : OverlayItem
     public Brush? Background { get; init; }
 }
 
+public sealed class OverlayMaskRegionItem : OverlayItem
+{
+    public Geometry? Geometry { get; init; }
+    public Brush? Fill { get; init; }
+}
+
 public sealed record LineSelection(double X1, double Y1, double X2, double Y2);
 
 public sealed record RoiSelection(string Label, VisionInspectionApp.Models.Roi Roi, System.Windows.Input.ModifierKeys Modifiers);

@@ -528,9 +528,9 @@ namespace VisionInspectionApp.UI.ViewModels
             ContourCompare_SetTemplateRoiCommand = new RelayCommand(ContourCompare_SetTemplateRoi);
             Origin_TeachTemplateCommand = new RelayCommand(Origin_TeachTemplate);
             Origin_OpenTrainWindowCommand = new RelayCommand(OpenTrainTemplateWindow);
-            Preprocess_AddRectangleRoiCommand = new RelayCommand(() => Preprocess_AddRoi(PreprocessRoiShape.Rectangle, PreprocessRoiMode.Include));
-            Preprocess_AddCircleRoiCommand = new RelayCommand(() => Preprocess_AddRoi(PreprocessRoiShape.Circle, PreprocessRoiMode.Include));
-            Preprocess_AddPolygonRoiCommand = new RelayCommand(() => Preprocess_AddRoi(PreprocessRoiShape.Polygon, PreprocessRoiMode.Include));
+            Preprocess_AddRectangleRoiCommand = new RelayCommand(() => Preprocess_AddRoi(PreprocessRoiShape.Rectangle, PreprocessRoiMode.Exclude));
+            Preprocess_AddCircleRoiCommand = new RelayCommand(() => Preprocess_AddRoi(PreprocessRoiShape.Circle, PreprocessRoiMode.Exclude));
+            Preprocess_AddPolygonRoiCommand = new RelayCommand(() => Preprocess_AddRoi(PreprocessRoiShape.Polygon, PreprocessRoiMode.Exclude));
             Preprocess_RemoveRoiCommand = new RelayCommand<PreprocessRoiDefinition?>(Preprocess_RemoveRoi);
             Preprocess_ToggleRoiModeCommand = new RelayCommand<PreprocessRoiDefinition?>(Preprocess_ToggleRoiMode);
             Preprocess_AddPolygonPointCommand = new RelayCommand<PreprocessRoiDefinition?>(Preprocess_AddPolygonPoint);
@@ -3282,8 +3282,14 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (s is null) return;
                 if (s.MaskColor == value) return;
                 s.MaskColor = value;
-                SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                if (SelectedNode is not null && string.Equals(SelectedNode.Type, "Preprocess", StringComparison.OrdinalIgnoreCase))
+                {
+                    RefreshPreprocessMaskOverlayNow();
+                    RequestAutoSave();
+                    return;
+                }
+                SchedulePreprocessPreviewUpdate();
                 RefreshPreviews();
                 RequestAutoSave();
             }

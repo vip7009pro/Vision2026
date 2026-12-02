@@ -2236,46 +2236,66 @@ namespace VisionInspectionApp.UI.ViewModels
 
         private void OnPreprocessRoiPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            SchedulePreprocessPreviewUpdate();
-            RefreshPreviews();
+            if (_suppressPreprocessRoiEvents > 0)
+            {
+                return;
+            }
+
+            RequestPreprocessMaskOverlayRefresh();
             RequestAutoSave();
         }
 
-        public void Preprocess_AddRoi(PreprocessRoiShape shape, PreprocessRoiMode mode = PreprocessRoiMode.Include)
+        public void Preprocess_AddRoi(PreprocessRoiShape shape, PreprocessRoiMode mode = PreprocessRoiMode.Exclude)
         {
             var def = SelectedPreprocessNodeDef();
             if (def is null) return;
+
+            var (imgW, imgH) = GetPreviewImagePixelSize();
+            double cx = imgW / 2.0;
+            double cy = imgH / 2.0;
+            int size = Math.Max(40, (int)Math.Round(Math.Min(imgW, imgH) * 0.2));
+
+            bool followOrigin = true;
+            if (followOrigin && TryGetPreprocessOverlayPose(out var originTeach, out var originFound, out var angleDeg))
+            {
+                var unshifted = new Point2d(cx - (originFound.X - originTeach.X), cy - (originFound.Y - originTeach.Y));
+                var teachCenter = Rotate(unshifted, originTeach, -angleDeg);
+                cx = teachCenter.X;
+                cy = teachCenter.Y;
+            }
+
+            int x0 = (int)Math.Round(cx - size / 2.0);
+            int y0 = (int)Math.Round(cy - size / 2.0);
 
             var newRoi = new PreprocessRoiDefinition
             {
                 Shape = shape,
                 Mode = mode,
-                FollowOrigin = true,
-                X = 50 + def.Rois.Count * 20,
-                Y = 50 + def.Rois.Count * 20,
-                Width = 200,
-                Height = 200,
-                CircleCenterX = 150 + def.Rois.Count * 20,
-                CircleCenterY = 150 + def.Rois.Count * 20,
-                CircleRadius = 60
+                FollowOrigin = followOrigin,
+                X = x0,
+                Y = y0,
+                Width = size,
+                Height = size,
+                CircleCenterX = (int)Math.Round(cx),
+                CircleCenterY = (int)Math.Round(cy),
+                CircleRadius = Math.Max(20, size / 2)
             };
 
             if (shape == PreprocessRoiShape.Polygon)
             {
                 newRoi.PolygonPoints = new List<Point2dModel>
                 {
-                    new Point2dModel { X = newRoi.X, Y = newRoi.Y },
-                    new Point2dModel { X = newRoi.X + 150, Y = newRoi.Y },
-                    new Point2dModel { X = newRoi.X + 200, Y = newRoi.Y + 150 },
-                    new Point2dModel { X = newRoi.X + 50, Y = newRoi.Y + 150 }
+                    new Point2dModel { X = x0, Y = y0 },
+                    new Point2dModel { X = Math.Round(x0 + size * 0.75), Y = y0 },
+                    new Point2dModel { X = x0 + size, Y = Math.Round(y0 + size * 0.75) },
+                    new Point2dModel { X = Math.Round(x0 + size * 0.25), Y = Math.Round(y0 + size * 0.75) }
                 };
             }
 
             HookPreprocessRoiEvents(newRoi);
             def.Rois.Add(newRoi);
             OnPropertyChanged(nameof(PreprocessRois));
-            SchedulePreprocessPreviewUpdate();
-            RefreshPreviews();
+            RefreshPreprocessMaskOverlayNow();
             RequestAutoSave();
         }
 
@@ -2283,11 +2303,11 @@ namespace VisionInspectionApp.UI.ViewModels
         {
             var def = SelectedPreprocessNodeDef();
             if (def is null || roi is null) return;
-            roi.PropertyChanged -= OnPreprocessRoiPropertyChanged;
+            UnhookPreprocessRoiEvents(roi);
             def.Rois.Remove(roi);
+            ClearActiveRoiSelection();
             OnPropertyChanged(nameof(PreprocessRois));
-            SchedulePreprocessPreviewUpdate();
-            RefreshPreviews();
+            RefreshPreprocessMaskOverlayNow();
             RequestAutoSave();
         }
 
@@ -2295,10 +2315,17 @@ namespace VisionInspectionApp.UI.ViewModels
         {
             var def = SelectedPreprocessNodeDef();
             if (def is null || roi is null) return;
-            roi.Mode = roi.Mode == PreprocessRoiMode.Include ? PreprocessRoiMode.Exclude : PreprocessRoiMode.Include;
+            _suppressPreprocessRoiEvents++;
+            try
+            {
+                roi.Mode = roi.Mode == PreprocessRoiMode.Include ? PreprocessRoiMode.Exclude : PreprocessRoiMode.Include;
+            }
+            finally
+            {
+                _suppressPreprocessRoiEvents--;
+            }
             OnPropertyChanged(nameof(PreprocessRois));
-            SchedulePreprocessPreviewUpdate();
-            RefreshPreviews();
+            RefreshPreprocessMaskOverlayNow();
             RequestAutoSave();
         }
 
@@ -2310,10 +2337,13 @@ namespace VisionInspectionApp.UI.ViewModels
             Point2dModel newPt;
             if (roi.PolygonPoints.Count == 0)
             {
-                newPt = new Point2dModel { X = 100, Y = 100 };
+                var (imgW, imgH) = GetPreviewImagePixelSize();
+                int cx = (int)Math.Round(imgW / 2.0);
+                int cy = (int)Math.Round(imgH / 2.0);
+                newPt = new Point2dModel { X = cx - 75, Y = cy - 75 };
                 roi.PolygonPoints.Add(newPt);
-                roi.PolygonPoints.Add(new Point2dModel { X = 250, Y = 100 });
-                roi.PolygonPoints.Add(new Point2dModel { X = 175, Y = 250 });
+                roi.PolygonPoints.Add(new Point2dModel { X = cx + 75, Y = cy - 75 });
+                roi.PolygonPoints.Add(new Point2dModel { X = cx, Y = cy + 75 });
             }
             else
             {
@@ -2329,8 +2359,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
             HookPreprocessRoiEvents(roi);
             OnPropertyChanged(nameof(PreprocessRois));
-            SchedulePreprocessPreviewUpdate();
-            RefreshPreviews();
+            RefreshPreprocessMaskOverlayNow();
             RequestAutoSave();
         }
 
@@ -2347,8 +2376,7 @@ namespace VisionInspectionApp.UI.ViewModels
                         point.PropertyChanged -= OnPreprocessRoiPropertyChanged;
                         roi.PolygonPoints.Remove(point);
                         OnPropertyChanged(nameof(PreprocessRois));
-                        SchedulePreprocessPreviewUpdate();
-                        RefreshPreviews();
+                        RefreshPreprocessMaskOverlayNow();
                         RequestAutoSave();
                     }
                     break;
