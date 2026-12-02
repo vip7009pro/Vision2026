@@ -13,7 +13,11 @@ using System.Xml.Linq;
 using OpenCvSharp;
 using VisionInspectionApp.Application;
 using VisionInspectionApp.Models;
+using VisionInspectionApp.UI.Controls;
+using VisionInspectionApp.UI.Services;
 using VisionInspectionApp.UI.ViewModels;
+using VisionInspectionApp.UI.Views;
+using VisionInspectionApp.VisionEngine;
 
 namespace TestExtractApp;
 
@@ -49,8 +53,11 @@ public static class ToolEditorContinuousSlotPreviewTests
         Test_13_Recent20SlotsBar_Numbered1To20LeftToRight_WithReadableForeground();
         Test_14_SlotIndexDisplay_Synced1To20_ForBarTitleAndStatus();
         Test_15_ContinuousSummaryPanelAboveToolbar_LayoutCountsStatusAndTiming();
+        Test_16_RightSlotPreview_DirectOverlaysMatchLeftPreview_NeverLoadsImageOutputFile();
+        Test_17_RightSlotPreview_OriginalQualityCheckbox_TogglesFullResIndependently();
+        Test_18_All20SlotsStoreFullResults_DetailButtonNextToPin_AndDetailWindowFilters();
 
-        Console.WriteLine("✅ ALL 15 TOOL EDITOR CONTINUOUS SLOT PREVIEW & PIN TESTS PASSED!");
+        Console.WriteLine("✅ ALL 18 TOOL EDITOR CONTINUOUS SLOT PREVIEW & PIN TESTS PASSED!");
         Console.WriteLine("=========================================================\n");
     }
 
@@ -145,11 +152,12 @@ public static class ToolEditorContinuousSlotPreviewTests
 
     private static void Test_04_PinSelectedSlotWithNgOutputFile_ShowsOutputImageDespiteLiveView_AndHoldsAgainstOk()
     {
-        Console.Write("--- [4/8] Ghim nấc đã chọn (có file ảnh Output NG): show ảnh output dù đang Live View & giữ cố định... ");
+        Console.Write("--- [4/18] Ghim nấc đã chọn (có file ImageOutput trên đĩa): vẫn dựng overlay trực tiếp trên ảnh gốc RAM & giữ SavedImagePath... ");
 
         var tempFile = Path.Combine(Path.GetTempPath(), $"vision_pin_test_{Guid.NewGuid():N}.png");
         try
         {
+            // File đĩa cố tình có kích thước khác (640x420) để chứng minh preview phải dùng ảnh RAM snapshot (320x240) + overlay trực tiếp
             using (var outputMat = new Mat(420, 640, MatType.CV_8UC3, new Scalar(0, 0, 255)))
             {
                 Cv2.PutText(outputMat, "NG OUTPUT", new OpenCvSharp.Point(40, 200), HersheyFonts.HersheySimplex, 1.5, Scalar.White, 3);
@@ -162,6 +170,8 @@ public static class ToolEditorContinuousSlotPreviewTests
 
             using var rawNgMat = new Mat(240, 320, MatType.CV_8UC3, new Scalar(10, 10, 10));
             var ngResult = new InspectionResult { Pass = false };
+            ngResult.Points.Add(new PointMatchResult(
+                "P1", new Point2d(100, 120), new OpenCvSharp.Rect(80, 100, 40, 40), 0.35, 0.7, false, 0.0));
             ngResult.ImageOutputs.Add(new ImageOutputResult("IO_NG", true, tempFile, ""));
             vm.PushRecentPartInspectionResult(ngResult, rawNgMat);
 
@@ -172,18 +182,22 @@ public static class ToolEditorContinuousSlotPreviewTests
             Assert(vm.IsPinnedRecentSlot, "IsPinnedRecentSlot phải là true");
             Assert(vm.PinnedRecentSlotIndex == 0, "PinnedRecentSlotIndex phải là 0");
             Assert(!vm.IsViewingHistoricalRecentPart, "Preview chính vẫn phải ở chế độ Live View");
-            Assert(vm.RecentSlotPreviewImage is BitmapSource outBmp && outBmp.PixelWidth == 640 && outBmp.PixelHeight == 420,
-                $"Preview mới thêm phải show đúng ảnh Output ({tempFile}) kích thước 640x420");
+            Assert(vm.RecentSlotPreviewImage is BitmapSource outBmp && outBmp.PixelWidth == 320 && outBmp.PixelHeight == 240,
+                $"Preview 20 nấc phải hiển thị trực tiếp ảnh chụp RAM (320x240) thay vì file đĩa ImageOutput (640x420)");
+            Assert(vm.RecentSlotOverlayItems != null && vm.RecentSlotOverlayItems.Count > 0,
+                "Preview 20 nấc phải dựng overlay vector trực tiếp lên ảnh");
+            Assert(string.Equals(vm.GetRecentPartSlotItem(0)?.SavedImagePath, tempFile, StringComparison.OrdinalIgnoreCase),
+                "Vẫn phải giữ SavedImagePath để nút Mở ảnh duyệt tới file đã lưu trên máy");
 
-            // Đẩy tiếp nhiều sản phẩm OK trong Live View -> ảnh Output NG đã ghim KHÔNG bị ghi đè bởi OK
+            // Đẩy tiếp nhiều sản phẩm OK trong Live View -> ảnh NG đang ghim KHÔNG bị ghi đè bởi OK
             using var okMat = new Mat(120, 160, MatType.CV_8UC3, new Scalar(0, 200, 0));
             for (int i = 0; i < 5; i++)
             {
                 vm.PushRecentPartInspectionResult(new InspectionResult { Pass = true }, okMat);
             }
 
-            Assert(vm.RecentSlotPreviewImage is BitmapSource heldBmp && heldBmp.PixelWidth == 640 && heldBmp.PixelHeight == 420,
-                "Sau khi Live View đẩy thêm 5 con OK, ảnh Output NG đang ghim vẫn phải được giữ nguyên!");
+            Assert(vm.RecentSlotPreviewImage is BitmapSource heldBmp && heldBmp.PixelWidth == 320 && heldBmp.PixelHeight == 240,
+                "Sau khi Live View đẩy thêm 5 con OK, ảnh NG đang ghim vẫn phải được giữ nguyên!");
         }
         finally
         {
@@ -221,7 +235,7 @@ public static class ToolEditorContinuousSlotPreviewTests
 
     private static void Test_06_PinSelectedSlotWhileOk_AutoCapturesAndShowsNgOutputWhenNgReachesPinnedSlot()
     {
-        Console.Write("--- [6/8] Ghim nấc #2 khi đang OK -> tự động show ảnh output ngay khi NG trượt tới nấc #2... ");
+        Console.Write("--- [6/18] Ghim nấc #2 khi đang OK -> tự động show ảnh RAM + overlay ngay khi NG trượt tới nấc #2... ");
 
         var tempNg1 = Path.Combine(Path.GetTempPath(), $"vision_pin_ng1_{Guid.NewGuid():N}.png");
         var tempNg2 = Path.Combine(Path.GetTempPath(), $"vision_pin_ng2_{Guid.NewGuid():N}.png");
@@ -234,7 +248,8 @@ public static class ToolEditorContinuousSlotPreviewTests
             vm.IsRunningFolderFlow = true;
 
             using var okMat = new Mat(180, 240, MatType.CV_8UC3, new Scalar(0, 200, 0));
-            using var rawNgMat = new Mat(240, 320, MatType.CV_8UC3, new Scalar(20, 20, 20));
+            using var rawNgMat1 = new Mat(240, 320, MatType.CV_8UC3, new Scalar(20, 20, 20));
+            using var rawNgMat2 = new Mat(360, 440, MatType.CV_8UC3, new Scalar(30, 30, 30));
 
             // Ban đầu có 3 con OK -> chọn nấc #2 và bấm Ghim (lúc này nấc #2 đang OK)
             for (int i = 0; i < 3; i++) vm.PushRecentPartInspectionResult(new InspectionResult { Pass = true }, okMat);
@@ -247,8 +262,9 @@ public static class ToolEditorContinuousSlotPreviewTests
 
             // Đẩy 1 con NG #1 vào #0 (lúc này NG #1 ở #0, nấc #2 vẫn OK)
             var ng1 = new InspectionResult { Pass = false };
+            ng1.Points.Add(new PointMatchResult("P1", new Point2d(80, 90), new OpenCvSharp.Rect(60, 70, 40, 40), 0.3, 0.7, false, 0.0));
             ng1.ImageOutputs.Add(new ImageOutputResult("IO", true, tempNg1, ""));
-            vm.PushRecentPartInspectionResult(ng1, rawNgMat);
+            vm.PushRecentPartInspectionResult(ng1, rawNgMat1);
             Assert(vm.RecentSlotPreviewImage is BitmapSource b1 && b1.PixelWidth == 240,
                 "NG chưa tới nấc #2 nên chưa thay ảnh NG");
 
@@ -259,23 +275,26 @@ public static class ToolEditorContinuousSlotPreviewTests
 
             // Đẩy thêm 1 con OK -> NG #1 trượt đúng vào nấc #2!
             vm.PushRecentPartInspectionResult(new InspectionResult { Pass = true }, okMat);
-            Assert(vm.RecentSlotPreviewImage is BitmapSource b3 && b3.PixelWidth == 500 && b3.PixelHeight == 300,
-                "Khi NG #1 trượt tới nấc #2 đang ghim, phải tự động show ảnh output 500x300 lên preview!");
+            Assert(vm.RecentSlotPreviewImage is BitmapSource b3 && b3.PixelWidth == 320 && b3.PixelHeight == 240,
+                "Khi NG #1 trượt tới nấc #2 đang ghim, phải tự động show ảnh RAM 320x240 (không đọc file 500x300)!");
+            Assert(vm.RecentSlotOverlayItems != null && vm.RecentSlotOverlayItems.Count > 0,
+                "Ảnh NG #1 khi trượt tới nấc #2 phải có overlay trực tiếp");
 
             // Đẩy thêm nhiều OK nữa -> ảnh NG #1 vẫn giữ cố định
             for (int i = 0; i < 4; i++) vm.PushRecentPartInspectionResult(new InspectionResult { Pass = true }, okMat);
-            Assert(vm.RecentSlotPreviewImage is BitmapSource b4 && b4.PixelWidth == 500 && b4.PixelHeight == 300,
+            Assert(vm.RecentSlotPreviewImage is BitmapSource b4 && b4.PixelWidth == 320 && b4.PixelHeight == 240,
                 "Các con OK tiếp theo không được làm mất ảnh NG #1 đang ghim");
 
             // Đẩy NG #2 vào #0 rồi thêm 2 OK để NG #2 trượt tới nấc #2 -> cập nhật sang NG #2
             var ng2 = new InspectionResult { Pass = false };
+            ng2.Points.Add(new PointMatchResult("P2", new Point2d(120, 140), new OpenCvSharp.Rect(100, 120, 40, 40), 0.2, 0.7, false, 0.0));
             ng2.ImageOutputs.Add(new ImageOutputResult("IO", true, tempNg2, ""));
-            vm.PushRecentPartInspectionResult(ng2, rawNgMat);
+            vm.PushRecentPartInspectionResult(ng2, rawNgMat2);
             vm.PushRecentPartInspectionResult(new InspectionResult { Pass = true }, okMat);
             vm.PushRecentPartInspectionResult(new InspectionResult { Pass = true }, okMat);
 
-            Assert(vm.RecentSlotPreviewImage is BitmapSource b5 && b5.PixelWidth == 520 && b5.PixelHeight == 360,
-                "Khi có ảnh NG #2 mới tại nấc #2, preview ghim phải cập nhật sang ảnh Output NG #2 (520x360)");
+            Assert(vm.RecentSlotPreviewImage is BitmapSource b5 && b5.PixelWidth == 440 && b5.PixelHeight == 360,
+                "Khi có ảnh NG #2 mới tại nấc #2, preview ghim phải cập nhật sang ảnh RAM NG #2 (440x360)");
         }
         finally
         {
@@ -824,6 +843,359 @@ public static class ToolEditorContinuousSlotPreviewTests
             "ResetQueueAndCounters phải đưa LatestContinuousTotalTimeMsText về '0.0'");
         Assert(vm.RecentSlotSummaryStatusText == "--",
             "ResetQueueAndCounters phải đưa trạng thái nấc về '--'");
+
+        Console.WriteLine("PASSED");
+    }
+
+    private static void Test_16_RightSlotPreview_DirectOverlaysMatchLeftPreview_NeverLoadsImageOutputFile()
+    {
+        Console.Write("--- [16/18] Preview 20 nấc dựng đầy đủ overlay trực tiếp theo pose lịch sử & không đọc file ImageOutput... ");
+
+        var tempDiskFile = Path.Combine(Path.GetTempPath(), $"vision_slot_direct_overlay_{Guid.NewGuid():N}.png");
+        try
+        {
+            using (var fakeBurned = new Mat(500, 700, MatType.CV_8UC3, new Scalar(255, 0, 255)))
+            {
+                Cv2.ImWrite(tempDiskFile, fakeBurned);
+            }
+
+            var config = new VisionConfig
+            {
+                PixelsPerMm = 10.0,
+                Origin = new PointDefinition
+                {
+                    Name = "Origin",
+                    SearchRoi = new Roi { X = 10, Y = 10, Width = 200, Height = 200 },
+                    TemplateRoi = new Roi { X = 40, Y = 40, Width = 60, Height = 60 },
+                    WorldPosition = new Point2dModel { X = 70, Y = 70 }
+                }
+            };
+            config.Points.Add(new PointDefinition
+            {
+                Name = "P1",
+                SearchRoi = new Roi { X = 120, Y = 80, Width = 50, Height = 50 }
+            });
+            config.Lines.Add(new LineToolDefinition
+            {
+                Name = "L1",
+                SearchRoi = new Roi { X = 200, Y = 100, Width = 80, Height = 30 }
+            });
+            config.Lines.Add(new LineToolDefinition
+            {
+                Name = "L2",
+                SearchRoi = new Roi { X = 200, Y = 200, Width = 80, Height = 30 }
+            });
+            config.SegmentLineDistances.Add(new SegmentLineDistance
+            {
+                Name = "SLD1",
+                LineA = "L1",
+                LineB = "L2",
+                Nominal = 10.0,
+                TolerancePlus = 1.0,
+                ToleranceMinus = -1.0
+            });
+            config.BlobDetections.Add(new BlobDetectionDefinition
+            {
+                Name = "B1",
+                InspectRoi = new Roi { X = 280, Y = 150, Width = 80, Height = 80 },
+                MaxAllowedBlobs = 0
+            });
+            config.SurfaceCompares.Add(new SurfaceCompareDefinition
+            {
+                Name = "SC1",
+                InspectRoi = new Roi { X = 380, Y = 150, Width = 100, Height = 100 }
+            });
+
+            var vm = new ToolEditorViewModel();
+            vm.InitializeWithConfig(config);
+            vm.Nodes.Add(new ToolGraphNodeViewModel { Id = "n_origin", Type = "Origin", RefName = "Origin" });
+            vm.Nodes.Add(new ToolGraphNodeViewModel { Id = "n_p1", Type = "Point", RefName = "P1" });
+            vm.Nodes.Add(new ToolGraphNodeViewModel { Id = "n_l1", Type = "Line", RefName = "L1" });
+            vm.Nodes.Add(new ToolGraphNodeViewModel { Id = "n_l2", Type = "Line", RefName = "L2" });
+            vm.Nodes.Add(new ToolGraphNodeViewModel { Id = "n_sld1", Type = "SegmentLineDistance", RefName = "SLD1" });
+            vm.Nodes.Add(new ToolGraphNodeViewModel { Id = "n_b1", Type = "BlobDetection", RefName = "B1" });
+            vm.Nodes.Add(new ToolGraphNodeViewModel { Id = "n_sc1", Type = "SurfaceCompare", RefName = "SC1" });
+            vm.IsRunningFolderFlow = true;
+            vm.ShowRoisInSelectedPreview = true;
+            vm.ShowRoisInFinalPreview = true;
+
+            // Thiết lập _lastRun giả lập một pose Origin khác hoàn toàn ở (500, 500) để chứng minh
+            // preview 20 nấc KHÔNG bị nhiễm pose của frame live hiện tại.
+            var liveRun = new InspectionResult { Pass = true };
+            liveRun.Origin = new PointMatchResult("Origin", new Point2d(500, 500), new OpenCvSharp.Rect(470, 470, 60, 60), 0.99, 0.7, true, 15.0);
+            typeof(ToolEditorViewModel)
+                .GetField("_lastRun", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .SetValue(vm, liveRun);
+
+            // Con hàng lịch sử có Origin tại (170, 170) — dịch (+100, +100) so với teach (70, 70), góc 0°
+            var histResult = new InspectionResult { Pass = false };
+            histResult.Origin = new PointMatchResult("Origin", new Point2d(170, 170), new OpenCvSharp.Rect(140, 140, 60, 60), 0.95, 0.7, true, 0.0);
+            histResult.Points.Add(new PointMatchResult("P1", new Point2d(245, 205), new OpenCvSharp.Rect(230, 190, 30, 30), 0.91, 0.7, true, 0.0));
+            histResult.Lines.Add(new LineDetectResult("L1", new Point2d(300, 200), new Point2d(380, 200), 80.0, true));
+            histResult.Lines.Add(new LineDetectResult("L2", new Point2d(300, 300), new Point2d(380, 300), 80.0, true));
+            histResult.SegmentLineDistances.Add(new SegmentDistanceResult("SLD1", "L1", "L2", 10.0, 10.0, 1.0, -1.0, true, new Point2d(340, 200), new Point2d(340, 300)));
+            histResult.Angles.Add(new AngleResult("Ang1", "L1", "L2", 90.0, 90.0, 2.0, -2.0, true, true, new Point2d(300, 250), new Point2d(1, 0), new Point2d(0, 1)));
+            histResult.BlobDetections.Add(new BlobDetectionResult(
+                "B1",
+                1,
+                new List<BlobInfo> { new(new OpenCvSharp.Rect(390, 260, 20, 20), new Point2d(400, 270), 300.0) },
+                Pass: false,
+                MaxAllowedBlobs: 0));
+            histResult.SurfaceCompares.Add(new SurfaceCompareResult(
+                "SC1",
+                1,
+                120.0,
+                new List<SurfaceCompareDefect> { new(new OpenCvSharp.Rect(500, 270, 15, 12), 0.0, new Point2d(507.5, 276.0), 120.0) },
+                Pass: false));
+            histResult.ImageOutputs.Add(new ImageOutputResult("IO1", true, tempDiskFile, ""));
+
+            using var rawNgMat = new Mat(600, 800, MatType.CV_8UC3, new Scalar(25, 25, 25));
+            vm.PushRecentPartInspectionResult(histResult, rawNgMat);
+            vm.SelectRecentPartSlotCommand.Execute("0");
+
+            Assert(vm.RecentSlotPreviewImage is BitmapSource bmp && bmp.PixelWidth == 800 && bmp.PixelHeight == 600,
+                $"Phải hiển thị đúng ảnh RAM 800x600 (tuyệt đối không load file ImageOutput 700x500), thực tế: {vm.RecentSlotPreviewImage}");
+            Assert(string.Equals(vm.GetRecentPartSlotItem(0)?.SavedImagePath, tempDiskFile, StringComparison.OrdinalIgnoreCase),
+                "SavedImagePath vẫn phải được giữ nguyên để nút Mở ảnh hoạt động");
+
+            var overlays = vm.RecentSlotOverlayItems;
+            Assert(overlays.OfType<OverlayPointItem>().Any(p => p.Label != null && p.Label.Contains("Origin:")),
+                "Phải có overlay Origin");
+            Assert(overlays.OfType<OverlayPointItem>().Any(p => p.Label == "P1"),
+                "Phải có overlay Point P1");
+            Assert(overlays.OfType<OverlayLineItem>().Any(l => l.Label != null && l.Label.Contains("SLD1")),
+                "Phải có overlay SegmentLineDistance SLD1");
+            Assert(overlays.OfType<OverlayLineItem>().Any(l => l.Label == "L2 (Inf)"),
+                "Phải có overlay đường vô hạn của SegmentLineDistance theo kích thước ảnh lịch sử");
+            Assert(overlays.OfType<OverlayPointItem>().Any(p => p.Label != null && p.Label.StartsWith("Ang1:")),
+                "Phải có overlay Angle Ang1");
+            Assert(overlays.OfType<OverlayRectItem>().Any(r => r.Width == 20 && r.Height == 20),
+                "Phải có overlay bounding box của BlobDetection");
+            Assert(overlays.OfType<OverlayRectItem>().Any(r => r.X == 500 && r.Y == 270 && r.Width == 15),
+                "Phải có overlay khuyết tật SurfaceCompare");
+
+            // Kiểm tra Origin ROI (Origin T) dùng pose lịch sử (170,170 -> X=140,Y=140) chứ KHÔNG dùng pose live (500,500)
+            var originTemplateRoi = overlays.OfType<OverlayRectItem>().FirstOrDefault(r => r.Label != null && r.Label.StartsWith("Origin T", StringComparison.OrdinalIgnoreCase));
+            Assert(originTemplateRoi != null && Math.Abs(originTemplateRoi.X - 140) <= 1 && Math.Abs(originTemplateRoi.Y - 140) <= 1,
+                $"Origin T ROI phải bám theo pose lịch sử (X≈140,Y≈140), thực tế: {originTemplateRoi?.X},{originTemplateRoi?.Y}");
+
+            // Bỏ ShowRoisInSelectedPreview -> các ROI cấu hình biến mất ngay trên preview 20 nấc, vẫn giữ kết quả
+            vm.ShowRoisInSelectedPreview = false;
+            Assert(!vm.RecentSlotOverlayItems.OfType<OverlayRectItem>().Any(r => r.Label != null && r.Label.StartsWith("Origin T", StringComparison.OrdinalIgnoreCase)),
+                "Khi tắt Show ROI, preview 20 nấc phải ẩn ROI cấu hình tương đương preview bên trái");
+            Assert(vm.RecentSlotOverlayItems.OfType<OverlayPointItem>().Any(p => p.Label != null && p.Label.Contains("Origin:")),
+                "Khi tắt Show ROI, preview 20 nấc vẫn phải giữ overlay kết quả");
+        }
+        finally
+        {
+            try { if (File.Exists(tempDiskFile)) File.Delete(tempDiskFile); } catch { }
+        }
+
+        Console.WriteLine("PASSED");
+    }
+
+    private static void Test_17_RightSlotPreview_OriginalQualityCheckbox_TogglesFullResIndependently()
+    {
+        Console.Write("--- [17/18] Checkbox 'Ảnh gốc' ở preview 20 nấc bật/tắt full-res độc lập với Live View bên trái... ");
+
+        string xamlPath = FindRepoFile("VisionInspectionApp.UI", "Views", "ToolEditorView.xaml");
+        var doc = XDocument.Load(xamlPath);
+        XNamespace xNs = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+        var chkOriginal = doc.Descendants().FirstOrDefault(el =>
+            el.Name.LocalName == "CheckBox"
+            && string.Equals((string?)el.Attribute(xNs + "Name"), "ChkRecentSlotOriginalQuality", StringComparison.Ordinal));
+        Assert(chkOriginal != null, "Phải tìm thấy CheckBox ChkRecentSlotOriginalQuality trong ToolEditorView.xaml");
+        Assert(string.Equals((string?)chkOriginal!.Attribute("Content"), "Ảnh gốc", StringComparison.Ordinal),
+            "ChkRecentSlotOriginalQuality phải có Content='Ảnh gốc'");
+        Assert(string.Equals((string?)chkOriginal.Attribute("IsChecked"), "{Binding IsRecentSlotOriginalQualityPreview, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}", StringComparison.Ordinal),
+            "ChkRecentSlotOriginalQuality phải bind 2 chiều vào IsRecentSlotOriginalQualityPreview");
+
+        bool prevGlobalOriginal = MatExtensions.UseOriginalQualityPreview;
+        try
+        {
+            MatExtensions.UseOriginalQualityPreview = false;
+            var vm = new ToolEditorViewModel { IsRunningFolderFlow = true };
+            Assert(!vm.IsOriginalQualityPreview, "Ban đầu Ảnh gốc bên trái là false");
+            Assert(!vm.IsRecentSlotOriginalQualityPreview, "Ban đầu Ảnh gốc bên phải là false");
+
+            // Ảnh NG lớn 2400x1800 (> 1280x720)
+            using var largeNgMat = new Mat(1800, 2400, MatType.CV_8UC3, new Scalar(20, 20, 220));
+            var ngResult = new InspectionResult { Pass = false };
+            ngResult.Points.Add(new PointMatchResult("P1", new Point2d(1200, 900), new OpenCvSharp.Rect(1150, 850, 100, 100), 0.2, 0.7, false, 0.0));
+            vm.PushRecentPartInspectionResult(ngResult, largeNgMat);
+
+            vm.SelectRecentPartSlotCommand.Execute("0");
+            vm.TogglePinRecentSlotCommand.Execute(null);
+
+            var bmpProxy = vm.RecentSlotPreviewImage as BitmapSource;
+            Assert(bmpProxy != null && bmpProxy.PixelWidth <= 1280 && bmpProxy.PixelHeight <= 720,
+                $"Khi tắt Ảnh gốc, bitmap hiển thị phải là proxy <= 1280x720, thực tế: {bmpProxy?.PixelWidth}x{bmpProxy?.PixelHeight}");
+            Assert(bmpProxy!.TryGetSourcePixelSize(out int sw, out int sh) && sw == 2400 && sh == 1800,
+                $"Proxy phải đăng ký SourcePixelSize=(2400, 1800) để khớp 1:1 tọa độ overlay, thực tế: {sw}x{sh}");
+
+            // Bật Ảnh gốc bên phải -> chuyển sang full 2400x1800, KHÔNG ảnh hưởng bên trái, giữ nguyên trạng thái ghim
+            vm.IsRecentSlotOriginalQualityPreview = true;
+            var bmpFull = vm.RecentSlotPreviewImage as BitmapSource;
+            Assert(bmpFull != null && bmpFull.PixelWidth == 2400 && bmpFull.PixelHeight == 1800,
+                $"Khi bật Ảnh gốc ở bên phải, phải hiển thị đủ 2400x1800, thực tế: {bmpFull?.PixelWidth}x{bmpFull?.PixelHeight}");
+            Assert(!vm.IsOriginalQualityPreview && !MatExtensions.UseOriginalQualityPreview,
+                "Bật Ảnh gốc ở preview 20 nấc KHÔNG được làm thay đổi IsOriginalQualityPreview / UseOriginalQualityPreview của Live View bên trái");
+            Assert(vm.IsPinnedRecentSlot && vm.PinnedRecentSlotIndex == 0,
+                "Bật Ảnh gốc phải giữ nguyên trạng thái ghim");
+
+            // Tắt lại Ảnh gốc -> quay về proxy mượt mà
+            vm.IsRecentSlotOriginalQualityPreview = false;
+            var bmpBackToProxy = vm.RecentSlotPreviewImage as BitmapSource;
+            Assert(bmpBackToProxy != null && bmpBackToProxy.PixelWidth <= 1280 && bmpBackToProxy.PixelHeight <= 720,
+                "Tắt Ảnh gốc phải quay về proxy <= 1280x720");
+        }
+        finally
+        {
+            MatExtensions.UseOriginalQualityPreview = prevGlobalOriginal;
+        }
+
+        Console.WriteLine("PASSED");
+    }
+
+    private static void Test_18_All20SlotsStoreFullResults_DetailButtonNextToPin_AndDetailWindowFilters()
+    {
+        Console.Write("--- [18/18] Lưu đủ kết quả 20 nấc, nút Kết quả chi tiết cạnh nút Ghim & cửa sổ chi tiết hoạt động chuẩn... ");
+
+        // 1. Kiểm tra XAML: nút Kết quả chi tiết nằm ngay cạnh nút Ghim nấc đã chọn, vẫn giữ nút Mở ảnh
+        string xamlPath = FindRepoFile("VisionInspectionApp.UI", "Views", "ToolEditorView.xaml");
+        var doc = XDocument.Load(xamlPath);
+        XNamespace xNs = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+        var pinBtn = doc.Descendants().FirstOrDefault(el =>
+            string.Equals((string?)el.Attribute(xNs + "Name"), "BtnPinRecentSlot", StringComparison.Ordinal));
+        var detailBtn = doc.Descendants().FirstOrDefault(el =>
+            string.Equals((string?)el.Attribute(xNs + "Name"), "BtnShowRecentSlotDetails", StringComparison.Ordinal));
+        var openImgBtn = doc.Descendants().FirstOrDefault(el =>
+            string.Equals((string?)el.Attribute(xNs + "Name"), "BtnOpenRecentPartImage", StringComparison.Ordinal));
+
+        Assert(pinBtn != null && detailBtn != null && openImgBtn != null,
+            "Phải tìm thấy BtnPinRecentSlot, BtnShowRecentSlotDetails và BtnOpenRecentPartImage trong ToolEditorView.xaml");
+        Assert(ReferenceEquals(pinBtn!.Parent, detailBtn!.Parent),
+            "Nút Kết quả chi tiết phải nằm trong cùng toolbar container với nút Ghim nấc đã chọn");
+        var siblings = pinBtn.Parent!.Elements().ToList();
+        int pinIdx = siblings.IndexOf(pinBtn);
+        int detailIdx = siblings.IndexOf(detailBtn);
+        Assert(detailIdx == pinIdx + 1,
+            $"Nút Kết quả chi tiết phải đặt ngay bên cạnh nút Ghim nấc đã chọn (pinIdx={pinIdx}, detailIdx={detailIdx})");
+        Assert(string.Equals((string?)detailBtn.Attribute("Command"), "{Binding ShowRecentSlotDetailsCommand}", StringComparison.Ordinal),
+            "BtnShowRecentSlotDetails phải bind ShowRecentSlotDetailsCommand");
+
+        // 2. Đẩy 20 con hàng liên tục với đầy đủ đa dạng tool -> kiểm tra từng nấc 1..20 đều xem lại được đủ bảng chi tiết
+        var vm = new ToolEditorViewModel { IsRunningFolderFlow = true, AutoFindNearestNgAfterSelectedSlot = false };
+        int detailWindowEventCount = 0;
+        vm.RequestShowRecentSlotDetailsWindow += () => detailWindowEventCount++;
+
+        using var partMat = new Mat(180, 240, MatType.CV_8UC3, new Scalar(20, 120, 20));
+        for (int partNo = 1; partNo <= 20; partNo++)
+        {
+            bool isNgPart = partNo % 3 == 0;
+            var res = new InspectionResult { Pass = !isNgPart };
+            res.Timings.TotalMs = 10 + partNo;
+            res.Timings.NodeTimings["Origin"] = 3;
+            res.Timings.NodeTimings["Dist_Main"] = 2;
+            res.Origin = new PointMatchResult("Origin", new Point2d(100, 100), new OpenCvSharp.Rect(80, 80, 40, 40), 0.98, 0.7, true, 0.0);
+            res.Points.Add(new PointMatchResult("P1", new Point2d(150, 120), new OpenCvSharp.Rect(140, 110, 20, 20), 0.95, 0.7, true, 0.0));
+            res.Lines.Add(new LineDetectResult("L1", new Point2d(10, 10), new Point2d(100, 10), 90.0, true));
+            res.Calipers.Add(new CaliperResult("Cal1", true, new List<VisionInspectionApp.VisionEngine.CaliperEdgePoint>(), new Point2d(20, 20), new Point2d(20, 80), 45.0));
+            res.CircleFinders.Add(new CircleFinderResult("CF1", true, new Point2d(60, 60), 25.0, 0.9));
+            res.Distances.Add(new DistanceCheckResult($"Dist_{partNo}", "P1", "Origin", isNgPart ? 99.5 : 50.0, 50.0, 1.0, -1.0, !isNgPart));
+            res.Angles.Add(new AngleResult("Ang1", "L1", "Cal1", 90.0, 90.0, 1.0, -1.0, true, true, new Point2d(20, 10), new Point2d(1, 0), new Point2d(0, 1)));
+            res.BlobDetections.Add(new BlobDetectionResult("Blob1", isNgPart ? 2 : 0, new List<BlobInfo>(), !isNgPart, 0));
+            res.SurfaceCompares.Add(new SurfaceCompareResult("SC1", isNgPart ? 3 : 0, isNgPart ? 45.0 : 0.0, new List<SurfaceCompareDefect>(), !isNgPart));
+            res.ContourCompares.Add(new ContourCompareResult("CC1", true, true, 0.02, 0.5, 0.2, 0.1));
+            res.ColorDiffs.Add(new ColorDiffResult("Color1", true, 50, 0, 0, 50, 0, 0, 0.5, 5.0));
+            res.ObjectCountings.Add(new ObjectCountingResult("OC1", 4, 4, 4, 4, true, new List<DetectedObject>()));
+            res.CodeDetections.Add(new CodeDetectionResult("QR1", true, $"PART-{partNo:00}", new OpenCvSharp.Rect(10, 10, 30, 30), 0.0, true, $"PART-{partNo:00}"));
+            res.Ocrs.Add(new OcrResult("OCR1", true, $"LOT{partNo:00}", new List<OpenCvSharp.Rect>(), 0.97, true, $"LOT{partNo:00}", ""));
+            res.Conditions.Add(new ConditionResult("Cond_Check", "Dist > 0", !isNgPart, isNgPart ? "Out of spec" : null));
+
+            vm.PushRecentPartInspectionResult(res, partMat);
+        }
+
+        // Vì đẩy tuần tự 1..20 (mỗi phần tử mới insert vào index 0), nấc 0 là partNo=20, nấc 19 là partNo=1
+        for (int slotIdx = 0; slotIdx < 20; slotIdx++)
+        {
+            int expectedPartNo = 20 - slotIdx;
+            bool expectedNg = expectedPartNo % 3 == 0;
+
+            vm.SelectRecentPartSlotCommand.Execute(slotIdx.ToString());
+            Assert(vm.HasDisplayedRecentSlotResult, $"Nấc #{slotIdx + 1} phải có kết quả chi tiết");
+            Assert(vm.RecentSlotDetails.StatusText == (expectedNg ? "NG" : "OK"),
+                $"Nấc #{slotIdx + 1} (part {expectedPartNo}) StatusText phải là {(expectedNg ? "NG" : "OK")}");
+            Assert(vm.RecentSlotDetails.TotalToolCount >= 14,
+                $"Nấc #{slotIdx + 1} phải lưu đủ toàn bộ >= 14 tool (không bị cắt thiếu), thực tế: {vm.RecentSlotDetails.TotalToolCount}");
+            Assert(vm.RecentSlotDetails.FilteredSpecResults.Any(r => r.Name == $"Dist_{expectedPartNo}"),
+                $"Nấc #{slotIdx + 1} phải có đúng dòng Dist_{expectedPartNo}");
+            Assert(vm.RecentSlotDetails.Conditions.Count == 1 && vm.RecentSlotDetails.CodeDetectionResults.Count == 1 && vm.RecentSlotDetails.OcrResults.Count == 1,
+                $"Nấc #{slotIdx + 1} phải có đủ Conditions, CodeDetection, OCR");
+
+            if (expectedNg)
+            {
+                var slotItem = vm.GetRecentPartSlotItem(slotIdx);
+                Assert(slotItem != null && slotItem.NgReason.Contains($"Dist_{expectedPartNo}"),
+                    $"NgReason của nấc #{slotIdx + 1} phải khớp chính kết quả Dist_{expectedPartNo}, thực tế: '{slotItem?.NgReason}'");
+            }
+        }
+
+        // Kiểm tra bộ lọc ShowOnlyNg & SearchText trên nấc #3 (index 2 => part 18, NG)
+        vm.SelectRecentPartSlotCommand.Execute("2");
+        vm.RecentSlotDetails.ShowOnlyNg = true;
+        Assert(vm.RecentSlotDetails.FilteredSpecResults.Count == 3 && vm.RecentSlotDetails.FilteredSpecResults.All(r => !r.Pass),
+            $"ShowOnlyNg phải lọc đúng 3 mục NG (Dist_18, Blob1, SC1), thực tế: {vm.RecentSlotDetails.FilteredSpecResults.Count}");
+
+        vm.RecentSlotDetails.SearchText = "SurfaceCompare";
+        Assert(vm.RecentSlotDetails.FilteredSpecResults.Count == 1 && vm.RecentSlotDetails.FilteredSpecResults[0].Name == "SC1",
+            "SearchText='SurfaceCompare' kết hợp ShowOnlyNg phải lọc đúng SC1");
+
+        vm.RecentSlotDetails.ShowOnlyNg = false;
+        vm.RecentSlotDetails.SearchText = string.Empty;
+
+        // Bấm nút ShowRecentSlotDetailsCommand -> kích hoạt event mở cửa sổ
+        vm.ShowRecentSlotDetailsCommand.Execute(null);
+        Assert(detailWindowEventCount == 1, $"ShowRecentSlotDetailsCommand phải phát RequestShowRecentSlotDetailsWindow, thực tế: {detailWindowEventCount}");
+
+        // Kiểm chứng dựng live WPF RecentSlotDetailWindow trên STA thread
+        Exception? staEx = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var win = new RecentSlotDetailWindow(vm.RecentSlotDetails)
+                {
+                    Left = -10000,
+                    Top = -10000,
+                    ShowInTaskbar = false,
+                    ShowActivated = false
+                };
+                win.Show();
+                try
+                {
+                    Assert(win.Title.Contains("Nấc #3"), $"Tiêu đề cửa sổ phải ghi 'Nấc #3', thực tế: '{win.Title}'");
+                    Assert(win.SpecResultsDataGrid.Items.Count == vm.RecentSlotDetails.FilteredSpecResults.Count,
+                        "DataGrid trong cửa sổ chi tiết phải bind đầy đủ các dòng");
+                }
+                finally
+                {
+                    win.Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                staEx = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (staEx != null)
+            throw new Exception(staEx.Message, staEx);
 
         Console.WriteLine("PASSED");
     }

@@ -6329,14 +6329,9 @@
                             </Grid>
                         </Border>
 
-                        <!-- Toolbar của preview mới thêm -->
-                        <Grid Grid.Row="1" Margin="0,0,0,6">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-
-                            <Grid Grid.Column="0" Margin="0,0,6,0">
+                        <!-- Toolbar của preview nấc thanh 20 nấc -->
+                        <StackPanel Grid.Row="1" Margin="0,0,0,6">
+                            <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -6358,19 +6353,29 @@
                                 </Border>
                             </Grid>
 
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                <CheckBox Content="Ưu tiên NG sau nấc"
+                            <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                <CheckBox x:Name="ChkAutoFindNearestNg"
+                                          Content="Ưu tiên NG sau nấc"
                                           IsChecked="{Binding AutoFindNearestNgAfterSelectedSlot, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                          Margin="0,0,8,0" FontSize="11" FontWeight="SemiBold"
+                                          Margin="0,0,10,2" FontSize="11" FontWeight="SemiBold"
                                           Foreground="{DynamicResource TextBrush}"
                                           VerticalAlignment="Center"
                                           ToolTip="Khi bật (mặc định): hiển thị preview của con hàng tại nấc được chọn hoặc tại nấc gần nhất sau nấc được chọn có hàng NG. Khi 20 nấc đều OK sẽ hiển thị preview của nấc được chọn." />
 
-                                <ToggleButton IsChecked="{Binding IsPinnedRecentSlot, Mode=OneWay}"
+                                <CheckBox x:Name="ChkRecentSlotOriginalQuality"
+                                          Content="Ảnh gốc"
+                                          IsChecked="{Binding IsRecentSlotOriginalQualityPreview, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                          Margin="0,0,10,2" FontSize="11" FontWeight="SemiBold"
+                                          Foreground="{DynamicResource TextBrush}"
+                                          VerticalAlignment="Center"
+                                          ToolTip="Chuyển đổi giữa xem Ảnh gốc (100% độ phân giải, sắc nét khi zoom) và ảnh giảm tải mượt mà cho preview 20 nấc (không ảnh hưởng Live View bên trái)" />
+
+                                <ToggleButton x:Name="BtnPinRecentSlot"
+                                              IsChecked="{Binding IsPinnedRecentSlot, Mode=OneWay}"
                                               Command="{Binding TogglePinRecentSlotCommand}"
-                                              Margin="0,0,6,0" Padding="8,2" Height="24" FontSize="11" FontWeight="SemiBold"
+                                              Margin="0,0,6,2" Padding="8,2" Height="24" FontSize="11" FontWeight="SemiBold"
                                               VerticalAlignment="Center" Cursor="Hand"
-                                              ToolTip="Ghim nấc đã chọn: dù cho đang Live View, nếu có ảnh NG tại nấc được chọn, sẽ hiển thị ảnh Output lên preview này">
+                                              ToolTip="Ghim nấc đã chọn: dù đang Live View, nếu có sản phẩm NG tại nấc được chọn (hoặc sau nấc chọn) sẽ hiển thị trực tiếp ảnh + overlay lên preview này và giữ cố định">
                                     <ToggleButton.Style>
                                         <Style TargetType="ToggleButton">
                                             <Setter Property="Background" Value="{DynamicResource ButtonBackgroundBrush}" />
@@ -6389,25 +6394,38 @@
                                     </ToggleButton.Style>
                                 </ToggleButton>
 
-                                <Button Content="📁 Mở ảnh"
-                                        Command="{Binding OpenRecentPartImageFolderCommand}"
-                                        Margin="0,0,6,0" Padding="8,0" Height="24" FontSize="11" FontWeight="SemiBold"
+                                <Button x:Name="BtnShowRecentSlotDetails"
+                                        Content="📋 Kết quả chi tiết"
+                                        Command="{Binding ShowRecentSlotDetailsCommand}"
+                                        Margin="0,0,6,2" Padding="8,0" Height="24" FontSize="11" FontWeight="SemiBold"
                                         Background="{DynamicResource ButtonBackgroundBrush}"
                                         Foreground="{DynamicResource TextBrush}"
                                         BorderBrush="{DynamicResource DarkBorderBrush}"
-                                        ToolTip="Mở thư mục chứa ảnh của nấc đang chọn"
+                                        ToolTip="Mở bảng kết quả kiểm tra chi tiết đầy đủ mọi tool của con hàng ở nấc đang xem"
                                         VerticalAlignment="Center" />
 
-                                <Button Content="🎯 Fit View"
+                                <Button x:Name="BtnOpenRecentPartImage"
+                                        Content="📁 Mở ảnh"
+                                        Command="{Binding OpenRecentPartImageFolderCommand}"
+                                        Margin="0,0,6,2" Padding="8,0" Height="24" FontSize="11" FontWeight="SemiBold"
+                                        Background="{DynamicResource ButtonBackgroundBrush}"
+                                        Foreground="{DynamicResource TextBrush}"
+                                        BorderBrush="{DynamicResource DarkBorderBrush}"
+                                        ToolTip="Mở thư mục chứa ảnh đã lưu (ImageOutput) của nấc đang chọn"
+                                        VerticalAlignment="Center" />
+
+                                <Button x:Name="BtnFitRecentSlotPreview"
+                                        Content="🎯 Fit View"
                                         Height="24" Padding="8,0" FontSize="11" FontWeight="SemiBold"
+                                        Margin="0,0,0,2"
                                         Click="BtnFitRecentSlotPreview_Click"
                                         Background="{DynamicResource ButtonBackgroundBrush}"
                                         Foreground="{DynamicResource TextBrush}"
                                         BorderBrush="{DynamicResource DarkBorderBrush}"
                                         ToolTip="Tự động cân chỉnh (Auto Fit) ảnh vừa vặn khung preview nấc"
                                         VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Grid>
+                            </WrapPanel>
+                        </StackPanel>
 
                         <Border Grid.Row="2" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Background="Transparent">
                             <Grid>

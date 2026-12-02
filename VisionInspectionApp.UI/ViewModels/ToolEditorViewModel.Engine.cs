@@ -318,6 +318,11 @@ namespace VisionInspectionApp.UI.ViewModels
             };
         }
     
+        private InspectionResult? _overlayRunOverride;
+        private int _overlayWidthOverride;
+        private int _overlayHeightOverride;
+        private InspectionResult? ActiveOverlayRun => _overlayRunOverride ?? _lastRun;
+
         private void BuildFinalOverlayFromRunWithConfig(InspectionResult run, List<OverlayItem> dst)
         {
             if (!ShowResultOverlay)
@@ -325,31 +330,58 @@ namespace VisionInspectionApp.UI.ViewModels
                 return;
             }
 
-            BuildFinalOverlayFromRun(run, dst, _config, ShowRoisInSelectedPreview && ShowRoisInFinalPreview);
+            BuildFinalOverlayFromRunWithConfigCore(
+                run,
+                dst,
+                showRois: ShowRoisInSelectedPreview && ShowRoisInFinalPreview,
+                includeLiveFallback: true,
+                imageWidth: _lastPreviewImageWidth,
+                imageHeight: _lastPreviewImageHeight);
+        }
+
+        private void BuildFinalOverlayFromRunWithConfigCore(
+            InspectionResult run,
+            List<OverlayItem> dst,
+            bool showRois,
+            bool includeLiveFallback,
+            int imageWidth,
+            int imageHeight)
+        {
+            BuildFinalOverlayFromRun(run, dst, _config, showRois);
 
             GetOriginPose(out var originTeach, out var originFound, out var originAngleDeg);
             if (_config?.SegmentLineDistances != null && _config.SegmentLineDistances.Count > 0)
             {
-                // ✅ PHASE 2: dùng lại snapshot chung của lượt refresh thay vì clone thêm 60MB mỗi lần.
-                var snap = AcquireSnapshotForOverlay(out var ownsSnap);
-                try
+                if (includeLiveFallback)
                 {
-                    if (snap is not null && !snap.IsDisposed && !snap.Empty())
+                    // ✅ PHASE 2: dùng lại snapshot chung của lượt refresh thay vì clone thêm 60MB mỗi lần.
+                    var snap = AcquireSnapshotForOverlay(out var ownsSnap);
+                    try
                     {
-                        foreach (var sld in _config.SegmentLineDistances)
+                        if (snap is not null && !snap.IsDisposed && !snap.Empty())
                         {
-                            RenderSegmentLineDistanceOverlay(sld, snap, run, dst, originTeach, originFound, originAngleDeg);
+                            foreach (var sld in _config.SegmentLineDistances)
+                            {
+                                RenderSegmentLineDistanceOverlay(sld, snap, run, dst, originTeach, originFound, originAngleDeg);
+                            }
                         }
                     }
+                    finally
+                    {
+                        if (ownsSnap) snap?.Dispose();
+                    }
                 }
-                finally
+                else
                 {
-                    if (ownsSnap) snap?.Dispose();
+                    foreach (var sld in _config.SegmentLineDistances)
+                    {
+                        RenderSegmentLineDistanceOverlay(sld, null, run, dst, originTeach, originFound, originAngleDeg);
+                    }
                 }
             }
 
             // Angle overlays need image bounds for full infinite-line rendering.
-            if (_lastPreviewImageWidth > 0 && _lastPreviewImageHeight > 0)
+            if (imageWidth > 0 && imageHeight > 0)
             {
                 foreach (var a in run.Angles)
                 {
@@ -361,12 +393,12 @@ namespace VisionInspectionApp.UI.ViewModels
                     var ip = new System.Windows.Point(a.Intersection.X, a.Intersection.Y);
                     var aDir = new System.Windows.Point(a.ADir.X, a.ADir.Y);
                     var bDir = new System.Windows.Point(a.BDir.X, a.BDir.Y);
-                    if (TryClipInfiniteLineToImage(ip, aDir, _lastPreviewImageWidth, _lastPreviewImageHeight, out var a1, out var a2))
+                    if (TryClipInfiniteLineToImage(ip, aDir, imageWidth, imageHeight, out var a1, out var a2))
                     {
                         dst.Add(new OverlayLineItem { X1 = a1.X, Y1 = a1.Y, X2 = a2.X, Y2 = a2.Y, Stroke = Brushes.MediumPurple, Label = a.LineA });
                     }
     
-                    if (TryClipInfiniteLineToImage(ip, bDir, _lastPreviewImageWidth, _lastPreviewImageHeight, out var b1, out var b2))
+                    if (TryClipInfiniteLineToImage(ip, bDir, imageWidth, imageHeight, out var b1, out var b2))
                     {
                         dst.Add(new OverlayLineItem { X1 = b1.X, Y1 = b1.Y, X2 = b2.X, Y2 = b2.Y, Stroke = Brushes.Gold, Label = a.LineB });
                     }
@@ -483,6 +515,11 @@ namespace VisionInspectionApp.UI.ViewModels
                 {
                     dst.Add(new OverlayPointItem { X = scLabelPos.X + 2, Y = scLabelPos.Y + 16, Radius = 1.0, Stroke = Brushes.DeepSkyBlue, Label = $"+{r.Defects.Count - MaxBlobOverlayCount}" });
                 }
+            }
+
+            if (!includeLiveFallback)
+            {
+                return;
             }
 
             // Live Fallback for Lines not found in run
@@ -2597,7 +2634,9 @@ namespace VisionInspectionApp.UI.ViewModels
         {
             var savedOutput = result.ImageOutputs?.FirstOrDefault(x => x.Saved && !string.IsNullOrEmpty(x.SavedFilePath));
             string? savedPath = savedOutput?.SavedFilePath;
-            string ngReason = !result.Pass ? (string.IsNullOrWhiteSpace(NgReasonsText) ? "Phát hiện lỗi ngoại quan/kích thước" : NgReasonsText.Replace("\n", "; ")) : "";
+            string ngReason = !result.Pass
+                ? InspectionResultSummaryBuilder.BuildNgReasonsText(result).Replace("\n", "; ")
+                : "";
             PushRecentPartInspectionResult(result.Pass, savedPath, currentFrame, result, ngReason, savedOutput?.Name);
         }
 
@@ -3536,6 +3575,7 @@ namespace VisionInspectionApp.UI.ViewModels
             }
             _finalPreviewDirty = true;
             RefreshPreviews();
+            RefreshDisplayedRecentSlotOverlays();
             RaiseToolPropertyPanelsChanged();
         }
     
@@ -8809,7 +8849,8 @@ namespace VisionInspectionApp.UI.ViewModels
         {
             bool isStrip = isCaliperStrip || (!string.IsNullOrWhiteSpace(label) && label.EndsWith(" Cal_Strip", StringComparison.OrdinalIgnoreCase));
 
-            if (_lastRun is not null && _config is not null && _lastRun.Origin is not null && (_lastRun.Origin.MatchRect.Width > 0 || _lastRun.Origin.Position.X != 0 || _lastRun.Origin.Position.Y != 0))
+            var overlayRun = ActiveOverlayRun;
+            if (overlayRun is not null && _config is not null && overlayRun.Origin is not null && (overlayRun.Origin.MatchRect.Width > 0 || overlayRun.Origin.Position.X != 0 || overlayRun.Origin.Position.Y != 0))
             {
                 var originTeach = new OpenCvSharp.Point2d(_config.Origin.WorldPosition.X, _config.Origin.WorldPosition.Y);
                 if (originTeach.X == 0 && originTeach.Y == 0 && _config.Origin.TemplateRoi.Width > 0)
@@ -8821,12 +8862,12 @@ namespace VisionInspectionApp.UI.ViewModels
                     originTeach = new OpenCvSharp.Point2d(_config.Origin.SearchRoi.X + _config.Origin.SearchRoi.Width / 2.0, _config.Origin.SearchRoi.Y + _config.Origin.SearchRoi.Height / 2.0);
                 }
 
-                var mr = _lastRun.Origin.MatchRect;
+                var mr = overlayRun.Origin.MatchRect;
                 var originFound = (mr.Width > 0 && mr.Height > 0)
                     ? new OpenCvSharp.Point2d(mr.X + mr.Width / 2.0, mr.Y + mr.Height / 2.0)
-                    : new OpenCvSharp.Point2d(_lastRun.Origin.Position.X, _lastRun.Origin.Position.Y);
+                    : new OpenCvSharp.Point2d(overlayRun.Origin.Position.X, overlayRun.Origin.Position.Y);
 
-                var angleDeg = _lastRun.Origin.AngleDeg;
+                var angleDeg = overlayRun.Origin.AngleDeg;
 
                 var centerTeach = new OpenCvSharp.Point2d(roi.X + roi.Width / 2.0, roi.Y + roi.Height / 2.0);
                 var centerFound = TransformPose(centerTeach, originTeach, originFound, angleDeg);
@@ -8834,8 +8875,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 var finalLabel = label;
                 if (!string.IsNullOrWhiteSpace(label) && label.StartsWith("Origin", StringComparison.OrdinalIgnoreCase))
                 {
-                    var status = _lastRun.Origin.Pass ? "OK" : "NG";
-                    finalLabel = $"{label} [{status}] Score: {_lastRun.Origin.Score:0.00} (Thr: {_lastRun.Origin.Threshold:0.00}) Ang: {_lastRun.Origin.AngleDeg:0.0}°";
+                    var status = overlayRun.Origin.Pass ? "OK" : "NG";
+                    finalLabel = $"{label} [{status}] Score: {overlayRun.Origin.Score:0.00} (Thr: {overlayRun.Origin.Threshold:0.00}) Ang: {overlayRun.Origin.AngleDeg:0.0}°";
                 }
 
                 return new OverlayRectItem
@@ -8845,7 +8886,7 @@ namespace VisionInspectionApp.UI.ViewModels
                     Width = roi.Width,
                     Height = roi.Height,
                     Angle = roiAngle + angleDeg,
-                    Stroke = _lastRun.Origin.Pass ? stroke : System.Windows.Media.Brushes.Red,
+                    Stroke = overlayRun.Origin.Pass ? stroke : System.Windows.Media.Brushes.Red,
                     Label = finalLabel,
                     DashArray = dashArray,
                     IsCaliperStrip = isStrip,
@@ -8953,7 +8994,8 @@ namespace VisionInspectionApp.UI.ViewModels
     
         private OverlayRectItem CreateRotatedRoi(Roi roi, System.Windows.Media.Brush? stroke, string? label)
         {
-            if (!IsRawImageRoi(label) && _lastRun is not null && _config is not null && _lastRun.Origin is not null)
+            var overlayRun = ActiveOverlayRun;
+            if (!IsRawImageRoi(label) && overlayRun is not null && _config is not null && overlayRun.Origin is not null)
             {
                 var originTeach = new OpenCvSharp.Point2d(_config.Origin.WorldPosition.X, _config.Origin.WorldPosition.Y);
                 if (originTeach.X == 0 && originTeach.Y == 0 && _config.Origin.TemplateRoi.Width > 0)
@@ -8964,11 +9006,11 @@ namespace VisionInspectionApp.UI.ViewModels
                 {
                     originTeach = new OpenCvSharp.Point2d(_config.Origin.SearchRoi.X + _config.Origin.SearchRoi.Width / 2.0, _config.Origin.SearchRoi.Y + _config.Origin.SearchRoi.Height / 2.0);
                 }
-                var mr = _lastRun.Origin.MatchRect;
+                var mr = overlayRun.Origin.MatchRect;
                 var originFound = (mr.Width > 0 && mr.Height > 0)
                     ? new OpenCvSharp.Point2d(mr.X + mr.Width / 2.0, mr.Y + mr.Height / 2.0)
-                    : new OpenCvSharp.Point2d(_lastRun.Origin.Position.X, _lastRun.Origin.Position.Y);
-                var angleDeg = _lastRun.Origin.AngleDeg;
+                    : new OpenCvSharp.Point2d(overlayRun.Origin.Position.X, overlayRun.Origin.Position.Y);
+                var angleDeg = overlayRun.Origin.AngleDeg;
                 if (Math.Abs(angleDeg) < 0.0001 && Math.Abs(originFound.X - originTeach.X) < 0.0001 && Math.Abs(originFound.Y - originTeach.Y) < 0.0001)
                 {
                     return new OverlayRectItem
@@ -9237,7 +9279,8 @@ namespace VisionInspectionApp.UI.ViewModels
             originAngleDeg = 0.0;
             if (_config?.Origin is null) return;
 
-            var hasOriginPose = _lastRun?.Origin is not null && _lastRun.Origin.Pass && (_lastRun.Origin.MatchRect.Width > 0 || _lastRun.Origin.Position.X != 0 || _lastRun.Origin.Position.Y != 0);
+            var overlayRun = ActiveOverlayRun;
+            var hasOriginPose = overlayRun?.Origin is not null && overlayRun.Origin.Pass && (overlayRun.Origin.MatchRect.Width > 0 || overlayRun.Origin.Position.X != 0 || overlayRun.Origin.Position.Y != 0);
             originTeach = (_config.Origin.TemplateRoi.Width > 0 && _config.Origin.TemplateRoi.Height > 0)
                 ? new Point2d(_config.Origin.TemplateRoi.X + _config.Origin.TemplateRoi.Width / 2.0, _config.Origin.TemplateRoi.Height / 2.0 + _config.Origin.TemplateRoi.Y)
                 : new Point2d(_config.Origin.SearchRoi.X + _config.Origin.SearchRoi.Width / 2.0, _config.Origin.SearchRoi.Height / 2.0 + _config.Origin.SearchRoi.Y);
@@ -9246,16 +9289,16 @@ namespace VisionInspectionApp.UI.ViewModels
                 originTeach = new Point2d(_config.Origin.WorldPosition.X, _config.Origin.WorldPosition.Y);
             }
 
-            var mr = _lastRun?.Origin?.MatchRect ?? default;
+            var mr = overlayRun?.Origin?.MatchRect ?? default;
             originFound = (mr.Width > 0 && mr.Height > 0)
                 ? new Point2d(mr.X + mr.Width / 2.0, mr.Y + mr.Height / 2.0)
-                : new Point2d(_lastRun?.Origin?.Position.X ?? originTeach.X, _lastRun?.Origin?.Position.Y ?? originTeach.Y);
-            originAngleDeg = hasOriginPose ? _lastRun!.Origin.AngleDeg : 0.0;
+                : new Point2d(overlayRun?.Origin?.Position.X ?? originTeach.X, overlayRun?.Origin?.Position.Y ?? originTeach.Y);
+            originAngleDeg = hasOriginPose ? overlayRun!.Origin.AngleDeg : 0.0;
         }
 
         private LineDetectResult? ResolveOrDetectLine(
             string lineName,
-            Mat image,
+            Mat? image,
             InspectionResult? run,
             Point2d originTeach,
             Point2d originFound,
@@ -9380,7 +9423,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
         private void RenderSegmentLineDistanceOverlay(
             SegmentLineDistance dd,
-            Mat image,
+            Mat? image,
             InspectionResult? run,
             List<OverlayItem> dst,
             Point2d originTeach,
@@ -9428,7 +9471,9 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 var ip = new System.Windows.Point(lb.P1.X, lb.P1.Y);
                 var dir = new System.Windows.Point(lb.P2.X - lb.P1.X, lb.P2.Y - lb.P1.Y);
-                if (_lastPreviewImageWidth > 0 && _lastPreviewImageHeight > 0 && TryClipInfiniteLineToImage(ip, dir, _lastPreviewImageWidth, _lastPreviewImageHeight, out var p1, out var p2))
+                var previewW = _overlayWidthOverride > 0 ? _overlayWidthOverride : _lastPreviewImageWidth;
+                var previewH = _overlayHeightOverride > 0 ? _overlayHeightOverride : _lastPreviewImageHeight;
+                if (previewW > 0 && previewH > 0 && TryClipInfiniteLineToImage(ip, dir, previewW, previewH, out var p1, out var p2))
                 {
                     dst.Add(new OverlayLineItem { X1 = p1.X, Y1 = p1.Y, X2 = p2.X, Y2 = p2.Y, Stroke = Brushes.Gold, StrokeThickness = 1.5, Label = $"{lb.Name} (Inf)" });
                 }

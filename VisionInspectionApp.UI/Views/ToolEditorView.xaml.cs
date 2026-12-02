@@ -304,6 +304,7 @@ public partial class ToolEditorView : UserControl
             _subscribedVm.RequestAutoFitGraph -= OnRequestAutoFitGraph;
             _subscribedVm.RequestAutoFitImagePreview -= OnRequestAutoFitImagePreview;
             _subscribedVm.RequestAutoFitRecentSlotPreview -= OnRequestAutoFitRecentSlotPreview;
+            _subscribedVm.RequestShowRecentSlotDetailsWindow -= OnRequestShowRecentSlotDetailsWindow;
             _subscribedVm.PropertyChanged -= OnViewModelPropertyChanged;
         }
 
@@ -313,6 +314,7 @@ public partial class ToolEditorView : UserControl
             _subscribedVm.RequestAutoFitGraph += OnRequestAutoFitGraph;
             _subscribedVm.RequestAutoFitImagePreview += OnRequestAutoFitImagePreview;
             _subscribedVm.RequestAutoFitRecentSlotPreview += OnRequestAutoFitRecentSlotPreview;
+            _subscribedVm.RequestShowRecentSlotDetailsWindow += OnRequestShowRecentSlotDetailsWindow;
             _subscribedVm.PropertyChanged += OnViewModelPropertyChanged;
             Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, AutoFitAndCenterGraph);
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
@@ -1423,6 +1425,43 @@ public partial class ToolEditorView : UserControl
     private void BtnFitImagePreview_Click(object sender, RoutedEventArgs e)
     {
         PreviewImageViewer?.ResetView();
+    }
+
+    private RecentSlotDetailWindow? _recentSlotDetailWindow;
+
+    private void OnRequestShowRecentSlotDetailsWindow()
+    {
+        if (_subscribedVm == null) return;
+
+        if (_recentSlotDetailWindow != null && (_recentSlotDetailWindow.IsVisible || _recentSlotDetailWindow.IsLoaded))
+        {
+            if (_recentSlotDetailWindow.WindowState == WindowState.Minimized)
+            {
+                _recentSlotDetailWindow.WindowState = WindowState.Normal;
+            }
+            _recentSlotDetailWindow.Activate();
+            return;
+        }
+
+        var win = new RecentSlotDetailWindow(
+            _subscribedVm.RecentSlotDetails,
+            () => _subscribedVm?.OpenRecentPartImageFolder());
+
+        var parentWin = Window.GetWindow(this);
+        if (parentWin != null && parentWin != win && parentWin.IsLoaded)
+        {
+            win.Owner = parentWin;
+        }
+
+        _recentSlotDetailWindow = win;
+        win.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_recentSlotDetailWindow, win))
+            {
+                _recentSlotDetailWindow = null;
+            }
+        };
+        win.Show();
     }
 
     private void BtnFitRecentSlotPreview_Click(object sender, RoutedEventArgs e)

@@ -1144,23 +1144,24 @@ namespace VisionInspectionApp.UI.ViewModels
         private Dictionary<string, OpenCvSharp.Point2d> GetCurrentPointsMap()
         {
             var dict = new Dictionary<string, OpenCvSharp.Point2d>(StringComparer.OrdinalIgnoreCase);
-            if (_lastRun?.Points != null)
+            var overlayRun = ActiveOverlayRun;
+            if (overlayRun?.Points != null)
             {
-                foreach (var p in _lastRun.Points)
+                foreach (var p in overlayRun.Points)
                     dict[p.Name] = p.Position;
             }
-            if (_lastRun?.Origin != null && _lastRun.Origin.Pass)
+            if (overlayRun?.Origin != null && overlayRun.Origin.Pass)
             {
-                dict["Origin"] = _lastRun.Origin.Position;
+                dict["Origin"] = overlayRun.Origin.Position;
             }
-            if (_lastRun?.CreatePoints != null)
+            if (overlayRun?.CreatePoints != null)
             {
-                foreach (var cp in _lastRun.CreatePoints)
+                foreach (var cp in overlayRun.CreatePoints)
                     dict[cp.Name] = new OpenCvSharp.Point2d(cp.X, cp.Y);
             }
-            if (_lastRun?.CircleFinders != null)
+            if (overlayRun?.CircleFinders != null)
             {
-                foreach (var cf in _lastRun.CircleFinders)
+                foreach (var cf in overlayRun.CircleFinders)
                     if (cf.Found) dict[cf.Name] = cf.Center;
             }
             return dict;
@@ -1276,7 +1277,7 @@ namespace VisionInspectionApp.UI.ViewModels
                     return;
                 }
 
-                var r = _lastRun?.BlobDetections?.FirstOrDefault(x => string.Equals(x.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+                var r = ActiveOverlayRun?.BlobDetections?.FirstOrDefault(x => string.Equals(x.Name, b.Name, StringComparison.OrdinalIgnoreCase));
                 var stroke = r is not null ? (r.Pass ? Brushes.LimeGreen : Brushes.Crimson) : Brushes.Gold;
                 var distPart = (r is not null && b.MinBlobDistance > 0 && r.MeasuredMinDistance.HasValue) ? $" d:{r.MeasuredMinDistance.Value:0.#}" : string.Empty;
                 var statusSuffix = r is not null ? $" [{r.Count}/{b.MaxAllowedBlobs}{distPart} {(r.Pass ? "OK" : "NG")}]" : string.Empty;
@@ -1383,7 +1384,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 var oc = config.ObjectCountings?.FirstOrDefault(x => string.Equals(x.Name, ocName, StringComparison.OrdinalIgnoreCase));
                 if (oc is null || !showRois) return;
 
-                var r = _lastRun?.ObjectCountings?.FirstOrDefault(x => string.Equals(x.Name, oc.Name, StringComparison.OrdinalIgnoreCase));
+                var r = ActiveOverlayRun?.ObjectCountings?.FirstOrDefault(x => string.Equals(x.Name, oc.Name, StringComparison.OrdinalIgnoreCase));
                 var stroke = r is not null ? (r.Pass ? Brushes.LimeGreen : Brushes.Crimson) : Brushes.DeepSkyBlue;
                 var statusSuffix = r is not null ? $" [{r.Count}/{oc.NominalCount} {(r.Pass ? "OK" : "NG")}]" : string.Empty;
 
@@ -1403,14 +1404,15 @@ namespace VisionInspectionApp.UI.ViewModels
                 var preDef = _config.PreprocessNodes.FirstOrDefault(x => string.Equals(x.Name, node.RefName, StringComparison.OrdinalIgnoreCase));
                 if (preDef is not null && preDef.Rois is not null && showRois)
                 {
-                    bool hasOriginPose = _lastRun is not null && _config.Origin is not null && _lastRun.Origin is not null
-                        && (_lastRun.Origin.MatchRect.Width > 0 || _lastRun.Origin.Position.X != 0 || _lastRun.Origin.Position.Y != 0);
+                    var overlayRun = ActiveOverlayRun;
+                    bool hasOriginPose = overlayRun is not null && _config.Origin is not null && overlayRun.Origin is not null
+                        && (overlayRun.Origin.MatchRect.Width > 0 || overlayRun.Origin.Position.X != 0 || overlayRun.Origin.Position.Y != 0);
 
                     var originTeach = new OpenCvSharp.Point2d(0, 0);
                     var originFound = new OpenCvSharp.Point2d(0, 0);
                     double angleDeg = 0.0;
 
-                    if (hasOriginPose && _config.Origin is not null && _lastRun?.Origin is not null)
+                    if (hasOriginPose && _config.Origin is not null && overlayRun?.Origin is not null)
                     {
                         originTeach = new OpenCvSharp.Point2d(_config.Origin.WorldPosition.X, _config.Origin.WorldPosition.Y);
                         if (originTeach.X == 0 && originTeach.Y == 0 && _config.Origin.TemplateRoi.Width > 0)
@@ -1422,11 +1424,11 @@ namespace VisionInspectionApp.UI.ViewModels
                             originTeach = new OpenCvSharp.Point2d(_config.Origin.SearchRoi.X + _config.Origin.SearchRoi.Width / 2.0, _config.Origin.SearchRoi.Y + _config.Origin.SearchRoi.Height / 2.0);
                         }
 
-                        var mr = _lastRun.Origin.MatchRect;
+                        var mr = overlayRun.Origin.MatchRect;
                         originFound = (mr.Width > 0 && mr.Height > 0)
                             ? new OpenCvSharp.Point2d(mr.X + mr.Width / 2.0, mr.Y + mr.Height / 2.0)
-                            : new OpenCvSharp.Point2d(_lastRun.Origin.Position.X, _lastRun.Origin.Position.Y);
-                        angleDeg = _lastRun.Origin.AngleDeg;
+                            : new OpenCvSharp.Point2d(overlayRun.Origin.Position.X, overlayRun.Origin.Position.Y);
+                        angleDeg = overlayRun.Origin.AngleDeg;
                     }
 
                     for (var i = 0; i < preDef.Rois.Count; i++)
@@ -1625,7 +1627,8 @@ namespace VisionInspectionApp.UI.ViewModels
                         c.StripLength = scanLength;
                     }
 
-                    var hasOriginPose = _lastRun?.Origin is not null && _lastRun.Origin.Pass && (_lastRun.Origin.MatchRect.Width > 0 || _lastRun.Origin.Position.X != 0 || _lastRun.Origin.Position.Y != 0);
+                    var overlayRun = ActiveOverlayRun;
+                    var hasOriginPose = overlayRun?.Origin is not null && overlayRun.Origin.Pass && (overlayRun.Origin.MatchRect.Width > 0 || overlayRun.Origin.Position.X != 0 || overlayRun.Origin.Position.Y != 0);
                     var originTeach = (_config.Origin.TemplateRoi.Width > 0 && _config.Origin.TemplateRoi.Height > 0)
                         ? new OpenCvSharp.Point2d(_config.Origin.TemplateRoi.X + _config.Origin.TemplateRoi.Width / 2.0, _config.Origin.TemplateRoi.Y + _config.Origin.TemplateRoi.Height / 2.0)
                         : new OpenCvSharp.Point2d(_config.Origin.SearchRoi.X + _config.Origin.SearchRoi.Width / 2.0, _config.Origin.SearchRoi.Y + _config.Origin.SearchRoi.Height / 2.0);
@@ -1634,11 +1637,11 @@ namespace VisionInspectionApp.UI.ViewModels
                         originTeach = new OpenCvSharp.Point2d(_config.Origin.WorldPosition.X, _config.Origin.WorldPosition.Y);
                     }
 
-                    var mr = _lastRun?.Origin?.MatchRect ?? default;
+                    var mr = overlayRun?.Origin?.MatchRect ?? default;
                     var originFound = (mr.Width > 0 && mr.Height > 0)
                         ? new OpenCvSharp.Point2d(mr.X + mr.Width / 2.0, mr.Y + mr.Height / 2.0)
-                        : new OpenCvSharp.Point2d(_lastRun?.Origin?.Position.X ?? originTeach.X, _lastRun?.Origin?.Position.Y ?? originTeach.Y);
-                    var angleDeg = hasOriginPose ? _lastRun!.Origin.AngleDeg : 0.0;
+                        : new OpenCvSharp.Point2d(overlayRun?.Origin?.Position.X ?? originTeach.X, overlayRun?.Origin?.Position.Y ?? originTeach.Y);
+                    var angleDeg = hasOriginPose ? overlayRun!.Origin.AngleDeg : 0.0;
 
                     var centerTeach = new OpenCvSharp.Point2d(c.SearchRoi.X + c.SearchRoi.Width / 2.0, c.SearchRoi.Y + c.SearchRoi.Height / 2.0);
                     var centerFound = hasOriginPose ? TransformPose(centerTeach, originTeach, originFound, angleDeg) : centerTeach;

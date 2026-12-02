@@ -146,6 +146,9 @@ public sealed partial class ToolEditorViewModel
     private bool _autoFindNearestNgAfterSelectedSlot = true;
 
     [ObservableProperty]
+    private bool _isRecentSlotOriginalQualityPreview;
+
+    [ObservableProperty]
     private bool _isPinnedRecentSlot;
 
     [ObservableProperty]
@@ -179,7 +182,6 @@ public sealed partial class ToolEditorViewModel
     private RecentPartInspectionSlotItem? _pendingOrDisplayedRecentSlotItem;
     private int _displayedRecentSlotIndex = -1;
     private int _displayedRecentSlotSelectedIndex = -1;
-    private bool _displayedRecentSlotLoadedFromOutput;
     private bool _displayedRecentSlotIsPinnedNg;
     private string? _displayedRecentSlotSavedPath;
     private long _recentSlotPreviewLoadVersion;
@@ -190,6 +192,14 @@ public sealed partial class ToolEditorViewModel
         StatusBarText = value
             ? "🔎 Đã bật: Tự động hiển thị NG tại nấc chọn hoặc nấc gần nhất sau nấc chọn (khi toàn bộ OK sẽ hiện nấc chọn)."
             : "🔎 Đã tắt tìm NG sau nấc chọn: Chỉ hiển thị đúng con hàng tại nấc được chọn.";
+    }
+
+    partial void OnIsRecentSlotOriginalQualityPreviewChanged(bool value)
+    {
+        ReloadDisplayedRecentSlotPreview(autoFit: false);
+        StatusBarText = value
+            ? "🖼️ Preview 20 nấc: Đã bật Ảnh gốc (100% độ phân giải, sắc nét khi zoom)."
+            : "🖼️ Preview 20 nấc: Đã tắt Ảnh gốc (chế độ giảm tải mượt mà).";
     }
 
     private static readonly SolidColorBrush PinnedWaitBg = CreateFrozenBrush(Color.FromArgb(40, 217, 119, 6));
@@ -303,7 +313,6 @@ public sealed partial class ToolEditorViewModel
             resolvedItem,
             selectedSlotIndex: slotIndex,
             resolvedSlotIndex: resolvedIdx,
-            preferOutputForNg: resolvedItem != null && !resolvedItem.IsOk,
             autoFit: false,
             isPinnedNg: isPinnedNg);
     }
@@ -342,16 +351,16 @@ public sealed partial class ToolEditorViewModel
 
         if (hasNgToPin && resolvedItem != null)
         {
-            // Dù đang Live View, nếu có ảnh NG tại nấc được chọn (hoặc nấc sau gần nhất khi bật checkbox) -> show ảnh output lên preview mới thêm
-            LoadRecentSlotPreviewItem(resolvedItem, selectedIdx, resolvedIdx, preferOutputForNg: true, autoFit: true, isPinnedNg: true);
+            // Dù đang Live View, nếu có ảnh NG tại nấc được chọn (hoặc nấc sau gần nhất khi bật checkbox) -> hiển thị trực tiếp ảnh + overlay lên preview
+            LoadRecentSlotPreviewItem(resolvedItem, selectedIdx, resolvedIdx, autoFit: true, isPinnedNg: true);
             string slotDesc = resolvedIdx == selectedIdx ? $"#{selectedDisplay}" : $"#{resolvedDisplay} (NG sau #{selectedDisplay})";
-            StatusBarText = $"📌 Đã ghim nấc #{selectedDisplay}: Đang hiển thị ảnh Output NG tại nấc {slotDesc} lúc {resolvedItem.FormattedTimestamp} (giữ cố định khi Live View).";
+            StatusBarText = $"📌 Đã ghim nấc #{selectedDisplay}: Đang hiển thị ảnh NG + Overlay tại nấc {slotDesc} lúc {resolvedItem.FormattedTimestamp} (giữ cố định khi Live View).";
         }
         else
         {
             // Chưa có ảnh NG tại nấc chọn / các nấc sau: hiển thị nấc được chọn và sẵn sàng bắt NG ngay khi xuất hiện
-            LoadRecentSlotPreviewItem(resolvedItem, selectedIdx, resolvedIdx, preferOutputForNg: false, autoFit: false, isPinnedNg: false);
-            StatusBarText = $"📌 Đã ghim nấc #{selectedDisplay}: Sẵn sàng hiển thị ngay ảnh Output khi có NG.";
+            LoadRecentSlotPreviewItem(resolvedItem, selectedIdx, resolvedIdx, autoFit: false, isPinnedNg: false);
+            StatusBarText = $"📌 Đã ghim nấc #{selectedDisplay}: Sẵn sàng hiển thị ngay ảnh NG + Overlay khi có NG.";
         }
 
         UpdateRecentPartsVisuals();
@@ -425,7 +434,6 @@ public sealed partial class ToolEditorViewModel
             resolvedItem,
             selectedSlotIndex: slotIndex,
             resolvedSlotIndex: resolvedIdx,
-            preferOutputForNg: resolvedItem != null && !resolvedItem.IsOk,
             autoFit: true,
             isPinnedNg: isPinnedNg);
 
@@ -490,7 +498,6 @@ public sealed partial class ToolEditorViewModel
             resolvedItem,
             selectedSlotIndex: slotIndex,
             resolvedSlotIndex: resolvedIdx,
-            preferOutputForNg: resolvedItem != null && !resolvedItem.IsOk,
             autoFit: autoFit,
             isPinnedNg: isPinnedNg);
     }
@@ -556,8 +563,8 @@ public sealed partial class ToolEditorViewModel
                             capturedItem,
                             capturedSelected,
                             capturedResolved,
-                            capturedIsPinnedNg,
-                            _displayedRecentSlotLoadedFromOutput);
+                            capturedIsPinnedNg);
+                        SyncDisplayedRecentSlotDetails(capturedItem, capturedSelected, capturedResolved, IsPinnedRecentSlot);
                     }
                 });
                 return;
@@ -581,7 +588,6 @@ public sealed partial class ToolEditorViewModel
             snapshotClone,
             selectedSlotIndex: targetIndex,
             resolvedSlotIndex: resolvedIdx,
-            preferOutputForNg: resolvedItem != null && !resolvedItem.IsOk,
             autoFit: false,
             isPinnedNg: isPinnedNg);
     }
@@ -593,12 +599,12 @@ public sealed partial class ToolEditorViewModel
         _pendingOrDisplayedRecentSlotItem = null;
         _displayedRecentSlotIndex = -1;
         _displayedRecentSlotSelectedIndex = -1;
-        _displayedRecentSlotLoadedFromOutput = false;
         _displayedRecentSlotIsPinnedNg = false;
         _displayedRecentSlotSavedPath = null;
         RecentSlotPreviewImage = null;
         RecentSlotOverlayItems = new List<OverlayItem>();
-        UpdateRecentSlotPreviewHeader(null, -1, -1, isPinnedNg: false, loadedFromOutputFile: false);
+        UpdateRecentSlotPreviewHeader(null, -1, -1, isPinnedNg: false);
+        SyncDisplayedRecentSlotDetails(null, -1, -1, isPinned: false);
     }
 
     public void ClearRecentSlotPreviewState()
@@ -614,19 +620,53 @@ public sealed partial class ToolEditorViewModel
         _pendingOrDisplayedRecentSlotItem = null;
         _displayedRecentSlotIndex = -1;
         _displayedRecentSlotSelectedIndex = -1;
-        _displayedRecentSlotLoadedFromOutput = false;
         _displayedRecentSlotIsPinnedNg = false;
         _displayedRecentSlotSavedPath = null;
         RecentSlotPreviewImage = null;
         RecentSlotOverlayItems = new List<OverlayItem>();
-        UpdateRecentSlotPreviewHeader(null, -1, -1, isPinnedNg: false, loadedFromOutputFile: false);
+        UpdateRecentSlotPreviewHeader(null, -1, -1, isPinnedNg: false);
+        SyncDisplayedRecentSlotDetails(null, -1, -1, isPinned: false);
+    }
+
+    private void ReloadDisplayedRecentSlotPreview(bool autoFit)
+    {
+        var currentItem = _displayedRecentSlotItem;
+        if (currentItem == null)
+        {
+            return;
+        }
+
+        int selectedIdx = _displayedRecentSlotSelectedIndex >= 0
+            ? _displayedRecentSlotSelectedIndex
+            : (IsPinnedRecentSlot && PinnedRecentSlotIndex >= 0 ? PinnedRecentSlotIndex : SelectedRecentSlotIndex);
+        int resolvedIdx = _displayedRecentSlotIndex >= 0 ? _displayedRecentSlotIndex : selectedIdx;
+        bool isPinnedNg = _displayedRecentSlotIsPinnedNg;
+
+        LoadRecentSlotPreviewItem(currentItem, selectedIdx, resolvedIdx, autoFit, isPinnedNg);
+    }
+
+    private void RefreshDisplayedRecentSlotOverlays()
+    {
+        var currentItem = _displayedRecentSlotItem;
+        if (currentItem?.Result == null)
+        {
+            return;
+        }
+
+        int w = currentItem.OriginalImageWidth > 0
+            ? currentItem.OriginalImageWidth
+            : (RecentSlotPreviewImage is BitmapSource bmp ? bmp.PixelWidth : 0);
+        int h = currentItem.OriginalImageHeight > 0
+            ? currentItem.OriginalImageHeight
+            : (RecentSlotPreviewImage is BitmapSource bmp2 ? bmp2.PixelHeight : 0);
+
+        RecentSlotOverlayItems = BuildOverlaysForHistoricalResult(currentItem.Result, w, h);
     }
 
     private void LoadRecentSlotPreviewItem(
         RecentPartInspectionSlotItem? item,
         int selectedSlotIndex,
         int resolvedSlotIndex,
-        bool preferOutputForNg,
         bool autoFit,
         bool isPinnedNg)
     {
@@ -649,7 +689,7 @@ public sealed partial class ToolEditorViewModel
             }
         }
 
-        LoadRecentSlotPreviewItemWithClonedMat(item, snapshotClone, selectedSlotIndex, resolvedSlotIndex, preferOutputForNg, autoFit, isPinnedNg);
+        LoadRecentSlotPreviewItemWithClonedMat(item, snapshotClone, selectedSlotIndex, resolvedSlotIndex, autoFit, isPinnedNg);
     }
 
     private void LoadRecentSlotPreviewItemWithClonedMat(
@@ -657,7 +697,6 @@ public sealed partial class ToolEditorViewModel
         Mat? clonedSnapshot,
         int selectedSlotIndex,
         int resolvedSlotIndex,
-        bool preferOutputForNg,
         bool autoFit,
         bool isPinnedNg)
     {
@@ -673,22 +712,20 @@ public sealed partial class ToolEditorViewModel
                 _displayedRecentSlotItem = null;
                 _displayedRecentSlotIndex = resolvedSlotIndex;
                 _displayedRecentSlotSelectedIndex = selectedSlotIndex;
-                _displayedRecentSlotLoadedFromOutput = false;
                 _displayedRecentSlotIsPinnedNg = false;
                 _displayedRecentSlotSavedPath = null;
                 RecentSlotPreviewImage = null;
                 RecentSlotOverlayItems = new List<OverlayItem>();
-                UpdateRecentSlotPreviewHeader(null, selectedSlotIndex, resolvedSlotIndex, isPinnedNg: false, loadedFromOutputFile: false);
+                UpdateRecentSlotPreviewHeader(null, selectedSlotIndex, resolvedSlotIndex, isPinnedNg: false);
+                SyncDisplayedRecentSlotDetails(null, selectedSlotIndex, resolvedSlotIndex, IsPinnedRecentSlot);
             });
             return;
         }
 
-        var savedPath = item.SavedImagePath;
-        var savedOutputNodeName = item.SavedOutputNodeName;
         var origW = item.OriginalImageWidth;
         var origH = item.OriginalImageHeight;
         var itemResult = item.Result;
-        var isOutputIncludeOverlay = IsSavedOutputOverlayIncluded(savedOutputNodeName);
+        var useOriginalQuality = IsRecentSlotOriginalQualityPreview;
 
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
         if (dispatcher == null)
@@ -696,13 +733,15 @@ public sealed partial class ToolEditorViewModel
             // Headless unit test: thực thi đồng bộ để assert kết quả tức thì
             using (clonedSnapshot)
             {
-                var (bmp, fromOutputFile) = DecodeSlotBitmapSync(savedPath, clonedSnapshot, origW, origH);
-                ApplyDecodedSlotPreview(version, item, selectedSlotIndex, resolvedSlotIndex, bmp, fromOutputFile, isOutputIncludeOverlay, itemResult, origW, origH, isPinnedNg, autoFit);
+                var bmp = clonedSnapshot != null && !clonedSnapshot.IsDisposed && !clonedSnapshot.Empty()
+                    ? ConvertSnapshotMatToBitmapSource(clonedSnapshot, origW, origH, useOriginalQuality)
+                    : null;
+                ApplyDecodedSlotPreview(version, item, selectedSlotIndex, resolvedSlotIndex, bmp, itemResult, origW, origH, isPinnedNg, autoFit);
             }
             return;
         }
 
-        // Trong ứng dụng WPF thực tế: giải mã ảnh & đọc tệp trên luồng nền để không làm lag Live View
+        // Trong ứng dụng WPF thực tế: giải mã ảnh trực tiếp từ RAM snapshot trên luồng nền để không làm lag Live View
         _ = Task.Run(async () =>
         {
             try
@@ -711,63 +750,18 @@ public sealed partial class ToolEditorViewModel
                 {
                     if (version != Volatile.Read(ref _recentSlotPreviewLoadVersion)) return;
 
-                    BitmapSource? fileBmp = TryLoadSavedImageOutputFile(savedPath);
-                    if (fileBmp != null)
-                    {
-                        await dispatcher.InvokeAsync(() =>
-                        {
-                            ApplyDecodedSlotPreview(version, item, selectedSlotIndex, resolvedSlotIndex, fileBmp, loadedFromOutputFile: true, isOutputIncludeOverlay, itemResult, origW, origH, isPinnedNg, autoFit);
-                        }, DispatcherPriority.Background);
-                        return;
-                    }
-
-                    // Nếu tệp chưa kịp ghi xong xuống đĩa (AsyncImageSaver đang ghi), hiển thị ngay snapshot RAM + overlay
+                    BitmapSource? ramBmp = null;
                     if (clonedSnapshot != null && !clonedSnapshot.IsDisposed && !clonedSnapshot.Empty())
                     {
-                        var ramBmp = ConvertSnapshotMatToBitmapSource(clonedSnapshot, origW, origH);
-                        if (ramBmp != null)
-                        {
-                            await dispatcher.InvokeAsync(() =>
-                            {
-                                ApplyDecodedSlotPreview(version, item, selectedSlotIndex, resolvedSlotIndex, ramBmp, loadedFromOutputFile: false, outputIncludesOverlay: false, itemResult, origW, origH, isPinnedNg, autoFit);
-                            }, DispatcherPriority.Background);
-                        }
+                        ramBmp = ConvertSnapshotMatToBitmapSource(clonedSnapshot, origW, origH, useOriginalQuality);
                     }
 
-                    // Nếu có đường dẫn ImageOutput đang chờ AsyncImageSaver ghi xong (đặc biệt cho ảnh NG output),
-                    // kiểm tra ngắn tối đa ~800ms để tự động nâng cấp lên đúng ảnh output đã lưu trên đĩa.
-                    if (preferOutputForNg && !string.IsNullOrEmpty(savedPath))
+                    if (version != Volatile.Read(ref _recentSlotPreviewLoadVersion)) return;
+
+                    await dispatcher.InvokeAsync(() =>
                     {
-                        for (int attempt = 0; attempt < 10; attempt++)
-                        {
-                            if (version != Volatile.Read(ref _recentSlotPreviewLoadVersion)) return;
-                            await Task.Delay(80).ConfigureAwait(false);
-                            if (version != Volatile.Read(ref _recentSlotPreviewLoadVersion)) return;
-
-                            var readyFileBmp = TryLoadSavedImageOutputFile(savedPath);
-                            if (readyFileBmp != null)
-                            {
-                                await dispatcher.InvokeAsync(() =>
-                                {
-                                    int currentSelected = IsPinnedRecentSlot && PinnedRecentSlotIndex >= 0
-                                        ? PinnedRecentSlotIndex
-                                        : (_displayedRecentSlotSelectedIndex >= 0 ? _displayedRecentSlotSelectedIndex : selectedSlotIndex);
-                                    int currentResolved = _displayedRecentSlotIndex >= 0 ? _displayedRecentSlotIndex : resolvedSlotIndex;
-                                    ApplyDecodedSlotPreview(version, item, currentSelected, currentResolved, readyFileBmp, loadedFromOutputFile: true, isOutputIncludeOverlay, itemResult, origW, origH, isPinnedNg, autoFit: false);
-                                }, DispatcherPriority.Background);
-                                return;
-                            }
-                        }
-                    }
-
-                    // Trường hợp không có cả file lẫn RAM snapshot
-                    if (clonedSnapshot == null || clonedSnapshot.IsDisposed || clonedSnapshot.Empty())
-                    {
-                        await dispatcher.InvokeAsync(() =>
-                        {
-                            ApplyDecodedSlotPreview(version, item, selectedSlotIndex, resolvedSlotIndex, null, loadedFromOutputFile: false, outputIncludesOverlay: false, itemResult, origW, origH, isPinnedNg, autoFit);
-                        }, DispatcherPriority.Background);
-                    }
+                        ApplyDecodedSlotPreview(version, item, selectedSlotIndex, resolvedSlotIndex, ramBmp, itemResult, origW, origH, isPinnedNg, autoFit);
+                    }, DispatcherPriority.Background);
                 }
             }
             catch (Exception ex)
@@ -796,8 +790,6 @@ public sealed partial class ToolEditorViewModel
         int selectedSlotIndex,
         int resolvedSlotIndex,
         BitmapSource? bmp,
-        bool loadedFromOutputFile,
-        bool outputIncludesOverlay,
         InspectionResult? result,
         int origW,
         int origH,
@@ -812,17 +804,11 @@ public sealed partial class ToolEditorViewModel
         _displayedRecentSlotItem = item;
         _displayedRecentSlotIndex = resolvedSlotIndex;
         _displayedRecentSlotSelectedIndex = selectedSlotIndex;
-        _displayedRecentSlotLoadedFromOutput = loadedFromOutputFile;
         _displayedRecentSlotIsPinnedNg = isPinnedNg;
         _displayedRecentSlotSavedPath = item.SavedImagePath;
 
         List<OverlayItem> overlays;
-        if (loadedFromOutputFile && outputIncludesOverlay)
-        {
-            // Ảnh output trên đĩa đã được BurnOverlaysToMat vẽ sẵn overlay/bảng kết quả
-            overlays = new List<OverlayItem>();
-        }
-        else if (result != null)
+        if (result != null)
         {
             int w = origW > 0 ? origW : (bmp?.PixelWidth ?? 0);
             int h = origH > 0 ? origH : (bmp?.PixelHeight ?? 0);
@@ -840,7 +826,8 @@ public sealed partial class ToolEditorViewModel
 
         RecentSlotOverlayItems = overlays;
         RecentSlotPreviewImage = bmp;
-        UpdateRecentSlotPreviewHeader(item, selectedSlotIndex, resolvedSlotIndex, isPinnedNg, loadedFromOutputFile);
+        UpdateRecentSlotPreviewHeader(item, selectedSlotIndex, resolvedSlotIndex, isPinnedNg);
+        SyncDisplayedRecentSlotDetails(item, selectedSlotIndex, resolvedSlotIndex, IsPinnedRecentSlot);
     }
 
     /// <summary>
@@ -864,8 +851,7 @@ public sealed partial class ToolEditorViewModel
         RecentPartInspectionSlotItem? item,
         int selectedSlotIndex,
         int resolvedSlotIndex,
-        bool isPinnedNg,
-        bool loadedFromOutputFile)
+        bool isPinnedNg)
     {
         if (selectedSlotIndex < 0)
         {
@@ -893,7 +879,7 @@ public sealed partial class ToolEditorViewModel
             RecentSlotPreviewBadgeBorder = PinnedWaitBorder;
             RecentSlotPreviewBadgeFg = PinnedWaitFg;
             RecentSlotEmptyHintText = IsPinnedRecentSlot
-                ? $"📌 Đang ghim nấc #{selectedDisplay} — Chưa có dữ liệu, tự động hiển thị ảnh Output khi có NG."
+                ? $"📌 Đang ghim nấc #{selectedDisplay} — Chưa có dữ liệu, tự động hiển thị ảnh + Overlay khi có NG."
                 : $"⚪ Nấc #{selectedDisplay} chưa có dữ liệu sản phẩm.";
             ApplyRecentSlotSummaryDisplay(
                 "--",
@@ -903,7 +889,9 @@ public sealed partial class ToolEditorViewModel
             return;
         }
 
-        string sourceKind = loadedFromOutputFile ? "Ảnh Output" : (item.MemorySnapshot != null ? "RAM Output" : "Không có ảnh");
+        string sourceKind = item.MemorySnapshot != null
+            ? (IsRecentSlotOriginalQualityPreview ? "Ảnh gốc + Overlay" : "Overlay trực tiếp")
+            : "Không có ảnh";
         string slotLabel = resolvedSlotIndex != selectedSlotIndex
             ? (IsPinnedRecentSlot ? $"#{selectedDisplay} ➔ Nấc #{resolvedDisplay}" : $"Nấc #{resolvedDisplay} (NG sau #{selectedDisplay})")
             : $"Nấc #{selectedDisplay}";
@@ -916,7 +904,7 @@ public sealed partial class ToolEditorViewModel
 
         if (!item.IsOk)
         {
-            RecentSlotPreviewBadgeText = isPinnedNg ? "NG • GHIM OUTPUT" : "NG";
+            RecentSlotPreviewBadgeText = isPinnedNg ? "NG • ĐANG GHIM" : "NG";
             RecentSlotPreviewBadgeBg = SlotNgBadgeBg;
             RecentSlotPreviewBadgeBorder = NgSlotBorder;
             RecentSlotPreviewBadgeFg = NgSlotBrush;
@@ -934,82 +922,32 @@ public sealed partial class ToolEditorViewModel
         RecentSlotEmptyHintText = $"⚠️ {slotLabel} ({item.StatusText}) lúc {item.FormattedTimestamp}: Không có dữ liệu ảnh.";
     }
 
-    private bool IsSavedOutputOverlayIncluded(string? savedOutputNodeName)
-    {
-        if (_config?.ImageOutputs == null || _config.ImageOutputs.Count == 0)
-        {
-            return true;
-        }
-
-        var def = !string.IsNullOrWhiteSpace(savedOutputNodeName)
-            ? _config.ImageOutputs.FirstOrDefault(x => string.Equals(x.Name, savedOutputNodeName, StringComparison.OrdinalIgnoreCase))
-            : null;
-        def ??= _config.ImageOutputs.FirstOrDefault(x => x.EnableOutput) ?? _config.ImageOutputs.FirstOrDefault();
-        return def?.IncludeOverlay ?? true;
-    }
-
-    private static (BitmapSource? Bitmap, bool LoadedFromOutputFile) DecodeSlotBitmapSync(
-        string? savedPath,
-        Mat? clonedSnapshot,
-        int origW,
-        int origH)
-    {
-        var fileBmp = TryLoadSavedImageOutputFile(savedPath);
-        if (fileBmp != null)
-        {
-            return (fileBmp, true);
-        }
-
-        if (clonedSnapshot != null && !clonedSnapshot.IsDisposed && !clonedSnapshot.Empty())
-        {
-            return (ConvertSnapshotMatToBitmapSource(clonedSnapshot, origW, origH), false);
-        }
-
-        return (null, false);
-    }
-
-    private static BitmapSource? TryLoadSavedImageOutputFile(string? savedPath)
-    {
-        if (string.IsNullOrWhiteSpace(savedPath) || !File.Exists(savedPath))
-        {
-            return null;
-        }
-
-        try
-        {
-            var info = new FileInfo(savedPath);
-            if (info.Length <= 0)
-            {
-                return null;
-            }
-
-            // Đảm bảo AsyncImageSaver đã đóng handle ghi xong trước khi đọc
-            using (new FileStream(savedPath, FileMode.Open, FileAccess.Read, FileShare.None))
-            {
-            }
-
-            using var fileMat = Cv2.ImRead(savedPath, ImreadModes.Color);
-            if (fileMat != null && !fileMat.Empty())
-            {
-                return fileMat.ToBitmapSourceForDisplay();
-            }
-        }
-        catch
-        {
-            // Bỏ qua nếu tệp đang được ghi dở hoặc không đọc được
-        }
-
-        return null;
-    }
-
-    private static BitmapSource? ConvertSnapshotMatToBitmapSource(Mat snapshot, int origW, int origH)
+    private BitmapSource? ConvertSnapshotMatToBitmapSource(Mat snapshot, int origW, int origH, bool useOriginalQuality)
     {
         if (snapshot == null || snapshot.IsDisposed || snapshot.Empty())
         {
             return null;
         }
 
-        var bmp = snapshot.ToBitmapSourceForDisplay();
+        var srcDef = SelectedImageSourceDef() ?? _config?.ImageSources?.FirstOrDefault();
+        bool shouldUndistort = srcDef != null
+            && srcDef.EnableUndistort
+            && origW > 0
+            && origH > 0
+            && snapshot.Width == origW
+            && snapshot.Height == origH;
+
+        BitmapSource? bmp;
+        if (shouldUndistort)
+        {
+            using var displayMat = PrepareDisplayImageForSharedContext(snapshot, srcDef);
+            bmp = displayMat.ToBitmapSourceForDisplay(forceOriginalQuality: useOriginalQuality);
+        }
+        else
+        {
+            bmp = snapshot.ToBitmapSourceForDisplay(forceOriginalQuality: useOriginalQuality);
+        }
+
         if (bmp != null && origW > 0 && origH > 0 && (bmp.PixelWidth != origW || bmp.PixelHeight != origH))
         {
             bmp.RegisterDisplaySourcePixelSize(origW, origH);
@@ -1026,7 +964,36 @@ public sealed partial class ToolEditorViewModel
             return dst;
         }
 
-        BuildFinalOverlayFromRun(result, dst, _config, showRois: false);
+        var prevRun = _overlayRunOverride;
+        var prevW = _overlayWidthOverride;
+        var prevH = _overlayHeightOverride;
+        try
+        {
+            _overlayRunOverride = result;
+            _overlayWidthOverride = imageWidth;
+            _overlayHeightOverride = imageHeight;
+
+            bool showRois = ShowRoisInSelectedPreview && ShowRoisInFinalPreview;
+            if (showRois)
+            {
+                AddConfigRois(dst);
+            }
+
+            BuildFinalOverlayFromRunWithConfigCore(
+                result,
+                dst,
+                showRois: showRois,
+                includeLiveFallback: false,
+                imageWidth: imageWidth,
+                imageHeight: imageHeight);
+        }
+        finally
+        {
+            _overlayRunOverride = prevRun;
+            _overlayWidthOverride = prevW;
+            _overlayHeightOverride = prevH;
+        }
+
         return dst;
     }
 }
