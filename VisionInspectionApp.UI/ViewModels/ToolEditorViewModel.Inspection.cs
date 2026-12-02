@@ -11,6 +11,7 @@ using OpenCvSharp;
 using OpenCvSharp.WpfExtensions;
 using VisionInspectionApp.Application;
 using VisionInspectionApp.Models;
+using VisionInspectionApp.UI.Services;
 
 namespace VisionInspectionApp.UI.ViewModels
 {
@@ -174,6 +175,20 @@ namespace VisionInspectionApp.UI.ViewModels
         {
             get => _debugDiff;
             set => SetProperty(ref _debugDiff, value);
+        }
+
+        private string _debugBinaryCaption = "Diff Thô";
+        public string DebugBinaryCaption
+        {
+            get => _debugBinaryCaption;
+            set => SetProperty(ref _debugBinaryCaption, value);
+        }
+
+        private string _debugDiffCaption = "Diff Morphed";
+        public string DebugDiffCaption
+        {
+            get => _debugDiffCaption;
+            set => SetProperty(ref _debugDiffCaption, value);
         }
 
         private bool _surfaceCompareDebugRebuildInProgress;
@@ -977,6 +992,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 _surfaceCompareDebugRebuildInProgress = false;
             }
             SelectSurfaceCompareDebugNode(SelectedNode);
+            UpdateSurfaceCompareDebugImages();
         }
 
         private void UpdateSurfaceCompareDebugImages()
@@ -989,14 +1005,45 @@ namespace VisionInspectionApp.UI.ViewModels
                 DebugCurrent = null;
                 DebugBinary = null;
                 DebugDiff = null;
+                DebugBinaryCaption = "Diff Thô";
+                DebugDiffCaption = "Diff Morphed";
                 return;
             }
 
             var item = list[pick.Index];
-            DebugTemplate = ByteToBitmapSource(item.TemplateImage);
-            DebugCurrent = ByteToBitmapSource(item.CurrentImage);
-            DebugBinary = ByteToBitmapSource(item.BinaryImage);
-            DebugDiff = ByteToBitmapSource(item.DiffImage);
+            DebugTemplate = SurfaceCompareDebugImageHelper.ByteToBitmapSource(item.TemplateImage);
+            DebugCurrent = SurfaceCompareDebugImageHelper.ByteToBitmapSource(item.CurrentImage);
+            DebugBinary = SurfaceCompareDebugImageHelper.BuildBinaryMaskThumbnail(item.BinaryImage, isMorphedDiff: false, out int rawWhitePx);
+            DebugDiff = SurfaceCompareDebugImageHelper.BuildBinaryMaskThumbnail(item.DiffImage, isMorphedDiff: true, out int morphWhitePx);
+            DebugBinaryCaption = $"Diff Thô ({rawWhitePx:N0} px)";
+            DebugDiffCaption = $"Diff Morphed ({morphWhitePx:N0} px · {item.Count} lỗi)";
+        }
+
+        public void OpenSurfaceCompareDebugPopup(string kind)
+        {
+            var pick = SelectedSurfaceCompareDebugPick;
+            var list = _lastResult?.SurfaceCompares;
+            if (pick is null || list is null || pick.Index < 0 || pick.Index >= list.Count)
+            {
+                return;
+            }
+
+            var item = list[pick.Index];
+            switch (kind)
+            {
+                case "Template":
+                    SurfaceCompareDebugImageHelper.ShowFullResolutionPopup("Template", $"{item.Name} — Template", item.TemplateImage, isBinaryMask: false, isMorphedDiff: false);
+                    break;
+                case "Current":
+                    SurfaceCompareDebugImageHelper.ShowFullResolutionPopup("Current", $"{item.Name} — Current", item.CurrentImage, isBinaryMask: false, isMorphedDiff: false);
+                    break;
+                case "Binary":
+                    SurfaceCompareDebugImageHelper.ShowFullResolutionPopup("Binary", $"{item.Name} — Diff Thô", item.BinaryImage, isBinaryMask: true, isMorphedDiff: false);
+                    break;
+                case "Diff":
+                    SurfaceCompareDebugImageHelper.ShowFullResolutionPopup("Diff", $"{item.Name} — Diff Morphed ({item.Count} lỗi)", item.DiffImage, isBinaryMask: true, isMorphedDiff: true);
+                    break;
+            }
         }
 
         private void SelectSurfaceCompareDebugNode(ToolGraphNodeViewModel? node)

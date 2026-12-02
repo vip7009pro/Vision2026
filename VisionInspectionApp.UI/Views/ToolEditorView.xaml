@@ -6160,25 +6160,33 @@
                                     <UniformGrid Columns="2">
                                         <StackPanel Margin="2">
                                             <TextBlock Text="Template" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
-                                            <Border BorderThickness="1" BorderBrush="#AAA" Background="Black">
+                                            <Border BorderThickness="1" BorderBrush="#AAA" Background="Black" Cursor="Hand"
+                                                    Tag="Template" ToolTip="Click để phóng to soi chi tiết"
+                                                    MouseLeftButtonDown="SurfaceCompareDebugImage_MouseLeftButtonDown">
                                                 <Image Source="{Binding DebugTemplate}" Stretch="Uniform" Height="70" />
                                             </Border>
                                         </StackPanel>
                                         <StackPanel Margin="2">
                                             <TextBlock Text="Current" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
-                                            <Border BorderThickness="1" BorderBrush="#AAA" Background="Black">
+                                            <Border BorderThickness="1" BorderBrush="#AAA" Background="Black" Cursor="Hand"
+                                                    Tag="Current" ToolTip="Click để phóng to soi chi tiết"
+                                                    MouseLeftButtonDown="SurfaceCompareDebugImage_MouseLeftButtonDown">
                                                 <Image Source="{Binding DebugCurrent}" Stretch="Uniform" Height="70" />
                                             </Border>
                                         </StackPanel>
                                         <StackPanel Margin="2">
-                                            <TextBlock Text="Diff Thô" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
-                                            <Border BorderThickness="1" BorderBrush="#AAA" Background="Black">
+                                            <TextBlock Text="{Binding DebugBinaryCaption}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis"/>
+                                            <Border BorderThickness="1" BorderBrush="#AAA" Background="Black" Cursor="Hand"
+                                                    Tag="Binary" ToolTip="Click để phóng to soi chi tiết (vùng vàng cam làm nổi bật điểm trắng nhỏ)"
+                                                    MouseLeftButtonDown="SurfaceCompareDebugImage_MouseLeftButtonDown">
                                                 <Image Source="{Binding DebugBinary}" Stretch="Uniform" Height="70" />
                                             </Border>
                                         </StackPanel>
                                         <StackPanel Margin="2">
-                                            <TextBlock Text="Diff Morphed" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
-                                            <Border BorderThickness="1" BorderBrush="#AAA" Background="Black">
+                                            <TextBlock Text="{Binding DebugDiffCaption}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis"/>
+                                            <Border BorderThickness="1" BorderBrush="#AAA" Background="Black" Cursor="Hand"
+                                                    Tag="Diff" ToolTip="Click để phóng to soi chi tiết (vùng đỏ làm nổi bật khuyết tật nhỏ)"
+                                                    MouseLeftButtonDown="SurfaceCompareDebugImage_MouseLeftButtonDown">
                                                 <Image Source="{Binding DebugDiff}" Stretch="Uniform" Height="70" />
                                             </Border>
                                         </StackPanel>

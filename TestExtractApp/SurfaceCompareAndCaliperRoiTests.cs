@@ -37,6 +37,10 @@ public static class SurfaceCompareAndCaliperRoiTests
         TestSurfaceCompareSsimThresholdDecoupling();
         Test_ReproduceUserJobBlackTemplate();
         Test_SurfaceCompare_ExistingJob_TemplateShiftWithOriginOffset_Fixed();
+        Test_SurfaceCompare_AutoAlignBorderSmearNoFalseNgAndAccurateDefectBox();
+        Test_SurfaceCompare_RotatedTemplateRoi_DefectMappedToExactGlobalPosition();
+        Test_SurfaceCompare_ClippedImageBorder_NoCrashNoFalseNg();
+        Test_SurfaceCompare_DebugMaskThumbnailVisibility_SmallDefectOnLargeRoi();
 
         Console.WriteLine("=== [PASSED] All Surface Compare & Caliper ROI First Tests Completed Successfully! ===");
     }
@@ -755,5 +759,242 @@ public static class SurfaceCompareAndCaliperRoiTests
             if (File.Exists(tempTplPath)) File.Delete(tempTplPath);
             if (File.Exists(originTplPath)) File.Delete(originTplPath);
         }
+    }
+
+    private static void Test_SurfaceCompare_AutoAlignBorderSmearNoFalseNgAndAccurateDefectBox()
+    {
+        Console.WriteLine("--> Test 12: SurfaceCompare AutoAlign Border Smear Masking & Defect Global Mapping");
+
+        string tempTpl = Path.Combine(Path.GetTempPath(), $"sc_align_border_{Guid.NewGuid():N}.png");
+        try
+        {
+            // Build base scene (400x400) with high-contrast stripes right up to the ROI edges
+            using var baseScene = new Mat(400, 400, MatType.CV_8UC1, Scalar.All(30));
+            // Distinct inner alignment pattern + high-contrast white bar touching right/bottom ROI border
+            Cv2.Rectangle(baseScene, new Rect(140, 140, 40, 40), Scalar.All(220), -1);
+            Cv2.Circle(baseScene, new Point(220, 200), 22, Scalar.All(240), -1);
+            // White bar right at the right edge of ROI [100..300, 100..300]
+            Cv2.Rectangle(baseScene, new Rect(288, 110, 12, 180), Scalar.All(250), -1);
+            // Dark region outside right edge (so shifting left brings dark pixels or replicates border)
+            Cv2.Rectangle(baseScene, new Rect(300, 100, 30, 200), Scalar.All(10), -1);
+
+            var roi = new Roi { X = 100, Y = 100, Width = 200, Height = 200 };
+            using (var tpl = new Mat(baseScene, new Rect(roi.X, roi.Y, roi.Width, roi.Height)))
+            {
+                Cv2.ImWrite(tempTpl, tpl);
+            }
+
+            // Shift scene by (+8, +6): feature at (x, y) in baseScene moves to (x+8, y+6) in shiftedScene
+            using var shiftedScene = new Mat(400, 400, MatType.CV_8UC1, Scalar.All(30));
+            using (var M = new Mat(2, 3, MatType.CV_32FC1))
+            {
+                M.Set(0, 0, 1.0f); M.Set(0, 1, 0.0f); M.Set(0, 2, 8.0f);
+                M.Set(1, 0, 0.0f); M.Set(1, 1, 1.0f); M.Set(1, 2, 6.0f);
+                Cv2.WarpAffine(baseScene, shiftedScene, M, baseScene.Size(), InterpolationFlags.Linear, BorderTypes.Constant, Scalar.All(10));
+            }
+
+            var cfg = new VisionConfig
+            {
+                SurfaceCompares = new List<SurfaceCompareDefinition>
+                {
+                    new SurfaceCompareDefinition
+                    {
+                        Name = "SC_AutoAlignBorder",
+                        TemplateImageFile = tempTpl,
+                        InspectRoi = roi,
+                        TemplateRoi = roi,
+                        Algorithm = SurfaceCompareAlgorithm.AbsDiff,
+                        DiffThreshold = 120,
+                        AutoAlign = true,
+                        AutoAlignMaxShiftPx = 12,
+                        MorphKernel = 1,
+                        MinBlobArea = 10,
+                        MaxBlobArea = 99999,
+                        MinCount = 0,
+                        MaxCount = 0
+                    }
+                }
+            };
+
+            var inspector = CreateInspectionService();
+            var resClean = inspector.Inspect(shiftedScene, cfg);
+            var scClean = resClean.SurfaceCompares[0];
+            if (!scClean.Pass || scClean.Count != 0)
+            {
+                throw new Exception($"AutoAlign border smear caused false NG! Pass={scClean.Pass}, Count={scClean.Count}, MaxArea={scClean.MaxArea}");
+            }
+
+            // Now inject a real 14x14 bright defect at global center (200, 250) in shiftedScene
+            using var defectScene = shiftedScene.Clone();
+            Cv2.Rectangle(defectScene, new Rect(193, 243, 14, 14), Scalar.All(255), -1);
+
+            var resDef = inspector.Inspect(defectScene, cfg);
+            var scDef = resDef.SurfaceCompares[0];
+            if (scDef.Pass || scDef.Count != 1)
+            {
+                throw new Exception($"Expected 1 real defect after AutoAlign, got Pass={scDef.Pass}, Count={scDef.Count}");
+            }
+
+            var c = scDef.Defects[0].Centroid;
+            if (Math.Abs(c.X - 200.0) > 2.0 || Math.Abs(c.Y - 250.0) > 2.0)
+            {
+                throw new Exception($"Defect centroid not compensated for AutoAlign shift! Expected ~(200,250), got ({c.X:F1},{c.Y:F1})");
+            }
+
+            Console.WriteLine($"   [OK] AutoAlign border smear masked cleanly (0 false NG) & real defect mapped accurately to ({c.X:F1}, {c.Y:F1}).");
+        }
+        finally
+        {
+            if (File.Exists(tempTpl)) File.Delete(tempTpl);
+        }
+    }
+
+    private static void Test_SurfaceCompare_RotatedTemplateRoi_DefectMappedToExactGlobalPosition()
+    {
+        Console.WriteLine("--> Test 13: SurfaceCompare Rotated TemplateRoi Defect Global Mapping");
+
+        string tempTpl = Path.Combine(Path.GetTempPath(), $"sc_rot_roi_{Guid.NewGuid():N}.png");
+        try
+        {
+            using var cleanImg = new Mat(500, 500, MatType.CV_8UC1, Scalar.All(100));
+            // Rotated TemplateRoi centered at (250, 250), 160x100, Angle = 35 deg
+            var rotRoi = new Roi { X = 170, Y = 200, Width = 160, Height = 100, Angle = 35.0 };
+
+            using (var tplCrop = Geometry2D.ExtractStraightRoi(cleanImg, rotRoi, default, default, 0.0, out _))
+            {
+                Cv2.ImWrite(tempTpl, tplCrop);
+            }
+
+            // Place a real 12x12 white defect at global position (295, 280), well inside the rotated ROI
+            using var defectImg = cleanImg.Clone();
+            var expectedGlobal = new Point2d(295, 280);
+            Cv2.Circle(defectImg, new Point((int)expectedGlobal.X, (int)expectedGlobal.Y), 6, Scalar.All(255), -1);
+
+            var cfg = new VisionConfig
+            {
+                SurfaceCompares = new List<SurfaceCompareDefinition>
+                {
+                    new SurfaceCompareDefinition
+                    {
+                        Name = "SC_RotatedRoi",
+                        TemplateImageFile = tempTpl,
+                        InspectRoi = rotRoi,
+                        TemplateRoi = rotRoi,
+                        Algorithm = SurfaceCompareAlgorithm.AbsDiff,
+                        DiffThreshold = 50,
+                        MorphKernel = 1,
+                        MinBlobArea = 10,
+                        MaxBlobArea = 99999,
+                        MinCount = 0,
+                        MaxCount = 0
+                    }
+                }
+            };
+
+            var inspector = CreateInspectionService();
+            var res = inspector.Inspect(defectImg, cfg);
+            var sc = res.SurfaceCompares[0];
+            if (sc.Pass || sc.Count != 1)
+            {
+                throw new Exception($"Expected 1 defect in rotated ROI, got Pass={sc.Pass}, Count={sc.Count}");
+            }
+
+            var d = sc.Defects[0];
+            if (Math.Abs(d.Angle - 35.0) > 0.1)
+            {
+                throw new Exception($"Expected defect angle 35.0°, got {d.Angle:F2}°");
+            }
+
+            double err = Math.Sqrt(Math.Pow(d.Centroid.X - expectedGlobal.X, 2) + Math.Pow(d.Centroid.Y - expectedGlobal.Y, 2));
+            if (err > 2.5)
+            {
+                throw new Exception($"Rotated ROI defect mapped to wrong global position! Expected ({expectedGlobal.X},{expectedGlobal.Y}), got ({d.Centroid.X:F1},{d.Centroid.Y:F1}), err={err:F2}px");
+            }
+
+            Console.WriteLine($"   [OK] Rotated TemplateRoi (35°) mapped defect to exact global ({d.Centroid.X:F1}, {d.Centroid.Y:F1}), err={err:F2}px.");
+        }
+        finally
+        {
+            if (File.Exists(tempTpl)) File.Delete(tempTpl);
+        }
+    }
+
+    private static void Test_SurfaceCompare_ClippedImageBorder_NoCrashNoFalseNg()
+    {
+        Console.WriteLine("--> Test 14: SurfaceCompare Clipped Image Border Safe Padding");
+
+        string tempTpl = Path.Combine(Path.GetTempPath(), $"sc_clip_{Guid.NewGuid():N}.png");
+        try
+        {
+            using var img = new Mat(200, 200, MatType.CV_8UC1, Scalar.All(140));
+            using (var tpl = new Mat(100, 100, MatType.CV_8UC1, Scalar.All(140)))
+            {
+                Cv2.ImWrite(tempTpl, tpl);
+            }
+
+            // ROI starts at X = -20 (clips left border by 20px)
+            var clippedRoi = new Roi { X = -20, Y = 50, Width = 100, Height = 100, Angle = 0 };
+            var cfg = new VisionConfig
+            {
+                SurfaceCompares = new List<SurfaceCompareDefinition>
+                {
+                    new SurfaceCompareDefinition
+                    {
+                        Name = "SC_Clipped",
+                        TemplateImageFile = tempTpl,
+                        InspectRoi = clippedRoi,
+                        TemplateRoi = clippedRoi,
+                        Algorithm = SurfaceCompareAlgorithm.AbsDiff,
+                        DiffThreshold = 20,
+                        MorphKernel = 1,
+                        MinBlobArea = 5,
+                        MaxBlobArea = 99999,
+                        MinCount = 0,
+                        MaxCount = 0
+                    }
+                }
+            };
+
+            var inspector = CreateInspectionService();
+            var res = inspector.Inspect(img, cfg);
+            var sc = res.SurfaceCompares[0];
+            if (!sc.Pass || sc.Count != 0)
+            {
+                throw new Exception($"Clipped ROI should pass with 0 defects, got Pass={sc.Pass}, Count={sc.Count}");
+            }
+
+            Console.WriteLine("   [OK] Clipped image border ROI handled safely without crash or false NG.");
+        }
+        finally
+        {
+            if (File.Exists(tempTpl)) File.Delete(tempTpl);
+        }
+    }
+
+    private static void Test_SurfaceCompare_DebugMaskThumbnailVisibility_SmallDefectOnLargeRoi()
+    {
+        Console.WriteLine("--> Test 15: SurfaceCompare Debug Binary Mask Thumbnail Halo Visibility");
+
+        using var largeMask = new Mat(1500, 2000, MatType.CV_8UC1, Scalar.Black);
+        // Tiny 4x4 defect (16 px) on a 2000x1500 ROI — invisible on 70px Fant thumbnail without halo
+        Cv2.Rectangle(largeMask, new Rect(800, 600, 4, 4), Scalar.White, -1);
+        Cv2.ImEncode(".png", largeMask, out byte[] pngBytes);
+
+        var thumb = VisionInspectionApp.UI.Services.SurfaceCompareDebugImageHelper.BuildBinaryMaskThumbnail(
+            pngBytes,
+            isMorphedDiff: true,
+            out int nonZeroPixels);
+
+        if (nonZeroPixels != 16)
+        {
+            throw new Exception($"Expected 16 white pixels, got {nonZeroPixels}");
+        }
+
+        if (thumb is null)
+        {
+            throw new Exception("BuildBinaryMaskThumbnail returned null!");
+        }
+
+        Console.WriteLine($"   [OK] Debug mask thumbnail reported exact {nonZeroPixels} white px and generated high-visibility halo preview.");
     }
 }

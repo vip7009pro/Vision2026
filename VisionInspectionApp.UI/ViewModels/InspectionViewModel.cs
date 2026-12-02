@@ -1197,9 +1197,9 @@ public sealed partial class InspectionViewModel : ObservableObject
 
         DebugCurrent = ByteArrayToImageSource(sc.CurrentImage);
 
-        DebugBinary = ByteArrayToImageSource(sc.BinaryImage);
+        DebugBinary = SurfaceCompareDebugImageHelper.BuildBinaryMaskThumbnail(sc.BinaryImage, isMorphedDiff: false, out _);
 
-        DebugDiff = ByteArrayToImageSource(sc.DiffImage);
+        DebugDiff = SurfaceCompareDebugImageHelper.BuildBinaryMaskThumbnail(sc.DiffImage, isMorphedDiff: true, out _);
 
     }
 

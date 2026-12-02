@@ -1477,4 +1477,13 @@ public partial class ToolEditorView : UserControl
             e.Handled = true;
         }
     }
+
+    private void SurfaceCompareDebugImage_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (DataContext is ToolEditorViewModel vm && sender is FrameworkElement fe && fe.Tag is string kind)
+        {
+            vm.OpenSurfaceCompareDebugPopup(kind);
+            e.Handled = true;
+        }
+    }
 }

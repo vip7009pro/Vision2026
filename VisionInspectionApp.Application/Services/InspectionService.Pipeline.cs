@@ -855,6 +855,33 @@ public partial class InspectionService
                     ? preprocessor.Run(testCropGray, settings!)
                     : testCropGray.Clone();
 
+                Rect? validCropRect = null;
+                if (testCrop.Width != tplCrop.Width || testCrop.Height != tplCrop.Height)
+                {
+                    int rx = (int)Math.Round(centerFoundTpl.X - templateRoiTeach.Width / 2.0);
+                    int ry = (int)Math.Round(centerFoundTpl.Y - templateRoiTeach.Height / 2.0);
+                    int dstX = Math.Max(0, -rx);
+                    int dstY = Math.Max(0, -ry);
+                    int copyW = Math.Min(testCrop.Width, Math.Max(0, tplCrop.Width - dstX));
+                    int copyH = Math.Min(testCrop.Height, Math.Max(0, tplCrop.Height - dstY));
+
+                    using var padded = tplCrop.Clone();
+                    if (copyW > 0 && copyH > 0)
+                    {
+                        using var srcRegion = new Mat(testCrop, new Rect(0, 0, copyW, copyH));
+                        using var dstRegion = new Mat(padded, new Rect(dstX, dstY, copyW, copyH));
+                        srcRegion.CopyTo(dstRegion);
+                        validCropRect = new Rect(dstX, dstY, copyW, copyH);
+                    }
+                    else
+                    {
+                        validCropRect = new Rect(0, 0, 0, 0);
+                    }
+                    padded.CopyTo(testCrop);
+                }
+
+                double alignDx = 0.0;
+                double alignDy = 0.0;
                 if (def.AutoAlign && def.AutoAlignMaxShiftPx > 0 && testCrop.Width > def.AutoAlignMaxShiftPx * 2 && testCrop.Height > def.AutoAlignMaxShiftPx * 2)
                 {
                     var shift = Math.Clamp(def.AutoAlignMaxShiftPx, 1, 30);
@@ -906,6 +933,8 @@ public partial class InspectionService
                             using var alignedTest = new Mat();
                             Cv2.WarpAffine(testCrop, alignedTest, M, testCrop.Size(), InterpolationFlags.Linear, BorderTypes.Replicate);
                             alignedTest.CopyTo(testCrop);
+                            alignDx = dx;
+                            alignDy = dy;
                         }
                     }
                 }
@@ -981,10 +1010,12 @@ public partial class InspectionService
                     Cv2.Multiply(img1Float, img1Float, t1);
                     Cv2.GaussianBlur(t1, t1, kSize, 1.5);
                     Cv2.Subtract(t1, mu1Sq, sigma1Sq);
+                    Cv2.Max(sigma1Sq, 0.0, sigma1Sq);
 
                     Cv2.Multiply(img2Float, img2Float, t2);
                     Cv2.GaussianBlur(t2, t2, kSize, 1.5);
                     Cv2.Subtract(t2, mu2Sq, sigma2Sq);
+                    Cv2.Max(sigma2Sq, 0.0, sigma2Sq);
 
                     Cv2.Multiply(img1Float, img2Float, t3);
                     Cv2.GaussianBlur(t3, t3, kSize, 1.5);
@@ -1009,6 +1040,8 @@ public partial class InspectionService
 
                     using var ssimMap = new Mat();
                     Cv2.Divide(num, den, ssimMap);
+                    Cv2.Max(ssimMap, 0.0, ssimMap);
+                    Cv2.Min(ssimMap, 1.0, ssimMap);
 
                     using var dissim = new Mat();
                     using var ones = new Mat(ssimMap.Rows, ssimMap.Cols, MatType.CV_32FC1, Scalar.All(1.0));
@@ -1123,6 +1156,89 @@ public partial class InspectionService
                     }
                 }
 
+                // Zero out out-of-bounds areas (when ROI clipped image border)
+                if (validCropRect.HasValue)
+                {
+                    using var validMask = new Mat(bw.Rows, bw.Cols, MatType.CV_8UC1, Scalar.Black);
+                    var vr = validCropRect.Value;
+                    if (vr.Width > 0 && vr.Height > 0)
+                    {
+                        using var subValid = new Mat(validMask, vr);
+                        subValid.SetTo(Scalar.White);
+                    }
+                    Cv2.BitwiseAnd(bw, validMask, bw);
+                }
+
+                // Zero out border strips replicated by AutoAlign WarpAffine (BorderTypes.Replicate),
+                // preventing artificial smeared border pixels from triggering false NG at ROI edges.
+                if (Math.Abs(alignDx) > 1e-3 || Math.Abs(alignDy) > 1e-3)
+                {
+                    if (alignDx > 1e-3)
+                    {
+                        int padX = Math.Min(bw.Cols, (int)Math.Ceiling(alignDx));
+                        if (padX > 0)
+                        {
+                            using var strip = new Mat(bw, new Rect(bw.Cols - padX, 0, padX, bw.Rows));
+                            strip.SetTo(Scalar.Black);
+                        }
+                    }
+                    else if (alignDx < -1e-3)
+                    {
+                        int padX = Math.Min(bw.Cols, (int)Math.Ceiling(-alignDx));
+                        if (padX > 0)
+                        {
+                            using var strip = new Mat(bw, new Rect(0, 0, padX, bw.Rows));
+                            strip.SetTo(Scalar.Black);
+                        }
+                    }
+
+                    if (alignDy > 1e-3)
+                    {
+                        int padY = Math.Min(bw.Rows, (int)Math.Ceiling(alignDy));
+                        if (padY > 0)
+                        {
+                            using var strip = new Mat(bw, new Rect(0, bw.Rows - padY, bw.Cols, padY));
+                            strip.SetTo(Scalar.Black);
+                        }
+                    }
+                    else if (alignDy < -1e-3)
+                    {
+                        int padY = Math.Min(bw.Rows, (int)Math.Ceiling(-alignDy));
+                        if (padY > 0)
+                        {
+                            using var strip = new Mat(bw, new Rect(0, 0, bw.Cols, padY));
+                            strip.SetTo(Scalar.Black);
+                        }
+                    }
+                }
+
+                static Point[] RoiCornersInTemplateLocal(Roi subRoi, Roi tplRoi)
+                {
+                    var subCenter = new Point2d(subRoi.X + subRoi.Width / 2.0, subRoi.Y + subRoi.Height / 2.0);
+                    var tplCx = tplRoi.X + tplRoi.Width / 2.0;
+                    var tplCy = tplRoi.Y + tplRoi.Height / 2.0;
+                    var tplCenter = new Point2d(tplCx, tplCy);
+
+                    var raw = new[]
+                    {
+                        new Point2d(subRoi.X, subRoi.Y),
+                        new Point2d(subRoi.X + subRoi.Width, subRoi.Y),
+                        new Point2d(subRoi.X + subRoi.Width, subRoi.Y + subRoi.Height),
+                        new Point2d(subRoi.X, subRoi.Y + subRoi.Height)
+                    };
+
+                    var pts = new Point[4];
+                    for (int c = 0; c < 4; c++)
+                    {
+                        var pWorld = Math.Abs(subRoi.Angle) > 1e-4 ? Rotate(raw[c], subCenter, subRoi.Angle) : raw[c];
+                        var pLocal = Math.Abs(tplRoi.Angle) > 1e-4 ? Rotate(pWorld, tplCenter, -tplRoi.Angle) : pWorld;
+                        pts[c] = new Point(
+                            (int)Math.Round(pLocal.X - tplCx + tplRoi.Width / 2.0),
+                            (int)Math.Round(pLocal.Y - tplCy + tplRoi.Height / 2.0));
+                    }
+                    return pts;
+                }
+
                 // Apply include/exclude multi-ROI mask (definitions are in teach space).
                 var rois = def.Rois;
                 if (rois is not null && rois.Count > 0)
@@ -1137,11 +1253,7 @@ public partial class InspectionService
                             continue;
                         }
 
-                        var ptsI = new Point[4];
-                        ptsI[0] = new Point(rr0.Roi.X - templateRoiTeach.X, rr0.Roi.Y - templateRoiTeach.Y);
-                        ptsI[1] = new Point(rr0.Roi.X + rr0.Roi.Width - templateRoiTeach.X, rr0.Roi.Y - templateRoiTeach.Y);
-                        ptsI[2] = new Point(rr0.Roi.X + rr0.Roi.Width - templateRoiTeach.X, rr0.Roi.Y + rr0.Roi.Height - templateRoiTeach.Y);
-                        ptsI[3] = new Point(rr0.Roi.X - templateRoiTeach.X, rr0.Roi.Y + rr0.Roi.Height - templateRoiTeach.Y);
+                        var ptsI = RoiCornersInTemplateLocal(rr0.Roi, templateRoiTeach);
 
                         if (rr0.Mode == BlobRoiMode.Include)
                         {
@@ -1162,11 +1274,7 @@ public partial class InspectionService
                             continue;
                         }
 
-                        var ptsI = new Point[4];
-                        ptsI[0] = new Point(rr0.Roi.X - templateRoiTeach.X, rr0.Roi.Y - templateRoiTeach.Y);
-                        ptsI[1] = new Point(rr0.Roi.X + rr0.Roi.Width - templateRoiTeach.X, rr0.Roi.Y - templateRoiTeach.Y);
-                        ptsI[2] = new Point(rr0.Roi.X + rr0.Roi.Width - templateRoiTeach.X, rr0.Roi.Y + rr0.Roi.Height - templateRoiTeach.Y);
-                        ptsI[3] = new Point(rr0.Roi.X - templateRoiTeach.X, rr0.Roi.Y + rr0.Roi.Height - templateRoiTeach.Y);
+                        var ptsI = RoiCornersInTemplateLocal(rr0.Roi, templateRoiTeach);
 
                         Cv2.FillPoly(mask, new[] { ptsI }, Scalar.Black);
                     }
@@ -1180,11 +1288,7 @@ public partial class InspectionService
                     var tr0 = def.TemplateRoi;
                     if (tr0.Width <= 0 || tr0.Height <= 0) tr0 = def.InspectRoi;
 
-                    var ptsI = new Point[4];
-                    ptsI[0] = new Point(tr0.X - templateRoiTeach.X, tr0.Y - templateRoiTeach.Y);
-                    ptsI[1] = new Point(tr0.X + tr0.Width - templateRoiTeach.X, tr0.Y - templateRoiTeach.Y);
-                    ptsI[2] = new Point(tr0.X + tr0.Width - templateRoiTeach.X, tr0.Y + tr0.Height - templateRoiTeach.Y);
-                    ptsI[3] = new Point(tr0.X - templateRoiTeach.X, tr0.Y + tr0.Height - templateRoiTeach.Y);
+                    var ptsI = RoiCornersInTemplateLocal(tr0, templateRoiTeach);
                     
                     Cv2.FillPoly(mask, new[] { ptsI }, Scalar.White);
                     Cv2.BitwiseAnd(bw, mask, bw);
@@ -1240,14 +1344,16 @@ public partial class InspectionService
                     var cy = centroids.Get<double>(i, 1);
 
                     // Map local coordinates from straight patch back to global found image
-                    var localCenterX = left + width / 2.0;
-                    var localCenterY = top + height / 2.0;
-                    var globalCenterForRect = MapToGlobal(new Point2d(localCenterX, localCenterY), templateRoiTeach.Width, templateRoiTeach.Height, centerFoundTpl, angleDeg);
+                    // (compensating both AutoAlign translation and TemplateRoi's own angle)
+                    double totalAngleDeg = angleDeg + templateRoiTeach.Angle;
+                    var localCenterX = left + width / 2.0 + alignDx;
+                    var localCenterY = top + height / 2.0 + alignDy;
+                    var globalCenterForRect = MapToGlobal(new Point2d(localCenterX, localCenterY), templateRoiTeach.Width, templateRoiTeach.Height, centerFoundTpl, totalAngleDeg);
                     
                     var fullRect = new Rect((int)Math.Round(globalCenterForRect.X - width / 2.0), (int)Math.Round(globalCenterForRect.Y - height / 2.0), width, height);
-                    var centroid = MapToGlobal(new Point2d(cx, cy), templateRoiTeach.Width, templateRoiTeach.Height, centerFoundTpl, angleDeg);
+                    var centroid = MapToGlobal(new Point2d(cx + alignDx, cy + alignDy), templateRoiTeach.Width, templateRoiTeach.Height, centerFoundTpl, totalAngleDeg);
 
-                    defects.Add(new SurfaceCompareDefect(fullRect, angleDeg, centroid, areaPx));
+                    defects.Add(new SurfaceCompareDefect(fullRect, totalAngleDeg, centroid, areaPx));
                 }
 
                 var pass = defects.Count >= def.MinCount && defects.Count <= def.MaxCount;
