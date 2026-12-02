@@ -56,8 +56,11 @@ public static class ToolEditorContinuousSlotPreviewTests
         Test_16_RightSlotPreview_DirectOverlaysMatchLeftPreview_NeverLoadsImageOutputFile();
         Test_17_RightSlotPreview_OriginalQualityCheckbox_TogglesFullResIndependently();
         Test_18_All20SlotsStoreFullResults_DetailButtonNextToPin_AndDetailWindowFilters();
+        Test_19_RightSlotPreview_OkSlot_OriginalQualityShowsFullRes();
+        Test_20_RightSlotPreview_LargeOkSlot_AsyncJpegCompression_OriginalQualityShowsFullRes();
+        Test_21_RightSlotPreview_LargeOkSlotFromFile_OriginalQualityReloadsFromSourceFile();
 
-        Console.WriteLine("✅ ALL 18 TOOL EDITOR CONTINUOUS SLOT PREVIEW & PIN TESTS PASSED!");
+        Console.WriteLine("✅ ALL 21 TOOL EDITOR CONTINUOUS SLOT PREVIEW & PIN TESTS PASSED!");
         Console.WriteLine("=========================================================\n");
     }
 
@@ -1196,6 +1199,139 @@ public static class ToolEditorContinuousSlotPreviewTests
 
         if (staEx != null)
             throw new Exception(staEx.Message, staEx);
+
+        Console.WriteLine("PASSED");
+    }
+
+    private static void Test_19_RightSlotPreview_OkSlot_OriginalQualityShowsFullRes()
+    {
+        Console.Write("--- [19/21] Nấc OK (<=16MB) khi bật 'Ảnh gốc' phải hiển thị full-res 2400x1800 thay vì bị bóp 640x360... ");
+
+        bool prevGlobalOriginal = MatExtensions.UseOriginalQualityPreview;
+        try
+        {
+            MatExtensions.UseOriginalQualityPreview = false;
+            var vm = new ToolEditorViewModel { IsRunningFolderFlow = true };
+
+            // 2400x1800 CV_8UC3 (~12.4 MB <= 16 MB)
+            using var okMat = new Mat(1800, 2400, MatType.CV_8UC3, new Scalar(30, 180, 30));
+            var okResult = new InspectionResult { Pass = true };
+            vm.PushRecentPartInspectionResult(okResult, okMat);
+
+            vm.SelectRecentPartSlotCommand.Execute("0");
+            var bmpProxy = vm.RecentSlotPreviewImage as BitmapSource;
+            Assert(bmpProxy != null && bmpProxy.PixelWidth == 960 && bmpProxy.PixelHeight == 720,
+                $"Khi tắt Ảnh gốc, proxy của nấc OK phải là 960x720, thực tế: {bmpProxy?.PixelWidth}x{bmpProxy?.PixelHeight}");
+            Assert(bmpProxy!.TryGetSourcePixelSize(out int sw, out int sh) && sw == 2400 && sh == 1800,
+                $"Proxy nấc OK phải đăng ký SourcePixelSize=(2400, 1800), thực tế: {sw}x{sh}");
+
+            vm.IsRecentSlotOriginalQualityPreview = true;
+            var bmpFull = vm.RecentSlotPreviewImage as BitmapSource;
+            Assert(bmpFull != null && bmpFull.PixelWidth == 2400 && bmpFull.PixelHeight == 1800,
+                $"Khi bật Ảnh gốc trên nấc OK, phải hiển thị đủ 2400x1800, thực tế: {bmpFull?.PixelWidth}x{bmpFull?.PixelHeight}");
+        }
+        finally
+        {
+            MatExtensions.UseOriginalQualityPreview = prevGlobalOriginal;
+        }
+
+        Console.WriteLine("PASSED");
+    }
+
+    private static void Test_20_RightSlotPreview_LargeOkSlot_AsyncJpegCompression_OriginalQualityShowsFullRes()
+    {
+        Console.Write("--- [20/21] Nấc OK lớn (>16MB) từ Camera/RAM tự nén JPEG nền & giải mã full-res khi bật 'Ảnh gốc'... ");
+
+        bool prevGlobalOriginal = MatExtensions.UseOriginalQualityPreview;
+        try
+        {
+            MatExtensions.UseOriginalQualityPreview = false;
+            var vm = new ToolEditorViewModel { IsRunningFolderFlow = true };
+
+            // 3000x2400 CV_8UC3 (~21.6 MB > 16 MB)
+            using var largeOkMat = new Mat(2400, 3000, MatType.CV_8UC3, new Scalar(40, 160, 40));
+            var okResult = new InspectionResult { Pass = true };
+            vm.PushRecentPartInspectionResult(okResult, largeOkMat);
+
+            vm.SelectRecentPartSlotCommand.Execute("0");
+            vm.IsRecentSlotOriginalQualityPreview = true;
+            var bmpImmediateFull = vm.RecentSlotPreviewImage as BitmapSource;
+            Assert(bmpImmediateFull != null && bmpImmediateFull.PixelWidth == 3000 && bmpImmediateFull.PixelHeight == 2400,
+                $"Ngay sau khi push nấc OK lớn, bật Ảnh gốc phải lấy được full 3000x2400, thực tế: {bmpImmediateFull?.PixelWidth}x{bmpImmediateFull?.PixelHeight}");
+
+            var slotItem = vm.GetRecentPartSlotItem(0);
+            Assert(slotItem != null, "Slot 0 phải tồn tại");
+
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline
+                && (slotItem!.EncodedOriginalBytes == null || slotItem.PendingFullResSnapshot != null))
+            {
+                Thread.Sleep(25);
+            }
+
+            Assert(slotItem!.EncodedOriginalBytes != null && slotItem.EncodedOriginalBytes.Length > 0,
+                "Nén nền JPEG cho nấc OK lớn phải hoàn tất và sinh EncodedOriginalBytes");
+            Assert(slotItem.PendingFullResSnapshot == null,
+                "Sau khi nén JPEG xong, PendingFullResSnapshot phải được giải phóng để tiết kiệm RAM");
+
+            vm.IsRecentSlotOriginalQualityPreview = false;
+            var bmpProxy = vm.RecentSlotPreviewImage as BitmapSource;
+            Assert(bmpProxy != null && bmpProxy.PixelWidth == 900 && bmpProxy.PixelHeight == 720,
+                $"Khi tắt Ảnh gốc sau nén nền, phải hiển thị proxy 900x720, thực tế: {bmpProxy?.PixelWidth}x{bmpProxy?.PixelHeight}");
+            Assert(bmpProxy!.TryGetSourcePixelSize(out int sw, out int sh) && sw == 3000 && sh == 2400,
+                $"Proxy sau nén nền phải đăng ký SourcePixelSize=(3000, 2400), thực tế: {sw}x{sh}");
+
+            vm.IsRecentSlotOriginalQualityPreview = true;
+            var bmpDecodedFull = vm.RecentSlotPreviewImage as BitmapSource;
+            Assert(bmpDecodedFull != null && bmpDecodedFull.PixelWidth == 3000 && bmpDecodedFull.PixelHeight == 2400,
+                $"Khi bật lại Ảnh gốc sau nén nền, phải giải mã EncodedOriginalBytes ra đủ 3000x2400, thực tế: {bmpDecodedFull?.PixelWidth}x{bmpDecodedFull?.PixelHeight}");
+        }
+        finally
+        {
+            MatExtensions.UseOriginalQualityPreview = prevGlobalOriginal;
+        }
+
+        Console.WriteLine("PASSED");
+    }
+
+    private static void Test_21_RightSlotPreview_LargeOkSlotFromFile_OriginalQualityReloadsFromSourceFile()
+    {
+        Console.Write("--- [21/21] Nấc OK lớn (>16MB) từ File/Folder tải lại ảnh gốc từ file nguồn (0 RAM/CPU nén thừa)... ");
+
+        bool prevGlobalOriginal = MatExtensions.UseOriginalQualityPreview;
+        string tempFile = Path.Combine(Path.GetTempPath(), $"slot_ok_large_{Guid.NewGuid():N}.png");
+        try
+        {
+            MatExtensions.UseOriginalQualityPreview = false;
+            using var largeOkMat = new Mat(2000, 3000, MatType.CV_8UC3, new Scalar(20, 200, 60));
+            Cv2.ImWrite(tempFile, largeOkMat);
+
+            var vm = new ToolEditorViewModel { IsRunningFolderFlow = true };
+            var okResult = new InspectionResult { Pass = true };
+            vm.PushRecentPartInspectionResult(okResult, largeOkMat, tempFile);
+
+            var slotItem = vm.GetRecentPartSlotItem(0);
+            Assert(slotItem != null, "Slot 0 phải tồn tại");
+            Assert(slotItem!.PendingFullResSnapshot == null && slotItem.EncodedOriginalBytes == null,
+                "Nấc OK lớn có file nguồn không được giữ PendingFullResSnapshot hay nén JPEG dư thừa");
+            Assert(string.Equals(slotItem.SourceImageFilePath, tempFile, StringComparison.OrdinalIgnoreCase),
+                "Slot 0 phải lưu đúng SourceImageFilePath");
+
+            vm.SelectRecentPartSlotCommand.Execute("0");
+            var bmpProxy = vm.RecentSlotPreviewImage as BitmapSource;
+            Assert(bmpProxy != null && bmpProxy.PixelWidth == 1080 && bmpProxy.PixelHeight == 720,
+                $"Khi tắt Ảnh gốc, phải hiển thị proxy 1080x720, thực tế: {bmpProxy?.PixelWidth}x{bmpProxy?.PixelHeight}");
+
+            vm.IsRecentSlotOriginalQualityPreview = true;
+            var bmpFromFile = vm.RecentSlotPreviewImage as BitmapSource;
+            Assert(bmpFromFile != null && bmpFromFile.PixelWidth == 3000 && bmpFromFile.PixelHeight == 2000,
+                $"Khi bật Ảnh gốc trên nấc OK chạy từ File/Folder, phải đọc lại đủ 3000x2000, thực tế: {bmpFromFile?.PixelWidth}x{bmpFromFile?.PixelHeight}");
+        }
+        finally
+        {
+            MatExtensions.UseOriginalQualityPreview = prevGlobalOriginal;
+            try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch { }
+        }
 
         Console.WriteLine("PASSED");
     }

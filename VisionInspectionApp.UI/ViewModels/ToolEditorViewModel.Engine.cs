@@ -2513,8 +2513,14 @@ namespace VisionInspectionApp.UI.ViewModels
 
         #region Recent 20 Parts Stepped Bar (OK/NG Inspection History)
 
+        public readonly record struct SlotSnapshotPayload(Mat? ClonedMat, byte[]? EncodedOriginalBytes, string? SourceImageFilePath);
+
         public sealed class RecentPartInspectionSlotItem : IDisposable
         {
+            private readonly object _snapshotLock = new();
+            private bool _disposed;
+            private bool _isCompressing;
+
             public int SlotIndex { get; set; }
             public bool IsOk { get; set; }
             public DateTime Timestamp { get; set; } = DateTime.Now;
@@ -2523,23 +2529,219 @@ namespace VisionInspectionApp.UI.ViewModels
             public string NgReason { get; set; } = "";
             public string? SavedImagePath { get; set; }
             public string? SavedOutputNodeName { get; set; }
+            public string? SourceImageFilePath { get; set; }
             public int OriginalImageWidth { get; set; }
             public int OriginalImageHeight { get; set; }
             public Mat? MemorySnapshot { get; set; }
+            public Mat? PendingFullResSnapshot { get; set; }
+            public byte[]? EncodedOriginalBytes { get; set; }
             public InspectionResult? Result { get; set; }
+
+            private static bool IsValidMat(Mat? mat) => mat != null && !mat.IsDisposed && !mat.Empty();
+
+            public bool HasAnyImageData
+            {
+                get
+                {
+                    lock (_snapshotLock)
+                    {
+                        if (_disposed) return false;
+                        return IsValidMat(MemorySnapshot)
+                            || IsValidMat(PendingFullResSnapshot)
+                            || (EncodedOriginalBytes != null && EncodedOriginalBytes.Length > 0)
+                            || !string.IsNullOrWhiteSpace(SourceImageFilePath);
+                    }
+                }
+            }
+
+            public SlotSnapshotPayload ExtractSnapshotForPreview(bool preferOriginalQuality)
+            {
+                lock (_snapshotLock)
+                {
+                    if (_disposed)
+                    {
+                        return default;
+                    }
+
+                    Mat? cloned = null;
+                    if (preferOriginalQuality)
+                    {
+                        if (IsValidMat(MemorySnapshot)
+                            && (OriginalImageWidth <= 0 || (MemorySnapshot!.Width == OriginalImageWidth && MemorySnapshot.Height == OriginalImageHeight)))
+                        {
+                            try { cloned = MemorySnapshot.Clone(); } catch { cloned = null; }
+                            return new SlotSnapshotPayload(cloned, null, null);
+                        }
+
+                        if (IsValidMat(PendingFullResSnapshot))
+                        {
+                            try { cloned = PendingFullResSnapshot!.Clone(); } catch { cloned = null; }
+                            return new SlotSnapshotPayload(cloned, null, null);
+                        }
+
+                        if (IsValidMat(MemorySnapshot))
+                        {
+                            try { cloned = MemorySnapshot!.Clone(); } catch { cloned = null; }
+                        }
+
+                        return new SlotSnapshotPayload(cloned, EncodedOriginalBytes, SourceImageFilePath);
+                    }
+                    else
+                    {
+                        if (IsValidMat(MemorySnapshot))
+                        {
+                            try { cloned = MemorySnapshot!.Clone(); } catch { cloned = null; }
+                            return new SlotSnapshotPayload(cloned, null, null);
+                        }
+
+                        if (IsValidMat(PendingFullResSnapshot))
+                        {
+                            try { cloned = PendingFullResSnapshot!.Clone(); } catch { cloned = null; }
+                            return new SlotSnapshotPayload(cloned, null, null);
+                        }
+
+                        return new SlotSnapshotPayload(null, EncodedOriginalBytes, SourceImageFilePath);
+                    }
+                }
+            }
+
+            public bool TryCompressPendingFullResSnapshot(int proxyMaxWidth = 1280, int proxyMaxHeight = 720, int jpegQuality = 92)
+            {
+                Mat? fullMat;
+                lock (_snapshotLock)
+                {
+                    if (_disposed || !IsValidMat(PendingFullResSnapshot))
+                    {
+                        return false;
+                    }
+                    fullMat = PendingFullResSnapshot;
+                    _isCompressing = true;
+                }
+
+                Mat? proxyMat = null;
+                byte[]? encoded = null;
+                bool compressed = false;
+                try
+                {
+                    proxyMat = CreateDisplayProxyMat(fullMat!, proxyMaxWidth, proxyMaxHeight);
+
+                    Mat? encodeTemp = null;
+                    try
+                    {
+                        Mat encodeInput = fullMat!;
+                        if (fullMat!.Channels() == 4)
+                        {
+                            encodeTemp = new Mat();
+                            Cv2.CvtColor(fullMat, encodeTemp, ColorConversionCodes.BGRA2BGR);
+                            encodeInput = encodeTemp;
+                        }
+
+                        Cv2.ImEncode(".jpg", encodeInput, out byte[] rawJpg, new ImageEncodingParam(ImwriteFlags.JpegQuality, jpegQuality));
+                        if (rawJpg != null && rawJpg.Length > 0)
+                        {
+                            encoded = rawJpg;
+                            compressed = true;
+                        }
+                    }
+                    finally
+                    {
+                        encodeTemp?.Dispose();
+                    }
+                }
+                catch
+                {
+                    encoded = null;
+                }
+                finally
+                {
+                    lock (_snapshotLock)
+                    {
+                        _isCompressing = false;
+                        if (_disposed)
+                        {
+                            try { proxyMat?.Dispose(); } catch { }
+                            try { fullMat?.Dispose(); } catch { }
+                            PendingFullResSnapshot = null;
+                        }
+                        else
+                        {
+                            if (encoded != null && encoded.Length > 0)
+                            {
+                                EncodedOriginalBytes = encoded;
+                            }
+                            if (!IsValidMat(MemorySnapshot) && IsValidMat(proxyMat))
+                            {
+                                MemorySnapshot = proxyMat;
+                            }
+                            else
+                            {
+                                try { proxyMat?.Dispose(); } catch { }
+                            }
+
+                            try { fullMat?.Dispose(); } catch { }
+                            PendingFullResSnapshot = null;
+                        }
+                    }
+                }
+
+                return compressed;
+            }
 
             public void Dispose()
             {
-                try
+                lock (_snapshotLock)
                 {
-                    if (MemorySnapshot != null && !MemorySnapshot.IsDisposed)
+                    if (_disposed) return;
+                    _disposed = true;
+                    try
                     {
-                        MemorySnapshot.Dispose();
+                        if (MemorySnapshot != null && !MemorySnapshot.IsDisposed)
+                        {
+                            MemorySnapshot.Dispose();
+                        }
                         MemorySnapshot = null;
                     }
+                    catch { }
+
+                    if (!_isCompressing)
+                    {
+                        try
+                        {
+                            if (PendingFullResSnapshot != null && !PendingFullResSnapshot.IsDisposed)
+                            {
+                                PendingFullResSnapshot.Dispose();
+                            }
+                            PendingFullResSnapshot = null;
+                        }
+                        catch { }
+                    }
+
+                    EncodedOriginalBytes = null;
                 }
-                catch { }
             }
+        }
+
+        private const long DirectFullResOkMaxBytes = 16L * 1024 * 1024;
+        private const int MaxPendingOriginalCompressions = 4;
+        private int _pendingOriginalCompressionCount;
+        private readonly System.Threading.SemaphoreSlim _slotCompressionSemaphore = new(Math.Min(2, Math.Max(1, Environment.ProcessorCount / 2)));
+
+        private static Mat? CreateDisplayProxyMat(Mat? source, int maxWidth = 1280, int maxHeight = 720)
+        {
+            if (source == null || source.IsDisposed || source.Empty() || source.Width <= 0 || source.Height <= 0)
+                return null;
+
+            if (maxWidth > 0 && maxHeight > 0 && (source.Width > maxWidth || source.Height > maxHeight))
+            {
+                double scale = Math.Min((double)maxWidth / source.Width, (double)maxHeight / source.Height);
+                int tw = Math.Max(1, (int)Math.Round(source.Width * scale));
+                int th = Math.Max(1, (int)Math.Round(source.Height * scale));
+                var proxy = new Mat();
+                Cv2.Resize(source, proxy, new OpenCvSharp.Size(tw, th), 0, 0, InterpolationFlags.Linear);
+                return proxy;
+            }
+
+            return source.Clone();
         }
 
         private readonly List<bool> _recentPartsHistory = new(20);
@@ -2630,57 +2832,84 @@ namespace VisionInspectionApp.UI.ViewModels
             PushRecentPartInspectionResult(isOk, null, null, null, "");
         }
 
-        public void PushRecentPartInspectionResult(InspectionResult result, Mat? currentFrame = null)
+        public void PushRecentPartInspectionResult(InspectionResult result, Mat? currentFrame = null, string? sourceImageFilePath = null)
         {
             var savedOutput = result.ImageOutputs?.FirstOrDefault(x => x.Saved && !string.IsNullOrEmpty(x.SavedFilePath));
             string? savedPath = savedOutput?.SavedFilePath;
             string ngReason = !result.Pass
                 ? InspectionResultSummaryBuilder.BuildNgReasonsText(result).Replace("\n", "; ")
                 : "";
-            PushRecentPartInspectionResult(result.Pass, savedPath, currentFrame, result, ngReason, savedOutput?.Name);
+            PushRecentPartInspectionResult(result.Pass, savedPath, currentFrame, result, ngReason, savedOutput?.Name, sourceImageFilePath);
         }
 
         public void PushRecentPartInspectionResult(bool isOk, string? savedImagePath, Mat? currentFrame, InspectionResult? result = null, string ngReason = "")
         {
-            PushRecentPartInspectionResult(isOk, savedImagePath, currentFrame, result, ngReason, null);
+            PushRecentPartInspectionResult(isOk, savedImagePath, currentFrame, result, ngReason, null, null);
         }
 
-        private void PushRecentPartInspectionResult(bool isOk, string? savedImagePath, Mat? currentFrame, InspectionResult? result, string ngReason, string? savedOutputNodeName)
+        private void PushRecentPartInspectionResult(
+            bool isOk,
+            string? savedImagePath,
+            Mat? currentFrame,
+            InspectionResult? result,
+            string ngReason,
+            string? savedOutputNodeName,
+            string? sourceImageFilePath)
         {
             Mat? snapshotClone = null;
+            Mat? pendingFullRes = null;
+            string? validSourceFilePath = !string.IsNullOrWhiteSpace(sourceImageFilePath) && File.Exists(sourceImageFilePath)
+                ? sourceImageFilePath
+                : null;
+            bool scheduleBackgroundCompression = false;
             int origW = 0;
             int origH = 0;
+
             if (currentFrame != null && !currentFrame.IsDisposed && !currentFrame.Empty())
             {
                 try
                 {
                     origW = currentFrame.Width;
                     origH = currentFrame.Height;
-                    if (!isOk)
+                    long rawBytes = (long)currentFrame.Rows * currentFrame.Cols * currentFrame.ElemSize();
+
+                    if (!isOk || rawBytes <= DirectFullResOkMaxBytes)
                     {
-                        // Giữ nguyên bản full-size cho sản phẩm NG phục vụ phóng to soi khuyết tật
+                        // Lưu trực tiếp full-resolution lossless cho NG hoặc ảnh OK kích thước <= 16MB
                         snapshotClone = currentFrame.Clone();
+                    }
+                    else if (validSourceFilePath != null)
+                    {
+                        // Ảnh OK lớn chạy từ File/Folder: giữ proxy 1280x720 nét và đường dẫn file gốc để đọc lại khi bật Ảnh gốc
+                        snapshotClone = CreateDisplayProxyMat(currentFrame, 1280, 720);
                     }
                     else
                     {
-                        // Với sản phẩm PASS, chỉ giữ thumbnail proxy nhỏ (max 640x360) tiết kiệm 99% RAM & bus bộ nhớ
-                        int w = currentFrame.Width;
-                        int h = currentFrame.Height;
-                        if (w > 640 || h > 360)
+                        // Ảnh OK lớn từ Camera/RAM: clone full-res tạm rồi nén JPEG Q=92 ở nền để vừa xem Ảnh gốc sắc nét vừa tiết kiệm RAM
+                        if (Interlocked.Increment(ref _pendingOriginalCompressionCount) <= MaxPendingOriginalCompressions)
                         {
-                            double scale = Math.Min(640.0 / w, 360.0 / h);
-                            int tw = Math.Max(1, (int)(w * scale));
-                            int th = Math.Max(1, (int)(h * scale));
-                            snapshotClone = new Mat();
-                            Cv2.Resize(currentFrame, snapshotClone, new OpenCvSharp.Size(tw, th), 0, 0, InterpolationFlags.Nearest);
+                            pendingFullRes = currentFrame.Clone();
+                            scheduleBackgroundCompression = true;
                         }
                         else
                         {
-                            snapshotClone = currentFrame.Clone();
+                            Interlocked.Decrement(ref _pendingOriginalCompressionCount);
+                            snapshotClone = CreateDisplayProxyMat(currentFrame, 1280, 720);
                         }
                     }
                 }
-                catch { }
+                catch
+                {
+                    if (scheduleBackgroundCompression)
+                    {
+                        Interlocked.Decrement(ref _pendingOriginalCompressionCount);
+                        scheduleBackgroundCompression = false;
+                    }
+                    try { snapshotClone?.Dispose(); } catch { }
+                    try { pendingFullRes?.Dispose(); } catch { }
+                    snapshotClone = null;
+                    pendingFullRes = null;
+                }
             }
 
             var item = new RecentPartInspectionSlotItem
@@ -2689,9 +2918,11 @@ namespace VisionInspectionApp.UI.ViewModels
                 Timestamp = DateTime.Now,
                 SavedImagePath = savedImagePath,
                 SavedOutputNodeName = savedOutputNodeName,
+                SourceImageFilePath = validSourceFilePath,
                 OriginalImageWidth = origW,
                 OriginalImageHeight = origH,
                 MemorySnapshot = snapshotClone,
+                PendingFullResSnapshot = pendingFullRes,
                 Result = result,
                 NgReason = ngReason
             };
@@ -2712,6 +2943,32 @@ namespace VisionInspectionApp.UI.ViewModels
                     _recentPartItems.RemoveAt(20);
                     oldest.Dispose();
                 }
+            }
+
+            if (scheduleBackgroundCompression)
+            {
+                _ = Task.Run(async () =>
+                {
+                    bool semaphoreAcquired = false;
+                    try
+                    {
+                        await _slotCompressionSemaphore.WaitAsync().ConfigureAwait(false);
+                        semaphoreAcquired = true;
+                        item.TryCompressPendingFullResSnapshot(proxyMaxWidth: 1280, proxyMaxHeight: 720, jpegQuality: 92);
+                    }
+                    catch
+                    {
+                        // Được bảo vệ giải phóng trong item.TryCompressPendingFullResSnapshot / Dispose
+                    }
+                    finally
+                    {
+                        if (semaphoreAcquired)
+                        {
+                            _slotCompressionSemaphore.Release();
+                        }
+                        Interlocked.Decrement(ref _pendingOriginalCompressionCount);
+                    }
+                });
             }
 
             UpdateRecentPartsVisuals();
@@ -2827,7 +3084,7 @@ namespace VisionInspectionApp.UI.ViewModels
                     if (i < itemsSnapshot.Count)
                     {
                         var it = itemsSnapshot[i];
-                        string fileInfo = !string.IsNullOrEmpty(it.SavedImagePath) ? $"Có file: {System.IO.Path.GetFileName(it.SavedImagePath)}" : (it.MemorySnapshot != null ? "Lưu trong RAM" : "Không có file");
+                        string fileInfo = !string.IsNullOrEmpty(it.SavedImagePath) ? $"Có file: {System.IO.Path.GetFileName(it.SavedImagePath)}" : (it.HasAnyImageData ? "Lưu trong RAM" : "Không có file");
                         string reasonInfo = !isOk && !string.IsNullOrEmpty(it.NgReason) ? $"\n• Lỗi: {it.NgReason}" : "";
                         tip = $"🎯 Nấc {displaySlotNumber}{pinLabel}: {(isOk ? "OK (Đạt)" : "NG (Lỗi)")}\n" +
                               $"• Giờ kiểm tra: {it.FormattedTimestamp}{reasonInfo}\n" +
@@ -2977,11 +3234,16 @@ namespace VisionInspectionApp.UI.ViewModels
                 HistoricalViewingStatusText = $"🔍 Đang xem lại nấc #{displaySlotNumber} ({item.StatusText}) lúc {item.FormattedTimestamp} — Tệp ảnh: {System.IO.Path.GetFileName(item.SavedImagePath)}";
                 StatusBarText = $"🔍 Đang xem lại ảnh {item.StatusText} của con hàng nấc #{displaySlotNumber} lúc {item.FormattedTimestamp}. Tệp: {item.SavedImagePath}";
             }
-            else if (item.MemorySnapshot != null && !item.MemorySnapshot.IsDisposed && !item.MemorySnapshot.Empty())
+            else if (item.HasAnyImageData)
             {
                 try
                 {
-                    var bmp = item.MemorySnapshot.ToBitmapSourceForDisplay();
+                    bool useOrig = IsOriginalQualityPreview;
+                    var payload = item.ExtractSnapshotForPreview(useOrig);
+                    using var resolvedMat = ResolveSnapshotMatFromPayload(payload, item.OriginalImageWidth, item.OriginalImageHeight, useOrig);
+                    var bmp = resolvedMat != null
+                        ? ConvertSnapshotMatToBitmapSource(resolvedMat, item.OriginalImageWidth, item.OriginalImageHeight, useOrig, SelectedImageSourceDef() ?? _config?.ImageSources?.FirstOrDefault())
+                        : null;
                     if (bmp != null)
                     {
                         SetHistoricalPreview(bmp, new List<OverlayItem>());
@@ -4547,12 +4809,12 @@ namespace VisionInspectionApp.UI.ViewModels
         /// Trước đây việc đẩy nấc nằm trong UpdateResultSummary() — vốn là hàm render chạy 2 lần/lần kiểm tra
         /// => thanh 20 nấc bị nhảy 2 nấc mỗi lần Run Once.
         /// </summary>
-        private void PublishInspectionResult(InspectionResult? result, OpenCvSharp.Mat? currentFrame = null)
+        private void PublishInspectionResult(InspectionResult? result, OpenCvSharp.Mat? currentFrame = null, string? sourceImageFilePath = null)
         {
             if (result is null) return;
 
             LogInspectionResultToHistory(result);
-            PushRecentPartInspectionResult(result, currentFrame);
+            PushRecentPartInspectionResult(result, currentFrame, sourceImageFilePath);
         }
 
         /// <summary>
@@ -5570,7 +5832,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
             _lastRun = inspectionResult;
             // ✅ FIX: ghi vào Lịch sử kiểm tra + đẩy 1 nấc thanh 20 con hàng kèm ảnh snapshot
-            PublishInspectionResult(inspectionResult, mat);
+            PublishInspectionResult(inspectionResult, mat, filePath);
             if (inspectionResult != null && ShouldSendHandshakeForCurrentRun())
             {
                 _ = _handshakeStateMachine.CompleteHandshakeAsync(inspectionResult.Pass);

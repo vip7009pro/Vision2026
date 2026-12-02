@@ -401,6 +401,10 @@ public partial class ImageViewerControl : UserControl
     private static void OnImageSourceChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         var c = (ImageViewerControl)d;
+        if (c.PART_Image != null)
+        {
+            c.PART_Image.Source = e.NewValue as ImageSource;
+        }
         if (c.PART_FastOverlay != null)
         {
             c.PART_FastOverlay.ImageSource = e.NewValue as ImageSource;

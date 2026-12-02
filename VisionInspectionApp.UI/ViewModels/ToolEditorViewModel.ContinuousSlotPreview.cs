@@ -524,7 +524,8 @@ public sealed partial class ToolEditorViewModel
         RecentPartInspectionSlotItem? resolvedItem = null;
         int resolvedIdx = targetIndex;
         bool isPinnedNg = false;
-        Mat? snapshotClone = null;
+        bool useOriginalQuality = IsRecentSlotOriginalQualityPreview;
+        SlotSnapshotPayload payload = default;
 
         lock (_recentPartsLock)
         {
@@ -570,22 +571,16 @@ public sealed partial class ToolEditorViewModel
                 return;
             }
 
-            if (resolvedItem?.MemorySnapshot != null && !resolvedItem.MemorySnapshot.IsDisposed && !resolvedItem.MemorySnapshot.Empty())
+            if (resolvedItem != null)
             {
-                try
-                {
-                    snapshotClone = resolvedItem.MemorySnapshot.Clone();
-                }
-                catch
-                {
-                    snapshotClone = null;
-                }
+                payload = resolvedItem.ExtractSnapshotForPreview(useOriginalQuality);
             }
         }
 
-        LoadRecentSlotPreviewItemWithClonedMat(
+        LoadRecentSlotPreviewItemWithPayload(
             resolvedItem,
-            snapshotClone,
+            payload,
+            useOriginalQuality,
             selectedSlotIndex: targetIndex,
             resolvedSlotIndex: resolvedIdx,
             autoFit: false,
@@ -630,7 +625,7 @@ public sealed partial class ToolEditorViewModel
 
     private void ReloadDisplayedRecentSlotPreview(bool autoFit)
     {
-        var currentItem = _displayedRecentSlotItem;
+        var currentItem = _pendingOrDisplayedRecentSlotItem ?? _displayedRecentSlotItem;
         if (currentItem == null)
         {
             return;
@@ -670,31 +665,23 @@ public sealed partial class ToolEditorViewModel
         bool autoFit,
         bool isPinnedNg)
     {
-        Mat? snapshotClone = null;
+        bool useOriginalQuality = IsRecentSlotOriginalQualityPreview;
+        SlotSnapshotPayload payload = default;
         if (item != null)
         {
             lock (_recentPartsLock)
             {
-                if (item.MemorySnapshot != null && !item.MemorySnapshot.IsDisposed && !item.MemorySnapshot.Empty())
-                {
-                    try
-                    {
-                        snapshotClone = item.MemorySnapshot.Clone();
-                    }
-                    catch
-                    {
-                        snapshotClone = null;
-                    }
-                }
+                payload = item.ExtractSnapshotForPreview(useOriginalQuality);
             }
         }
 
-        LoadRecentSlotPreviewItemWithClonedMat(item, snapshotClone, selectedSlotIndex, resolvedSlotIndex, autoFit, isPinnedNg);
+        LoadRecentSlotPreviewItemWithPayload(item, payload, useOriginalQuality, selectedSlotIndex, resolvedSlotIndex, autoFit, isPinnedNg);
     }
 
-    private void LoadRecentSlotPreviewItemWithClonedMat(
+    private void LoadRecentSlotPreviewItemWithPayload(
         RecentPartInspectionSlotItem? item,
-        Mat? clonedSnapshot,
+        SlotSnapshotPayload payload,
+        bool useOriginalQuality,
         int selectedSlotIndex,
         int resolvedSlotIndex,
         bool autoFit,
@@ -705,7 +692,7 @@ public sealed partial class ToolEditorViewModel
 
         if (item == null)
         {
-            try { clonedSnapshot?.Dispose(); } catch { }
+            try { payload.ClonedMat?.Dispose(); } catch { }
             DispatchSlotPreviewUiUpdate(() =>
             {
                 if (version != Volatile.Read(ref _recentSlotPreviewLoadVersion)) return;
@@ -725,50 +712,167 @@ public sealed partial class ToolEditorViewModel
         var origW = item.OriginalImageWidth;
         var origH = item.OriginalImageHeight;
         var itemResult = item.Result;
-        var useOriginalQuality = IsRecentSlotOriginalQualityPreview;
+        var capturedSrcDef = SelectedImageSourceDef() ?? _config?.ImageSources?.FirstOrDefault();
 
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
         if (dispatcher == null)
         {
             // Headless unit test: thực thi đồng bộ để assert kết quả tức thì
-            using (clonedSnapshot)
-            {
-                var bmp = clonedSnapshot != null && !clonedSnapshot.IsDisposed && !clonedSnapshot.Empty()
-                    ? ConvertSnapshotMatToBitmapSource(clonedSnapshot, origW, origH, useOriginalQuality)
-                    : null;
-                ApplyDecodedSlotPreview(version, item, selectedSlotIndex, resolvedSlotIndex, bmp, itemResult, origW, origH, isPinnedNg, autoFit);
-            }
+            using var resolvedMat = ResolveSnapshotMatFromPayload(payload, origW, origH, useOriginalQuality);
+            var bmp = resolvedMat != null && !resolvedMat.IsDisposed && !resolvedMat.Empty()
+                ? ConvertSnapshotMatToBitmapSource(resolvedMat, origW, origH, useOriginalQuality, capturedSrcDef)
+                : null;
+            ApplyDecodedSlotPreview(version, item, selectedSlotIndex, resolvedSlotIndex, bmp, itemResult, origW, origH, isPinnedNg, autoFit);
             return;
         }
 
-        // Trong ứng dụng WPF thực tế: giải mã ảnh trực tiếp từ RAM snapshot trên luồng nền để không làm lag Live View
+        // Trong ứng dụng WPF thực tế: giải mã ảnh trực tiếp từ RAM/JPEG/File nguồn trên luồng nền để không làm lag Live View
         _ = Task.Run(async () =>
         {
             try
             {
-                using (clonedSnapshot)
+                if (version != Volatile.Read(ref _recentSlotPreviewLoadVersion))
+                {
+                    try { payload.ClonedMat?.Dispose(); } catch { }
+                    return;
+                }
+
+                BitmapSource? ramBmp = null;
+                using (var resolvedMat = ResolveSnapshotMatFromPayload(payload, origW, origH, useOriginalQuality))
                 {
                     if (version != Volatile.Read(ref _recentSlotPreviewLoadVersion)) return;
 
-                    BitmapSource? ramBmp = null;
-                    if (clonedSnapshot != null && !clonedSnapshot.IsDisposed && !clonedSnapshot.Empty())
+                    if (resolvedMat != null && !resolvedMat.IsDisposed && !resolvedMat.Empty())
                     {
-                        ramBmp = ConvertSnapshotMatToBitmapSource(clonedSnapshot, origW, origH, useOriginalQuality);
+                        ramBmp = ConvertSnapshotMatToBitmapSource(resolvedMat, origW, origH, useOriginalQuality, capturedSrcDef);
                     }
-
-                    if (version != Volatile.Read(ref _recentSlotPreviewLoadVersion)) return;
-
-                    await dispatcher.InvokeAsync(() =>
-                    {
-                        ApplyDecodedSlotPreview(version, item, selectedSlotIndex, resolvedSlotIndex, ramBmp, itemResult, origW, origH, isPinnedNg, autoFit);
-                    }, DispatcherPriority.Background);
                 }
+
+                if (version != Volatile.Read(ref _recentSlotPreviewLoadVersion)) return;
+
+                await dispatcher.InvokeAsync(() =>
+                {
+                    ApplyDecodedSlotPreview(version, item, selectedSlotIndex, resolvedSlotIndex, ramBmp, itemResult, origW, origH, isPinnedNg, autoFit);
+                }, DispatcherPriority.Background);
             }
             catch (Exception ex)
             {
+                try { payload.ClonedMat?.Dispose(); } catch { }
                 System.Diagnostics.Debug.WriteLine($"[LoadRecentSlotPreview] {ex.Message}");
             }
         });
+    }
+
+    private static Mat? ResolveSnapshotMatFromPayload(
+        SlotSnapshotPayload payload,
+        int origW,
+        int origH,
+        bool useOriginalQuality)
+    {
+        Mat? fallbackMat = payload.ClonedMat;
+        try
+        {
+            if (useOriginalQuality)
+            {
+                bool clonedIsFullRes = fallbackMat != null
+                    && !fallbackMat.IsDisposed
+                    && !fallbackMat.Empty()
+                    && (origW <= 0 || (fallbackMat.Width == origW && fallbackMat.Height == origH));
+                if (clonedIsFullRes)
+                {
+                    var result = fallbackMat;
+                    fallbackMat = null;
+                    return result;
+                }
+
+                if (!string.IsNullOrWhiteSpace(payload.SourceImageFilePath) && File.Exists(payload.SourceImageFilePath))
+                {
+                    try
+                    {
+                        var fileMat = Cv2.ImRead(payload.SourceImageFilePath);
+                        if (fileMat != null && !fileMat.IsDisposed && !fileMat.Empty())
+                        {
+                            return fileMat;
+                        }
+                        fileMat?.Dispose();
+                    }
+                    catch { }
+                }
+
+                if (payload.EncodedOriginalBytes is { Length: > 0 })
+                {
+                    try
+                    {
+                        var decoded = Cv2.ImDecode(payload.EncodedOriginalBytes, ImreadModes.Unchanged);
+                        if (decoded != null && !decoded.IsDisposed && !decoded.Empty())
+                        {
+                            return decoded;
+                        }
+                        decoded?.Dispose();
+                    }
+                    catch { }
+                }
+
+                if (fallbackMat != null && !fallbackMat.IsDisposed && !fallbackMat.Empty())
+                {
+                    var result = fallbackMat;
+                    fallbackMat = null;
+                    return result;
+                }
+
+                return null;
+            }
+            else
+            {
+                if (fallbackMat != null && !fallbackMat.IsDisposed && !fallbackMat.Empty())
+                {
+                    var result = fallbackMat;
+                    fallbackMat = null;
+                    return result;
+                }
+
+                if (payload.EncodedOriginalBytes is { Length: > 0 })
+                {
+                    try
+                    {
+                        var decoded = Cv2.ImDecode(payload.EncodedOriginalBytes, ImreadModes.Unchanged);
+                        if (decoded != null && !decoded.IsDisposed && !decoded.Empty())
+                        {
+                            return decoded;
+                        }
+                        decoded?.Dispose();
+                    }
+                    catch { }
+                }
+
+                if (!string.IsNullOrWhiteSpace(payload.SourceImageFilePath) && File.Exists(payload.SourceImageFilePath))
+                {
+                    try
+                    {
+                        var fileMat = Cv2.ImRead(payload.SourceImageFilePath);
+                        if (fileMat != null && !fileMat.IsDisposed && !fileMat.Empty())
+                        {
+                            return fileMat;
+                        }
+                        fileMat?.Dispose();
+                    }
+                    catch { }
+                }
+
+                return null;
+            }
+        }
+        finally
+        {
+            try
+            {
+                if (fallbackMat != null && !fallbackMat.IsDisposed)
+                {
+                    fallbackMat.Dispose();
+                }
+            }
+            catch { }
+        }
     }
 
     private void DispatchSlotPreviewUiUpdate(Action action)
@@ -889,7 +993,7 @@ public sealed partial class ToolEditorViewModel
             return;
         }
 
-        string sourceKind = item.MemorySnapshot != null
+        string sourceKind = item.HasAnyImageData
             ? (IsRecentSlotOriginalQualityPreview ? "Ảnh gốc + Overlay" : "Overlay trực tiếp")
             : "Không có ảnh";
         string slotLabel = resolvedSlotIndex != selectedSlotIndex
@@ -922,14 +1026,18 @@ public sealed partial class ToolEditorViewModel
         RecentSlotEmptyHintText = $"⚠️ {slotLabel} ({item.StatusText}) lúc {item.FormattedTimestamp}: Không có dữ liệu ảnh.";
     }
 
-    private BitmapSource? ConvertSnapshotMatToBitmapSource(Mat snapshot, int origW, int origH, bool useOriginalQuality)
+    private BitmapSource? ConvertSnapshotMatToBitmapSource(
+        Mat snapshot,
+        int origW,
+        int origH,
+        bool useOriginalQuality,
+        ImageSourceDefinition? srcDef = null)
     {
         if (snapshot == null || snapshot.IsDisposed || snapshot.Empty())
         {
             return null;
         }
 
-        var srcDef = SelectedImageSourceDef() ?? _config?.ImageSources?.FirstOrDefault();
         bool shouldUndistort = srcDef != null
             && srcDef.EnableUndistort
             && origW > 0
