@@ -33,5 +33,19 @@ namespace VisionInspectionApp.UI.Views
         {
             OriginImageViewer?.ResetView();
         }
+
+        private void ChkAutoCompensateOtherTools_Click(object sender, RoutedEventArgs e)
+        {
+            if (ViewModel is null)
+            {
+                return;
+            }
+
+            bool newState = ViewModel.HandleAutoCompensateUserClick();
+            if (sender is System.Windows.Controls.CheckBox chk && chk.IsChecked != newState)
+            {
+                chk.IsChecked = newState;
+            }
+        }
     }
 }

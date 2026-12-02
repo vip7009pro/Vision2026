@@ -329,6 +329,7 @@ public static class OriginTemplateJobTest
             var xaml = File.ReadAllText(xamlPath);
             Assert(xaml.Contains("ChkAutoCompensateOtherTools", StringComparison.Ordinal), "OriginTrainWindow.xaml has ChkAutoCompensateOtherTools");
             Assert(xaml.Contains("AutoCompensateOtherTools", StringComparison.Ordinal), "OriginTrainWindow.xaml binds AutoCompensateOtherTools");
+            Assert(xaml.Contains("ChkAutoCompensateOtherTools_Click", StringComparison.Ordinal), "OriginTrainWindow.xaml wires 5-click guard handler");
             Assert(xaml.Contains("Tự động bù trừ tọa độ các tool khác có trong job", StringComparison.Ordinal), "OriginTrainWindow.xaml has exact checkbox label");
         }
 
@@ -484,6 +485,38 @@ public static class OriginTemplateJobTest
                         Assert(cfgOn.Calipers[0].SearchRoi.X == 220 && cfgOn.Calipers[0].SearchRoi.Y == 240,
                             "Second Save does not double-compensate");
                         Assert(vmOn.LastCompensatedToolItemsCount == 0, "Second Save reports 0 compensated items");
+                    }
+
+                    // Case D: Kiểm chứng cơ chế bảo vệ click 5 lần mới check được (tránh click nhầm)
+                    var cfgGuard = BuildTestConfig();
+                    using (var vmGuard = new OriginTrainViewModel(sampleMat, sampleMat, cfgGuard.Origin, tempDir, null, cfgGuard))
+                    {
+                        Assert(vmGuard.AutoCompensateOtherTools == false, "Guard starts unchecked");
+                        for (int click = 1; click <= 4; click++)
+                        {
+                            bool state = vmGuard.HandleAutoCompensateUserClick();
+                            Assert(state == false && vmGuard.AutoCompensateOtherTools == false,
+                                $"Click {click}/5 must remain unchecked");
+                            Assert(vmGuard.AutoCompensateClickCount == click,
+                                $"Click {click}/5 count == {click}");
+                            Assert(vmGuard.AutoCompensateCheckboxLabel.Contains($"({click}/5)", StringComparison.Ordinal),
+                                $"Click {click}/5 label shows progress ({click}/5)");
+                        }
+
+                        // Click lần thứ 5 => bật thành công
+                        bool state5 = vmGuard.HandleAutoCompensateUserClick();
+                        Assert(state5 == true && vmGuard.AutoCompensateOtherTools == true, "Click 5/5 checks the checkbox");
+                        Assert(vmGuard.AutoCompensateClickCount == 0, "Click count resets to 0 after checking");
+                        Assert(!vmGuard.AutoCompensateCheckboxLabel.Contains("/5", StringComparison.Ordinal), "Label clears progress after checking");
+
+                        // Khi đang bật => click 1 lần tắt ngay lập tức
+                        bool stateOff = vmGuard.HandleAutoCompensateUserClick();
+                        Assert(stateOff == false && vmGuard.AutoCompensateOtherTools == false, "1 click while checked unchecks immediately");
+                        Assert(vmGuard.AutoCompensateClickCount == 0, "Click count stays 0 after unchecking");
+
+                        // Chu kỳ bật lại vẫn yêu cầu đủ 5 lần click
+                        Assert(vmGuard.HandleAutoCompensateUserClick() == false && vmGuard.AutoCompensateClickCount == 1,
+                            "Re-enabling again requires 5 clicks (click 1/5 stays unchecked)");
                     }
                 }
                 catch (Exception ex)

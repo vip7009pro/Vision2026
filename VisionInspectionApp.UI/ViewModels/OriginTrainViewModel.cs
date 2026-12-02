@@ -70,6 +70,9 @@ namespace VisionInspectionApp.UI.ViewModels
         [ObservableProperty]
         private bool _lockOriginCenter = true;
 
+        public const int AutoCompensateRequiredClicks = 5;
+        private int _autoCompensateClickCount;
+
         /// <summary>
         /// Mặc định false (unchecked) để đảm bảo tương thích ngược.
         /// Khi bật: tự động bù trừ (tịnh tiến + xoay) tọa độ của toàn bộ các tool khác trong Job
@@ -77,6 +80,47 @@ namespace VisionInspectionApp.UI.ViewModels
         /// </summary>
         [ObservableProperty]
         private bool _autoCompensateOtherTools = false;
+
+        /// <summary>Số lần user đã click để mở khóa bật checkbox (cần đủ 5 lần mới bật).</summary>
+        public int AutoCompensateClickCount => _autoCompensateClickCount;
+
+        public string AutoCompensateCheckboxLabel =>
+            !AutoCompensateOtherTools && _autoCompensateClickCount > 0
+                ? $"Tự động bù trừ tọa độ các tool khác có trong job ({_autoCompensateClickCount}/{AutoCompensateRequiredClicks})"
+                : "Tự động bù trừ tọa độ các tool khác có trong job";
+
+        partial void OnAutoCompensateOtherToolsChanged(bool value)
+        {
+            _autoCompensateClickCount = 0;
+            OnPropertyChanged(nameof(AutoCompensateClickCount));
+            OnPropertyChanged(nameof(AutoCompensateCheckboxLabel));
+        }
+
+        /// <summary>
+        /// Xử lý click của người dùng lên checkbox:
+        /// - Khi đang tắt: cần click đủ 5 lần mới bật (đề phòng click nhầm).
+        /// - Khi đang bật: click 1 lần để tắt ngay lập tức.
+        /// </summary>
+        public bool HandleAutoCompensateUserClick()
+        {
+            if (AutoCompensateOtherTools)
+            {
+                AutoCompensateOtherTools = false;
+                return false;
+            }
+
+            _autoCompensateClickCount++;
+            if (_autoCompensateClickCount >= AutoCompensateRequiredClicks)
+            {
+                _autoCompensateClickCount = 0;
+                AutoCompensateOtherTools = true;
+                return true;
+            }
+
+            OnPropertyChanged(nameof(AutoCompensateClickCount));
+            OnPropertyChanged(nameof(AutoCompensateCheckboxLabel));
+            return false;
+        }
 
         /// <summary>
         /// Số lượng phần tử (ROI/điểm) của các tool khác đã được bù trừ trong lần lưu gần nhất.
