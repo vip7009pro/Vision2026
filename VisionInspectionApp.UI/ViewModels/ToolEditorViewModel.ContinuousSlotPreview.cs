@@ -640,24 +640,6 @@ public sealed partial class ToolEditorViewModel
         LoadRecentSlotPreviewItem(currentItem, selectedIdx, resolvedIdx, autoFit, isPinnedNg);
     }
 
-    private void RefreshDisplayedRecentSlotOverlays()
-    {
-        var currentItem = _displayedRecentSlotItem;
-        if (currentItem?.Result == null)
-        {
-            return;
-        }
-
-        int w = currentItem.OriginalImageWidth > 0
-            ? currentItem.OriginalImageWidth
-            : (RecentSlotPreviewImage is BitmapSource bmp ? bmp.PixelWidth : 0);
-        int h = currentItem.OriginalImageHeight > 0
-            ? currentItem.OriginalImageHeight
-            : (RecentSlotPreviewImage is BitmapSource bmp2 ? bmp2.PixelHeight : 0);
-
-        RecentSlotOverlayItems = BuildOverlaysForHistoricalResult(currentItem.Result, w, h);
-    }
-
     private void LoadRecentSlotPreviewItem(
         RecentPartInspectionSlotItem? item,
         int selectedSlotIndex,
@@ -1066,42 +1048,6 @@ public sealed partial class ToolEditorViewModel
 
     private List<OverlayItem> BuildOverlaysForHistoricalResult(InspectionResult result, int imageWidth, int imageHeight)
     {
-        var dst = new List<OverlayItem>();
-        if (result == null)
-        {
-            return dst;
-        }
-
-        var prevRun = _overlayRunOverride;
-        var prevW = _overlayWidthOverride;
-        var prevH = _overlayHeightOverride;
-        try
-        {
-            _overlayRunOverride = result;
-            _overlayWidthOverride = imageWidth;
-            _overlayHeightOverride = imageHeight;
-
-            bool showRois = ShowRoisInSelectedPreview && ShowRoisInFinalPreview;
-            if (showRois)
-            {
-                AddConfigRois(dst);
-            }
-
-            BuildFinalOverlayFromRunWithConfigCore(
-                result,
-                dst,
-                showRois: showRois,
-                includeLiveFallback: false,
-                imageWidth: imageWidth,
-                imageHeight: imageHeight);
-        }
-        finally
-        {
-            _overlayRunOverride = prevRun;
-            _overlayWidthOverride = prevW;
-            _overlayHeightOverride = prevH;
-        }
-
-        return dst;
+        return RecentSlotOverlayBuilder.Build(result, _config, imageWidth, imageHeight);
     }
 }

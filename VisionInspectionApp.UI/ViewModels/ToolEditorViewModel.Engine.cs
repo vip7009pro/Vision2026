@@ -318,10 +318,7 @@ namespace VisionInspectionApp.UI.ViewModels
             };
         }
     
-        private InspectionResult? _overlayRunOverride;
-        private int _overlayWidthOverride;
-        private int _overlayHeightOverride;
-        private InspectionResult? ActiveOverlayRun => _overlayRunOverride ?? _lastRun;
+        private InspectionResult? ActiveOverlayRun => _lastRun;
 
         private void BuildFinalOverlayFromRunWithConfig(InspectionResult run, List<OverlayItem> dst)
         {
@@ -404,119 +401,10 @@ namespace VisionInspectionApp.UI.ViewModels
                     }
     
                     AddAngleArc(dst, a.Intersection.X, a.Intersection.Y, a.ADir.X, a.ADir.Y, a.BDir.X, a.BDir.Y, radius: 35.0, stroke: a.Pass ? Brushes.Lime : Brushes.Red);
-                    dst.Add(new OverlayPointItem { X = a.Intersection.X, Y = a.Intersection.Y, Radius = 3.0, Stroke = a.Pass ? Brushes.Lime : Brushes.Red, Label = $"{a.Name}: {a.ValueDeg:0.###}∩┐╜" });
+                    dst.Add(new OverlayPointItem { X = a.Intersection.X, Y = a.Intersection.Y, Radius = 3.0, Stroke = a.Pass ? Brushes.Lime : Brushes.Red, Label = $"{a.Name}: {a.ValueDeg:0.###}°" });
                 }
             }
     
-            if (_config is null)
-            {
-                return;
-            }
-    
-            foreach (var b in _config.BlobDetections)
-            {
-                if (b.InspectRoi.Width <= 0 || b.InspectRoi.Height <= 0)
-                {
-                    continue;
-                }
-    
-                var r = run.BlobDetections.FirstOrDefault(x => string.Equals(x.Name, b.Name, StringComparison.OrdinalIgnoreCase));
-                if (r is null)
-                {
-                    continue;
-                }
-    
-                var strokeColor = r.Pass ? Brushes.LimeGreen : Brushes.Crimson;
-
-                if (r.Blobs is null || r.Blobs.Count == 0)
-                {
-                    continue;
-                }
-    
-                var n = Math.Min(r.Blobs.Count, MaxBlobOverlayCount);
-                for (var i = 0; i < n; i++)
-                {
-                    var bi = r.Blobs[i];
-                    var br = bi.BoundingBox;
-                    var blobColor = (r.InvalidSizeBlobIndices != null && r.InvalidSizeBlobIndices.Contains(i)) ? Brushes.Crimson : strokeColor;
-                    if (br.Width > 0 && br.Height > 0)
-                    {
-                        dst.Add(new OverlayRectItem
-                        {
-                            X = br.X,
-                            Y = br.Y,
-                            Width = br.Width,
-                            Height = br.Height,
-                            Angle = bi.Angle,
-                            Stroke = blobColor,
-                            Label = string.Empty
-                        });
-                    }
-    
-                    dst.Add(new OverlayPointItem { X = bi.Centroid.X, Y = bi.Centroid.Y, Radius = 3.0, Stroke = blobColor, Label = string.Empty });
-                }
-
-                if (r.MeasuredMinDistance.HasValue &&
-                    r.MinDistBlobAIndex.HasValue && r.MinDistBlobBIndex.HasValue &&
-                    r.MinDistBlobAIndex.Value >= 0 && r.MinDistBlobAIndex.Value < r.Blobs.Count &&
-                    r.MinDistBlobBIndex.Value >= 0 && r.MinDistBlobBIndex.Value < r.Blobs.Count &&
-                    b.MinBlobDistance > 0)
-                {
-                    var biA = r.Blobs[r.MinDistBlobAIndex.Value];
-                    var biB = r.Blobs[r.MinDistBlobBIndex.Value];
-                    var lineBrush = r.MeasuredMinDistance.Value >= b.MinBlobDistance ? Brushes.LimeGreen : Brushes.Crimson;
-                    dst.Add(new OverlayLineItem
-                    {
-                        X1 = biA.Centroid.X,
-                        Y1 = biA.Centroid.Y,
-                        X2 = biB.Centroid.X,
-                        Y2 = biB.Centroid.Y,
-                        Stroke = lineBrush,
-                        StrokeThickness = 1.5,
-                        Label = $"{r.MeasuredMinDistance.Value:0.##} {Blob_DistanceUnitText}"
-                    });
-                }
-            }
-    
-            foreach (var sc in _config.SurfaceCompares)
-            {
-                if (sc.InspectRoi.Width <= 0 || sc.InspectRoi.Height <= 0)
-                {
-                    continue;
-                }
-    
-                var r = run.SurfaceCompares.FirstOrDefault(x => string.Equals(x.Name, sc.Name, StringComparison.OrdinalIgnoreCase));
-                if (r is null)
-                {
-                    continue;
-                }
-    
-                var scLabelPos = TransformPose(new Point2d(sc.InspectRoi.X, sc.InspectRoi.Y), originTeach, originFound, originAngleDeg);
-                dst.Add(new OverlayPointItem { X = scLabelPos.X + 2, Y = scLabelPos.Y + 2, Radius = 1.0, Stroke = Brushes.DeepSkyBlue, Label = $"{sc.Name}: {r.Count} / {r.MaxArea:0}" });
-                if (r.Defects is null || r.Defects.Count == 0)
-                {
-                    continue;
-                }
-    
-                var n = Math.Min(r.Defects.Count, MaxBlobOverlayCount);
-                for (var i = 0; i < n; i++)
-                {
-                    var d = r.Defects[i];
-                    var br = d.BoundingBox;
-                    if (br.Width > 0 && br.Height > 0)
-                    {
-                        dst.Add(CreateRotatedRoi(br, Brushes.DeepSkyBlue, string.Empty));
-                    }
-    
-                    dst.Add(new OverlayPointItem { X = d.Centroid.X, Y = d.Centroid.Y, Radius = 3.0, Stroke = Brushes.DeepSkyBlue, Label = string.Empty });
-                }
-    
-                if (r.Defects.Count > MaxBlobOverlayCount)
-                {
-                    dst.Add(new OverlayPointItem { X = scLabelPos.X + 2, Y = scLabelPos.Y + 16, Radius = 1.0, Stroke = Brushes.DeepSkyBlue, Label = $"+{r.Defects.Count - MaxBlobOverlayCount}" });
-                }
-            }
-
             if (!includeLiveFallback)
             {
                 return;
@@ -3837,7 +3725,6 @@ namespace VisionInspectionApp.UI.ViewModels
             }
             _finalPreviewDirty = true;
             RefreshPreviews();
-            RefreshDisplayedRecentSlotOverlays();
             RaiseToolPropertyPanelsChanged();
         }
     
@@ -7463,7 +7350,7 @@ namespace VisionInspectionApp.UI.ViewModels
     
                 if (!a.Found)
                 {
-                    dst.Add(new OverlayPointItem { X = 12, Y = 12, Radius = 1.0, Stroke = a.Pass ? Brushes.Lime : Brushes.Red, Label = $"{a.Name}: {a.ValueDeg:0.###}∩┐╜" });
+                    dst.Add(new OverlayPointItem { X = 12, Y = 12, Radius = 1.0, Stroke = a.Pass ? Brushes.Lime : Brushes.Red, Label = $"{a.Name}: {a.ValueDeg:0.###}°" });
                     continue;
                 }
     
@@ -7472,7 +7359,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 dst.Add(new OverlayLineItem { X1 = a.Intersection.X, Y1 = a.Intersection.Y, X2 = a.Intersection.X + a.ADir.X * len, Y2 = a.Intersection.Y + a.ADir.Y * len, Stroke = Brushes.MediumPurple, Label = a.LineA });
                 dst.Add(new OverlayLineItem { X1 = a.Intersection.X, Y1 = a.Intersection.Y, X2 = a.Intersection.X + a.BDir.X * len, Y2 = a.Intersection.Y + a.BDir.Y * len, Stroke = Brushes.Gold, Label = a.LineB });
                 AddAngleArc(dst, a.Intersection.X, a.Intersection.Y, a.ADir.X, a.ADir.Y, a.BDir.X, a.BDir.Y, radius: 35.0, stroke: a.Pass ? Brushes.Lime : Brushes.Red);
-                dst.Add(new OverlayPointItem { X = a.Intersection.X, Y = a.Intersection.Y, Radius = 3.0, Stroke = a.Pass ? Brushes.Lime : Brushes.Red, Label = $"{a.Name}: {a.ValueDeg:0.###}∩┐╜" });
+                dst.Add(new OverlayPointItem { X = a.Intersection.X, Y = a.Intersection.Y, Radius = 3.0, Stroke = a.Pass ? Brushes.Lime : Brushes.Red, Label = $"{a.Name}: {a.ValueDeg:0.###}°" });
             }
     
             if (run.SurfaceCompares is not null)
@@ -7480,6 +7367,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 foreach (var sc in run.SurfaceCompares)
                 {
                     var stroke = sc.Pass ? Brushes.Lime : Brushes.Red;
+                    var defectThick = sc.Pass ? 2.0 : 2.8;
                     var status = sc.Pass ? "OK" : "NG";
                     if (sc.Defects is not null && sc.Defects.Count > 0)
                     {
@@ -7490,31 +7378,87 @@ namespace VisionInspectionApp.UI.ViewModels
                             var r = d.BoundingBox;
                             if (r.Width > 0 && r.Height > 0)
                             {
-                                dst.Add(new OverlayRectItem { X = r.X, Y = r.Y, Width = r.Width, Height = r.Height, Stroke = stroke, StrokeThickness = 2.0, Angle = d.Angle, Label = string.Empty });
+                                dst.Add(new OverlayRectItem { X = r.X, Y = r.Y, Width = r.Width, Height = r.Height, Stroke = stroke, StrokeThickness = defectThick, Angle = d.Angle, Label = string.Empty });
                             }
                         }
                     }
-    
-                    var lx = 12.0;
-                    var ly = 12.0;
+
+                    Roi? effectiveRoi = null;
                     if (config is not null)
                     {
                         var scDef = config.SurfaceCompares.FirstOrDefault(x => string.Equals(x.Name, sc.Name, StringComparison.OrdinalIgnoreCase));
-                        if (scDef is not null && scDef.InspectRoi.Width > 0 && scDef.InspectRoi.Height > 0)
+                        if (scDef is not null)
                         {
-                            if (run.Origin is not null)
+                            effectiveRoi = (scDef.InspectRoi.Width > 0 && scDef.InspectRoi.Height > 0)
+                                ? scDef.InspectRoi
+                                : ((scDef.TemplateRoi.Width > 0 && scDef.TemplateRoi.Height > 0) ? scDef.TemplateRoi : null);
+                        }
+                    }
+
+                    var lx = 12.0;
+                    var ly = 12.0;
+                    if (effectiveRoi is not null && config is not null)
+                    {
+                        Point2d centerTeach = new(effectiveRoi.X + effectiveRoi.Width / 2.0, effectiveRoi.Y + effectiveRoi.Height / 2.0);
+                        Point2d topLeftPos;
+                        if (run.Origin is not null)
+                        {
+                            Point2d originTeach;
+                            if (config.Origin.WorldPosition.X != 0 || config.Origin.WorldPosition.Y != 0)
                             {
-                                var originTeach = new Point2d(config.Origin.WorldPosition.X, config.Origin.WorldPosition.Y);
-                                var tr = TransformPose(new Point2d(scDef.InspectRoi.X, scDef.InspectRoi.Y), originTeach, run.Origin.Position, run.Origin.AngleDeg);
-                                lx = tr.X + 2;
-                                ly = tr.Y + 2;
+                                originTeach = new Point2d(config.Origin.WorldPosition.X, config.Origin.WorldPosition.Y);
+                            }
+                            else if (config.Origin.TemplateRoi.Width > 0 && config.Origin.TemplateRoi.Height > 0)
+                            {
+                                originTeach = new Point2d(config.Origin.TemplateRoi.X + config.Origin.TemplateRoi.Width / 2.0, config.Origin.TemplateRoi.Y + config.Origin.TemplateRoi.Height / 2.0);
                             }
                             else
                             {
-                                lx = scDef.InspectRoi.X + 2;
-                                ly = scDef.InspectRoi.Y + 2;
+                                originTeach = new Point2d(config.Origin.SearchRoi.X + config.Origin.SearchRoi.Width / 2.0, config.Origin.SearchRoi.Y + config.Origin.SearchRoi.Height / 2.0);
+                            }
+
+                            var mr = run.Origin.MatchRect;
+                            var originFound = (mr.Width > 0 && mr.Height > 0)
+                                ? new Point2d(mr.X + mr.Width / 2.0, mr.Y + mr.Height / 2.0)
+                                : run.Origin.Position;
+                            topLeftPos = TransformPose(new Point2d(effectiveRoi.X, effectiveRoi.Y), originTeach, originFound, run.Origin.AngleDeg);
+                            if (!sc.Pass && (sc.Defects is null || sc.Defects.Count == 0))
+                            {
+                                var centerFound = TransformPose(centerTeach, originTeach, originFound, run.Origin.AngleDeg);
+                                dst.Add(new OverlayRectItem
+                                {
+                                    X = (int)Math.Round(centerFound.X - effectiveRoi.Width / 2.0),
+                                    Y = (int)Math.Round(centerFound.Y - effectiveRoi.Height / 2.0),
+                                    Width = effectiveRoi.Width,
+                                    Height = effectiveRoi.Height,
+                                    Angle = effectiveRoi.Angle + run.Origin.AngleDeg,
+                                    Stroke = Brushes.Red,
+                                    StrokeThickness = 2.5,
+                                    Label = string.Empty
+                                });
                             }
                         }
+                        else
+                        {
+                            topLeftPos = new Point2d(effectiveRoi.X, effectiveRoi.Y);
+                            if (!sc.Pass && (sc.Defects is null || sc.Defects.Count == 0))
+                            {
+                                dst.Add(new OverlayRectItem
+                                {
+                                    X = effectiveRoi.X,
+                                    Y = effectiveRoi.Y,
+                                    Width = effectiveRoi.Width,
+                                    Height = effectiveRoi.Height,
+                                    Angle = effectiveRoi.Angle,
+                                    Stroke = Brushes.Red,
+                                    StrokeThickness = 2.5,
+                                    Label = string.Empty
+                                });
+                            }
+                        }
+
+                        lx = topLeftPos.X + 2;
+                        ly = topLeftPos.Y + 2;
                     }
     
                     dst.Add(new OverlayPointItem { X = lx, Y = ly, Radius = 1.0, Stroke = stroke, Label = $"{sc.Name} [{status}]: S\u1ed1 l\u1ed7i: {sc.Count}, S.L\u1edbn nh\u1ea5t: {sc.MaxArea:0}" });
@@ -8222,11 +8166,11 @@ namespace VisionInspectionApp.UI.ViewModels
                     }
     
                     AddAngleArc(dst, a.Intersection.X, a.Intersection.Y, a.ADir.X, a.ADir.Y, a.BDir.X, a.BDir.Y, radius: 35.0, stroke: a.Pass ? Brushes.Lime : Brushes.Red);
-                    dst.Add(new OverlayPointItem { X = a.Intersection.X, Y = a.Intersection.Y, Radius = 3.0, Stroke = a.Pass ? Brushes.Lime : Brushes.Red, Label = $"{a.Name}: {a.ValueDeg:0.###}∩┐╜" });
+                    dst.Add(new OverlayPointItem { X = a.Intersection.X, Y = a.Intersection.Y, Radius = 3.0, Stroke = a.Pass ? Brushes.Lime : Brushes.Red, Label = $"{a.Name}: {a.ValueDeg:0.###}°" });
                 }
                 else
                 {
-                    dst.Add(new OverlayPointItem { X = 12, Y = 12, Radius = 1.0, Stroke = a.Pass ? Brushes.Lime : Brushes.Red, Label = $"{a.Name}: {a.ValueDeg:0.###}∩┐╜" });
+                    dst.Add(new OverlayPointItem { X = 12, Y = 12, Radius = 1.0, Stroke = a.Pass ? Brushes.Lime : Brushes.Red, Label = $"{a.Name}: {a.ValueDeg:0.###}°" });
                 }
     
                 return;
@@ -9733,8 +9677,8 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 var ip = new System.Windows.Point(lb.P1.X, lb.P1.Y);
                 var dir = new System.Windows.Point(lb.P2.X - lb.P1.X, lb.P2.Y - lb.P1.Y);
-                var previewW = _overlayWidthOverride > 0 ? _overlayWidthOverride : _lastPreviewImageWidth;
-                var previewH = _overlayHeightOverride > 0 ? _overlayHeightOverride : _lastPreviewImageHeight;
+                var previewW = _lastPreviewImageWidth;
+                var previewH = _lastPreviewImageHeight;
                 if (previewW > 0 && previewH > 0 && TryClipInfiniteLineToImage(ip, dir, previewW, previewH, out var p1, out var p2))
                 {
                     dst.Add(new OverlayLineItem { X1 = p1.X, Y1 = p1.Y, X2 = p2.X, Y2 = p2.Y, Stroke = Brushes.Gold, StrokeThickness = 1.5, Label = $"{lb.Name} (Inf)" });

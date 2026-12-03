@@ -59,8 +59,9 @@ public static class ToolEditorContinuousSlotPreviewTests
         Test_19_RightSlotPreview_OkSlot_OriginalQualityShowsFullRes();
         Test_20_RightSlotPreview_LargeOkSlot_AsyncJpegCompression_OriginalQualityShowsFullRes();
         Test_21_RightSlotPreview_LargeOkSlotFromFile_OriginalQualityReloadsFromSourceFile();
+        Test_22_RecentSlotOverlayBuilder_AllTools_NoConfigRois_MeaningfulRedErrorOverlays();
 
-        Console.WriteLine("✅ ALL 21 TOOL EDITOR CONTINUOUS SLOT PREVIEW & PIN TESTS PASSED!");
+        Console.WriteLine("✅ ALL 22 TOOL EDITOR CONTINUOUS SLOT PREVIEW & PIN TESTS PASSED!");
         Console.WriteLine("=========================================================\n");
     }
 
@@ -970,24 +971,32 @@ public static class ToolEditorContinuousSlotPreviewTests
                 "Phải có overlay SegmentLineDistance SLD1");
             Assert(overlays.OfType<OverlayLineItem>().Any(l => l.Label == "L2 (Inf)"),
                 "Phải có overlay đường vô hạn của SegmentLineDistance theo kích thước ảnh lịch sử");
-            Assert(overlays.OfType<OverlayPointItem>().Any(p => p.Label != null && p.Label.StartsWith("Ang1:")),
-                "Phải có overlay Angle Ang1");
-            Assert(overlays.OfType<OverlayRectItem>().Any(r => r.Width == 20 && r.Height == 20),
-                "Phải có overlay bounding box của BlobDetection");
-            Assert(overlays.OfType<OverlayRectItem>().Any(r => r.X == 500 && r.Y == 270 && r.Width == 15),
-                "Phải có overlay khuyết tật SurfaceCompare");
+            Assert(overlays.OfType<OverlayPointItem>().Any(p => p.Label != null && p.Label.StartsWith("Ang1:") && p.Label.Contains("°") && !p.Label.Contains("∩┐╜")),
+                "Phải có overlay Angle Ang1 dùng ký tự độ ° chuẩn");
+            Assert(overlays.OfType<OverlayRectItem>().Any(r => r.Width == 20 && r.Height == 20 && ReferenceEquals(r.Stroke, Brushes.Red)),
+                "Phải có overlay viền đỏ bounding box của BlobDetection NG");
 
-            // Kiểm tra Origin ROI (Origin T) dùng pose lịch sử (170,170 -> X=140,Y=140) chứ KHÔNG dùng pose live (500,500)
-            var originTemplateRoi = overlays.OfType<OverlayRectItem>().FirstOrDefault(r => r.Label != null && r.Label.StartsWith("Origin T", StringComparison.OrdinalIgnoreCase));
-            Assert(originTemplateRoi != null && Math.Abs(originTemplateRoi.X - 140) <= 1 && Math.Abs(originTemplateRoi.Y - 140) <= 1,
-                $"Origin T ROI phải bám theo pose lịch sử (X≈140,Y≈140), thực tế: {originTemplateRoi?.X},{originTemplateRoi?.Y}");
+            // SurfaceCompare NG chỉ vẽ đúng khung màu Đỏ tại vị trí lỗi (tuyệt đối không vẽ trùng DeepSkyBlue đè lên)
+            var scDefectRects = overlays.OfType<OverlayRectItem>()
+                .Where(r => r.X == 500 && r.Y == 270 && r.Width == 15 && r.Height == 12)
+                .ToList();
+            Assert(scDefectRects.Count == 1 && ReferenceEquals(scDefectRects[0].Stroke, Brushes.Red),
+                $"Khuyết tật SurfaceCompare phải chỉ vẽ 1 khung Brushes.Red (không vẽ trùng DeepSkyBlue), count={scDefectRects.Count}, stroke={scDefectRects.FirstOrDefault()?.Stroke}");
+            Assert(!overlays.OfType<OverlayPointItem>().Any(p => ReferenceEquals(p.Stroke, Brushes.DeepSkyBlue) && Math.Abs(p.X - 507.5) < 1 && Math.Abs(p.Y - 276.0) < 1),
+                "Không được vẽ chấm tròn DeepSkyBlue đè lên tâm lỗi SurfaceCompare");
 
-            // Bỏ ShowRoisInSelectedPreview -> các ROI cấu hình biến mất ngay trên preview 20 nấc, vẫn giữ kết quả
-            vm.ShowRoisInSelectedPreview = false;
-            Assert(!vm.RecentSlotOverlayItems.OfType<OverlayRectItem>().Any(r => r.Label != null && r.Label.StartsWith("Origin T", StringComparison.OrdinalIgnoreCase)),
-                "Khi tắt Show ROI, preview 20 nấc phải ẩn ROI cấu hình tương đương preview bên trái");
-            Assert(vm.RecentSlotOverlayItems.OfType<OverlayPointItem>().Any(p => p.Label != null && p.Label.Contains("Origin:")),
-                "Khi tắt Show ROI, preview 20 nấc vẫn phải giữ overlay kết quả");
+            // Kiểm tra nhãn SurfaceCompare đặt theo pose lịch sử (380+100=480, 150+100=250) chứ KHÔNG theo live pose (500,500)
+            var scLabel = overlays.OfType<OverlayPointItem>().FirstOrDefault(p => p.Label != null && p.Label.StartsWith("SC1 [NG]:"));
+            Assert(scLabel != null && Math.Abs(scLabel.X - 484) <= 2 && Math.Abs(scLabel.Y - 254) <= 2 && ReferenceEquals(scLabel.Stroke, Brushes.Red),
+                $"Nhãn SurfaceCompare NG phải màu đỏ và bám pose lịch sử (~484,254), thực tế: {scLabel?.X},{scLabel?.Y}, stroke={scLabel?.Stroke}");
+
+            // Preview 20 nấc KHÔNG hiển thị các ROI cấu hình (Origin S/T, P1 S, L1 S, B1 InspectRoi, SC1 InspectRoi) dù preview bên trái đang bật Show ROI
+            Assert(!overlays.OfType<OverlayRectItem>().Any(r => r.Label != null && (r.Label.StartsWith("Origin ", StringComparison.OrdinalIgnoreCase) || r.Label.StartsWith("P1 ", StringComparison.OrdinalIgnoreCase) || r.Label.StartsWith("L1 ", StringComparison.OrdinalIgnoreCase))),
+                "Preview 20 nấc không được vẽ ROI cấu hình như preview bên trái");
+            Assert(!overlays.OfType<OverlayRectItem>().Any(r => r.Width == 100 && r.Height == 100),
+                "Khi SurfaceCompare có lỗi cụ thể, không vẽ khung InspectRoi 100x100 che khuất");
+            Assert(!overlays.OfType<OverlayRectItem>().Any(r => r.Width == 80 && r.Height == 80),
+                "Khi BlobDetection có lỗi cụ thể, không vẽ khung InspectRoi 80x80 che khuất");
         }
         finally
         {
@@ -1332,6 +1341,136 @@ public static class ToolEditorContinuousSlotPreviewTests
             MatExtensions.UseOriginalQualityPreview = prevGlobalOriginal;
             try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch { }
         }
+
+        Console.WriteLine("PASSED");
+    }
+
+    private static void Test_22_RecentSlotOverlayBuilder_AllTools_NoConfigRois_MeaningfulRedErrorOverlays()
+    {
+        Console.Write("--- [22/22] Rà soát overlay toàn bộ tool ở preview 20 nấc: Ẩn ROI cấu hình, hiện kết quả & viền đỏ mọi lỗi NG... ");
+
+        var config = new VisionConfig
+        {
+            PixelsPerMm = 10.0,
+            Origin = new PointDefinition
+            {
+                Name = "Origin",
+                SearchRoi = new Roi { X = 10, Y = 10, Width = 180, Height = 180 },
+                TemplateRoi = new Roi { X = 40, Y = 40, Width = 60, Height = 60 },
+                WorldPosition = new Point2dModel { X = 70, Y = 70 }
+            },
+            DefectConfig = new DefectInspectionConfig
+            {
+                InspectRoi = new Roi { X = 25, Y = 25, Width = 90, Height = 90 }
+            }
+        };
+        config.Points.Add(new PointDefinition { Name = "P1", SearchRoi = new Roi { X = 110, Y = 30, Width = 44, Height = 44 } });
+        config.Lines.Add(new LineToolDefinition { Name = "L1", SearchRoi = new Roi { X = 200, Y = 40, Width = 77, Height = 31 } });
+        config.Calipers.Add(new CaliperDefinition { Name = "Cal1", SearchRoi = new Roi { X = 300, Y = 40, Width = 83, Height = 33 } });
+        config.CircleFinders.Add(new CircleFinderDefinition { Name = "CF1", SearchRoi = new Roi { X = 400, Y = 40, Width = 89, Height = 89 } });
+        config.LinePairDetections.Add(new LinePairDetectionDefinition { Name = "LPD1", SearchRoi = new Roi { X = 510, Y = 40, Width = 61, Height = 41 } });
+        config.EdgePairDetections.Add(new EdgePairDetectDefinition { Name = "EPD1", SearchRoi = new Roi { X = 580, Y = 40, Width = 63, Height = 43 } });
+        config.BlobDetections.Add(new BlobDetectionDefinition { Name = "Blob1", InspectRoi = new Roi { X = 50, Y = 220, Width = 111, Height = 111 }, MinBlobDistance = 20.0 });
+        config.SurfaceCompares.Add(new SurfaceCompareDefinition { Name = "SC1", InspectRoi = new Roi { X = 180, Y = 220, Width = 123, Height = 123 } });
+        config.SurfaceCompares.Add(new SurfaceCompareDefinition { Name = "SC_Zero", InspectRoi = new Roi { X = 320, Y = 220, Width = 127, Height = 127 } });
+        config.ContourCompares.Add(new ContourCompareDefinition { Name = "CC1", InspectRoi = new Roi { X = 460, Y = 220, Width = 131, Height = 131 } });
+        config.CodeDetections.Add(new CodeDetectionDefinition { Name = "QR1", SearchRoi = new Roi { X = 50, Y = 380, Width = 91, Height = 51 } });
+        config.Ocrs.Add(new OcrDefinition { Name = "OCR1", SearchRoi = new Roi { X = 170, Y = 380, Width = 97, Height = 47 } });
+        config.ColorDiffs.Add(new ColorDiffDefinition { Name = "Color1", InspectRoi = new Roi { X = 290, Y = 380, Width = 103, Height = 53 } });
+        config.ObjectCountings.Add(new ObjectCountingDefinition { Name = "OC1", SearchRoi = new Roi { X = 410, Y = 380, Width = 109, Height = 59 } });
+        config.TextNodes.Add(new TextNodeDefinition { Name = "Txt1", Text = "Lot OK", X = 15, Y = 550, DefaultColor = "#FF00FF00" });
+
+        // 1. Kịch bản OK toàn phần: KHÔNG được vẽ bất kỳ ROI cấu hình nào
+        var okResult = new InspectionResult { Pass = true };
+        okResult.Origin = new PointMatchResult("Origin", new Point2d(120, 110), new OpenCvSharp.Rect(90, 80, 60, 60), 0.99, 0.7, true, 0.0);
+        okResult.Points.Add(new PointMatchResult("P1", new Point2d(180, 90), new OpenCvSharp.Rect(160, 70, 40, 40), 0.95, 0.7, true, 0.0));
+        okResult.Lines.Add(new LineDetectResult("L1", new Point2d(250, 80), new Point2d(320, 80), 70.0, true));
+        okResult.Calipers.Add(new CaliperResult("Cal1", true, new List<CaliperEdgePoint> { new(350, 85, 25) }, new Point2d(350, 80), new Point2d(350, 120), 25.0));
+        okResult.CircleFinders.Add(new CircleFinderResult("CF1", true, new Point2d(450, 90), 28.0, 0.96));
+        okResult.LinePairDetections.Add(new LinePairDetectionResult("LPD1", true, new Point2d(540, 80), new Point2d(590, 80), new Point2d(540, 100), new Point2d(590, 100), 2.0, 2.0, 0.2, 0.2, true, new Point2d(565, 80), new Point2d(565, 100)));
+        okResult.EdgePairDetections.Add(new EdgePairDetectResult("EPD1", true, new Point2d(620, 80), new Point2d(670, 80), new Point2d(620, 105), new Point2d(670, 105), 2.5, 2.5, 0.2, 0.2, true, new Point2d(645, 80), new Point2d(645, 105), new List<CaliperEdgePoint>(), new List<CaliperEdgePoint>()));
+        okResult.EdgePairs.Add(new EdgePairResult("EP1", "L1", "Cal1", true, new Point2d(260, 80), new Point2d(310, 80), new Point2d(260, 110), new Point2d(310, 110), 3.0, 3.0, 0.2, 0.2, true, new Point2d(285, 80), new Point2d(285, 110)));
+        okResult.Diameters.Add(new DiameterResult("Dia1", "CF1", true, 5.6, 5.6, 0.2, 0.2, true, new Point2d(450, 90), 28.0));
+        okResult.Distances.Add(new DistanceCheckResult("Dist1", "Origin", "P1", 6.32, 6.3, 0.5, 0.5, true));
+        okResult.LineToLineDistances.Add(new SegmentDistanceResult("LLD1", "L1", "Cal1", 4.0, 4.0, 0.5, 0.5, true, new Point2d(280, 80), new Point2d(350, 80)));
+        okResult.PointToLineDistances.Add(new SegmentDistanceResult("PLD1", "P1", "L1", 1.5, 1.5, 0.5, 0.5, true, new Point2d(180, 90), new Point2d(250, 80)));
+        okResult.SegmentLineDistances.Add(new SegmentDistanceResult("SLD1", "L1", "Cal1", 3.0, 3.0, 0.5, 0.5, true, new Point2d(320, 80), new Point2d(350, 80)));
+        okResult.Angles.Add(new AngleResult("Ang1", "L1", "Cal1", 90.0, 90.0, 1.0, 1.0, true, true, new Point2d(350, 80), new Point2d(-1, 0), new Point2d(0, 1)));
+        okResult.BlobDetections.Add(new BlobDetectionResult("Blob1", 0, new List<BlobInfo>(), Pass: true));
+        okResult.SurfaceCompares.Add(new SurfaceCompareResult("SC1", 0, 0.0, new List<SurfaceCompareDefect>(), Pass: true));
+        okResult.SurfaceCompares.Add(new SurfaceCompareResult("SC_Zero", 0, 0.0, new List<SurfaceCompareDefect>(), Pass: true));
+        okResult.ContourCompares.Add(new ContourCompareResult("CC1", true, true, 0.01, 0.2, 0.1, 0.1, PassSegments: new List<ContourSegment> { new(new List<Point2d> { new(480, 260), new(520, 260) }, false) }));
+        okResult.CodeDetections.Add(new CodeDetectionResult("QR1", true, "OK-123", new OpenCvSharp.Rect(95, 415, 42, 22), 0.0, true, "OK-123"));
+        okResult.Ocrs.Add(new OcrResult("OCR1", true, "A12", new List<OpenCvSharp.Rect> { new(215, 415, 18, 22) }, 0.99, true, "A12", ""));
+        okResult.ColorDiffs.Add(new ColorDiffResult("Color1", true, 50, 0, 0, 50, 0, 0, 0.3, 3.0));
+        okResult.ObjectCountings.Add(new ObjectCountingResult("OC1", 1, 1, 1, 1, true, new List<DetectedObject> { new(0, new Point2d(460, 425), 0.0, 0.98, new OpenCvSharp.Rect(448, 413, 24, 24)) }));
+        okResult.CreatePoints.Add(new CreatePointResult("CP1", true, 140, 500));
+        okResult.CreateLines.Add(new CreateLineResult("CL1", true, 160, 500, 220, 500, 0.0, 60.0));
+        okResult.CreateRects.Add(new CreateRectResult("CR1", true, 240, 500, 32, 18, 0.0, RectAnchorPosition.MiddleCenter, 224, 491));
+        okResult.CreateCircles.Add(new CreateCircleResult("CCir1", true, 320, 500, 14.0));
+        okResult.Conditions.Add(new ConditionResult("Cond1", "Dist1 > 0", true, null));
+
+        var okOverlays = RecentSlotOverlayBuilder.Build(okResult, config, 800, 600);
+        var forbiddenConfigWidths = new[] { 180, 44, 77, 83, 89, 61, 63, 111, 123, 127, 131, 91, 97, 103, 109, 90 };
+        Assert(!okOverlays.OfType<OverlayRectItem>().Any(r => forbiddenConfigWidths.Contains(r.Width)),
+            "Khi mọi tool đều OK, preview 20 nấc tuyệt đối không được vẽ ROI cấu hình");
+        Assert(!okOverlays.OfType<OverlayRectItem>().Any(r => ReferenceEquals(r.Stroke, Brushes.Red)),
+            "Khi mọi tool đều OK, không được có khung viền đỏ NG");
+        Assert(okOverlays.OfType<OverlayLineItem>().Any(l => l.Label != null && l.Label.Contains("Dist1:")),
+            "Phải vẽ được khoảng cách gắn Origin -> P1");
+        Assert(okOverlays.OfType<OverlayPointItem>().Count(p => p.Label != null && p.Label.StartsWith("Ang1:") && p.Label.Contains("°") && !p.Label.Contains("∩┐╜")) == 1,
+            "Angle chỉ được vẽ 1 lần duy nhất với ký tự ° chuẩn");
+        Assert(okOverlays.OfType<OverlayTextItem>().Any(t => t.Text == "Lot OK"),
+            "Phải vẽ được TextNode");
+
+        // 2. Kịch bản NG toàn diện mọi tool: phải khoanh viền đỏ / thông báo đỏ rõ ràng tại đúng vùng lỗi theo pose lịch sử (+50, +40)
+        var ngResult = new InspectionResult { Pass = false };
+        ngResult.Origin = new PointMatchResult("Origin", new Point2d(120, 110), new OpenCvSharp.Rect(90, 80, 60, 60), 0.45, 0.7, false, 0.0);
+        ngResult.Points.Add(new PointMatchResult("P1", new Point2d(0, 0), default, 0.1, 0.7, false, 0.0));
+        ngResult.Lines.Add(new LineDetectResult("L1", default, default, 0.0, false));
+        ngResult.Calipers.Add(new CaliperResult("Cal1", false, new List<CaliperEdgePoint>(), default, default, 0.0));
+        ngResult.CircleFinders.Add(new CircleFinderResult("CF1", false, default, 0.0, 0.0));
+        ngResult.LinePairDetections.Add(new LinePairDetectionResult("LPD1", false, default, default, default, default, double.NaN, 2.0, 0.2, 0.2, false, default, default));
+        ngResult.EdgePairDetections.Add(new EdgePairDetectResult("EPD1", false, default, default, default, default, double.NaN, 2.5, 0.2, 0.2, false, default, default, new List<CaliperEdgePoint>(), new List<CaliperEdgePoint>()));
+        ngResult.EdgePairs.Add(new EdgePairResult("EP1", "L1", "Cal1", false, default, default, default, default, double.NaN, 3.0, 0.2, 0.2, false, default, default));
+        ngResult.Diameters.Add(new DiameterResult("Dia1", "CF1", false, double.NaN, 5.6, 0.2, 0.2, false, default, 0.0));
+        ngResult.Distances.Add(new DistanceCheckResult("Dist1", "Origin", "P1", double.NaN, 6.3, 0.5, 0.5, false));
+        ngResult.LineToLineDistances.Add(new SegmentDistanceResult("LLD1", "L1", "Cal1", double.NaN, 4.0, 0.5, 0.5, false, default, default));
+        ngResult.PointToLineDistances.Add(new SegmentDistanceResult("PLD1", "P1", "L1", double.NaN, 1.5, 0.5, 0.5, false, default, default));
+        ngResult.SegmentLineDistances.Add(new SegmentDistanceResult("SLD1", "L1", "Cal1", double.NaN, 3.0, 0.5, 0.5, false, default, default));
+        ngResult.Angles.Add(new AngleResult("Ang1", "L1", "Cal1", 92.5, 90.0, 1.0, 1.0, false, true, new Point2d(350, 80), new Point2d(-1, 0), new Point2d(0, 1)));
+        ngResult.BlobDetections.Add(new BlobDetectionResult("Blob1", 0, new List<BlobInfo>(), Pass: false, MaxAllowedBlobs: 0));
+        ngResult.SurfaceCompares.Add(new SurfaceCompareResult("SC1", 1, 85.0, new List<SurfaceCompareDefect> { new(new OpenCvSharp.Rect(240, 290, 19, 17), 0.0, new Point2d(249.5, 298.5), 85.0) }, Pass: false));
+        ngResult.SurfaceCompares.Add(new SurfaceCompareResult("SC_Zero", 0, 0.0, new List<SurfaceCompareDefect>(), Pass: false));
+        ngResult.ContourCompares.Add(new ContourCompareResult("CC1", false, false, 0.4, 8.5, 10.0, 10.0));
+        ngResult.CodeDetections.Add(new CodeDetectionResult("QR1", false, "", default, 0.0, false, "OK-123"));
+        ngResult.Ocrs.Add(new OcrResult("OCR1", false, "", new List<OpenCvSharp.Rect>(), 0.0, false, "A12", "Không đọc được"));
+        ngResult.ColorDiffs.Add(new ColorDiffResult("Color1", false, 80, 10, 10, 50, 0, 0, 12.4, 3.0));
+        ngResult.ObjectCountings.Add(new ObjectCountingResult("OC1", 0, 2, 2, 2, false, new List<DetectedObject>()));
+        ngResult.Defects = new DefectDetectionResult();
+        ngResult.Defects.Defects.Add(new DefectBlob(new OpenCvSharp.Rect(42, 46, 21, 13), 273.0, "WHITE"));
+        ngResult.Conditions.Add(new ConditionResult("Cond1", "Dist1 > 0", false, "Out"));
+
+        var ngOverlays = RecentSlotOverlayBuilder.Build(ngResult, config, 800, 600);
+        var redRects = ngOverlays.OfType<OverlayRectItem>().Where(r => ReferenceEquals(r.Stroke, Brushes.Red)).ToList();
+
+        // Kiểm tra các tool không tìm thấy / NG 0-defect đều được khoanh đỏ tại đúng SearchRoi/InspectRoi đã dịch pose (+50, +40)
+        int[] expectedRedWidths = { 60, 44, 77, 83, 89, 61, 63, 111, 19, 127, 131, 91, 97, 103, 109, 21 };
+        foreach (int w in expectedRedWidths)
+        {
+            Assert(redRects.Any(r => r.Width == w), $"Thiếu khung viền đỏ NG cho vùng/lỗi có Width={w}");
+        }
+
+        // Verify pose offset (+50, +40) được áp dụng cho khung đỏ OCR1 (170+50=220, 380+40=420)
+        var ocrFailRect = redRects.First(r => r.Width == 97);
+        Assert(ocrFailRect.X == 220 && ocrFailRect.Y == 420,
+            $"Khung đỏ OCR1 NG phải bám pose lịch sử (220, 420), thực tế: ({ocrFailRect.X}, {ocrFailRect.Y})");
+
+        // Không vẽ đoạn đo giả (0,0)-(0,0) cho các khoảng cách bị NaN
+        Assert(!ngOverlays.OfType<OverlayLineItem>().Any(l => l.X1 == 0 && l.Y1 == 0 && l.X2 == 0 && l.Y2 == 0),
+            "Khoảng cách bị NaN tuyệt đối không được vẽ đoạn (0,0)-(0,0)");
+        Assert(ngOverlays.OfType<OverlayPointItem>().Any(p => p.Label != null && p.Label.Contains("Dist1 [NG]") && ReferenceEquals(p.Stroke, Brushes.Red)),
+            "Khoảng cách Dist1 NaN phải có thông báo đỏ");
 
         Console.WriteLine("PASSED");
     }
