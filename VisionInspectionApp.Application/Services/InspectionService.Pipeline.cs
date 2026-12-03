@@ -880,63 +880,15 @@ public partial class InspectionService
                     padded.CopyTo(testCrop);
                 }
 
-                double alignDx = 0.0;
-                double alignDy = 0.0;
-                if (def.AutoAlign && def.AutoAlignMaxShiftPx > 0 && testCrop.Width > def.AutoAlignMaxShiftPx * 2 && testCrop.Height > def.AutoAlignMaxShiftPx * 2)
+                SurfaceCompareAlignResult alignResult = default;
+                if (def.AutoAlign && def.AutoAlignMaxShiftPx > 0)
                 {
-                    var shift = Math.Clamp(def.AutoAlignMaxShiftPx, 1, 30);
-                    var innerRect = new Rect(shift, shift, tplCrop.Width - shift * 2, tplCrop.Height - shift * 2);
-                    using var tplInner = new Mat(tplCrop, innerRect);
-                    using var matchRes = new Mat();
-                    Cv2.MatchTemplate(testCrop, tplInner, matchRes, TemplateMatchModes.SqDiffNormed);
-                    Cv2.MinMaxLoc(matchRes, out double minVal, out _, out Point minLoc, out _);
-
-                    // Confidence Guard: minVal > 0.45 indicates severe mismatch / missing content.
-                    // Skip translation in that case to prevent shifting the ROI into unrelated regions.
-                    if (minVal <= 0.45)
-                    {
-                        double subX = minLoc.X;
-                        double subY = minLoc.Y;
-
-                        if (def.SubPixelAlign && minLoc.X > 0 && minLoc.X < matchRes.Cols - 1)
-                        {
-                            float v0 = matchRes.At<float>(minLoc.Y, minLoc.X - 1);
-                            float v1 = matchRes.At<float>(minLoc.Y, minLoc.X);
-                            float v2 = matchRes.At<float>(minLoc.Y, minLoc.X + 1);
-                            float denom = 2.0f * (v0 - 2.0f * v1 + v2);
-                            if (Math.Abs(denom) > 1e-6f)
-                            {
-                                float delta = (v0 - v2) / denom;
-                                if (Math.Abs(delta) <= 0.75f) subX += delta;
-                            }
-                        }
-                        if (def.SubPixelAlign && minLoc.Y > 0 && minLoc.Y < matchRes.Rows - 1)
-                        {
-                            float v0 = matchRes.At<float>(minLoc.Y - 1, minLoc.X);
-                            float v1 = matchRes.At<float>(minLoc.Y, minLoc.X);
-                            float v2 = matchRes.At<float>(minLoc.Y + 1, minLoc.X);
-                            float denom = 2.0f * (v0 - 2.0f * v1 + v2);
-                            if (Math.Abs(denom) > 1e-6f)
-                            {
-                                float delta = (v0 - v2) / denom;
-                                if (Math.Abs(delta) <= 0.75f) subY += delta;
-                            }
-                        }
-
-                        double dx = subX - shift;
-                        double dy = subY - shift;
-                        if (Math.Abs(dx) > 1e-3 || Math.Abs(dy) > 1e-3)
-                        {
-                            using var M = new Mat(2, 3, MatType.CV_32FC1);
-                            M.Set(0, 0, 1.0f); M.Set(0, 1, 0.0f); M.Set(0, 2, (float)-dx);
-                            M.Set(1, 0, 0.0f); M.Set(1, 1, 1.0f); M.Set(1, 2, (float)-dy);
-                            using var alignedTest = new Mat();
-                            Cv2.WarpAffine(testCrop, alignedTest, M, testCrop.Size(), InterpolationFlags.Linear, BorderTypes.Replicate);
-                            alignedTest.CopyTo(testCrop);
-                            alignDx = dx;
-                            alignDy = dy;
-                        }
-                    }
+                    alignResult = SurfaceCompareAutoAligner.AlignInPlace(
+                        testCrop,
+                        tplCrop,
+                        def.AutoAlignMaxShiftPx,
+                        def.AutoAlignMaxAngleDeg,
+                        def.SubPixelAlign);
                 }
 
                 // Normalize lighting if enabled (adjust test crop mean & stddev toward template crop)
@@ -1156,61 +1108,8 @@ public partial class InspectionService
                     }
                 }
 
-                // Zero out out-of-bounds areas (when ROI clipped image border)
-                if (validCropRect.HasValue)
-                {
-                    using var validMask = new Mat(bw.Rows, bw.Cols, MatType.CV_8UC1, Scalar.Black);
-                    var vr = validCropRect.Value;
-                    if (vr.Width > 0 && vr.Height > 0)
-                    {
-                        using var subValid = new Mat(validMask, vr);
-                        subValid.SetTo(Scalar.White);
-                    }
-                    Cv2.BitwiseAnd(bw, validMask, bw);
-                }
-
-                // Zero out border strips replicated by AutoAlign WarpAffine (BorderTypes.Replicate),
-                // preventing artificial smeared border pixels from triggering false NG at ROI edges.
-                if (Math.Abs(alignDx) > 1e-3 || Math.Abs(alignDy) > 1e-3)
-                {
-                    if (alignDx > 1e-3)
-                    {
-                        int padX = Math.Min(bw.Cols, (int)Math.Ceiling(alignDx));
-                        if (padX > 0)
-                        {
-                            using var strip = new Mat(bw, new Rect(bw.Cols - padX, 0, padX, bw.Rows));
-                            strip.SetTo(Scalar.Black);
-                        }
-                    }
-                    else if (alignDx < -1e-3)
-                    {
-                        int padX = Math.Min(bw.Cols, (int)Math.Ceiling(-alignDx));
-                        if (padX > 0)
-                        {
-                            using var strip = new Mat(bw, new Rect(0, 0, padX, bw.Rows));
-                            strip.SetTo(Scalar.Black);
-                        }
-                    }
-
-                    if (alignDy > 1e-3)
-                    {
-                        int padY = Math.Min(bw.Rows, (int)Math.Ceiling(alignDy));
-                        if (padY > 0)
-                        {
-                            using var strip = new Mat(bw, new Rect(0, bw.Rows - padY, bw.Cols, padY));
-                            strip.SetTo(Scalar.Black);
-                        }
-                    }
-                    else if (alignDy < -1e-3)
-                    {
-                        int padY = Math.Min(bw.Rows, (int)Math.Ceiling(-alignDy));
-                        if (padY > 0)
-                        {
-                            using var strip = new Mat(bw, new Rect(0, 0, bw.Cols, padY));
-                            strip.SetTo(Scalar.Black);
-                        }
-                    }
-                }
+                // Zero out out-of-bounds areas and border regions replicated by AutoAlign WarpAffine (translation + rotation)
+                SurfaceCompareAutoAligner.ApplyValidAndBorderMask(bw, validCropRect, alignResult);
 
                 static Point[] RoiCornersInTemplateLocal(Roi subRoi, Roi tplRoi)
                 {
@@ -1344,16 +1243,21 @@ public partial class InspectionService
                     var cy = centroids.Get<double>(i, 1);
 
                     // Map local coordinates from straight patch back to global found image
-                    // (compensating both AutoAlign translation and TemplateRoi's own angle)
+                    // (compensating AutoAlign rigid 2D transform (dx, dy, dAngle) and TemplateRoi's own angle)
                     double totalAngleDeg = angleDeg + templateRoiTeach.Angle;
-                    var localCenterX = left + width / 2.0 + alignDx;
-                    var localCenterY = top + height / 2.0 + alignDy;
-                    var globalCenterForRect = MapToGlobal(new Point2d(localCenterX, localCenterY), templateRoiTeach.Width, templateRoiTeach.Height, centerFoundTpl, totalAngleDeg);
+                    double defectGlobalAngleDeg = totalAngleDeg + (alignResult.Applied ? alignResult.AngleDeg : 0.0);
+                    var localCenterInTest = alignResult.Applied
+                        ? alignResult.MapAlignedPointToSource(new Point2d(left + width / 2.0, top + height / 2.0), templateRoiTeach.Width, templateRoiTeach.Height)
+                        : new Point2d(left + width / 2.0, top + height / 2.0);
+                    var globalCenterForRect = MapToGlobal(localCenterInTest, templateRoiTeach.Width, templateRoiTeach.Height, centerFoundTpl, totalAngleDeg);
                     
                     var fullRect = new Rect((int)Math.Round(globalCenterForRect.X - width / 2.0), (int)Math.Round(globalCenterForRect.Y - height / 2.0), width, height);
-                    var centroid = MapToGlobal(new Point2d(cx + alignDx, cy + alignDy), templateRoiTeach.Width, templateRoiTeach.Height, centerFoundTpl, totalAngleDeg);
+                    var localCentroidInTest = alignResult.Applied
+                        ? alignResult.MapAlignedPointToSource(new Point2d(cx, cy), templateRoiTeach.Width, templateRoiTeach.Height)
+                        : new Point2d(cx, cy);
+                    var centroid = MapToGlobal(localCentroidInTest, templateRoiTeach.Width, templateRoiTeach.Height, centerFoundTpl, totalAngleDeg);
 
-                    defects.Add(new SurfaceCompareDefect(fullRect, totalAngleDeg, centroid, areaPx));
+                    defects.Add(new SurfaceCompareDefect(fullRect, defectGlobalAngleDeg, centroid, areaPx));
                 }
 
                 var pass = defects.Count >= def.MinCount && defects.Count <= def.MaxCount;

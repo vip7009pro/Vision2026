@@ -118,10 +118,10 @@ public static partial class RecentSlotOverlayBuilder
         // 13. Angles (vẽ 1 lần, ký tự ° chuẩn)
         RenderAngles(result, dst, imageWidth, imageHeight, AddNotice);
 
-        // 14. BlobDetections (không vẽ InspectRoi khi OK; khoanh đỏ blob lỗi hoặc vùng InspectRoi khi 0 blob NG)
+        // 14. BlobDetections (chỉ hiển thị NG đỏ + nhãn ngắn Tên (maxpx), bỏ qua OK và 0-blob NG khoanh vùng đỏ)
         RenderBlobDetections(result, config, dst, unitStr, hasOriginPose, originTeach, originFound, originAngleDeg, AddNotice);
 
-        // 15. SurfaceCompares (vẽ đúng khung đỏ tại d.BoundingBox, không vẽ ROI khi OK, khoanh đỏ vùng nếu 0-defect NG)
+        // 15. SurfaceCompares (chỉ hiển thị NG đỏ + nhãn ngắn Tên (maxpx), bỏ qua OK và 0-defect NG khoanh vùng đỏ)
         RenderSurfaceCompares(result, config, dst, hasOriginPose, originTeach, originFound, originAngleDeg, AddNotice);
 
         // 16. ContourCompares

@@ -347,6 +347,22 @@ namespace VisionInspectionApp.UI.ViewModels
             }
         }
 
+        public double SurfaceCompare_AutoAlignMaxAngleDeg
+        {
+            get => SelectedSurfaceCompareDef()?.AutoAlignMaxAngleDeg ?? 0.0;
+            set
+            {
+                var def = SelectedSurfaceCompareDef();
+                if (def is null) return;
+                var v = Math.Round(Math.Clamp(value, 0.0, 15.0), 2);
+                if (Math.Abs(def.AutoAlignMaxAngleDeg - v) < 1e-4) return;
+                def.AutoAlignMaxAngleDeg = v;
+                OnPropertyChanged(nameof(SurfaceCompare_AutoAlignMaxAngleDeg));
+                RefreshPreviews();
+                RequestAutoSave();
+            }
+        }
+
         public bool SurfaceCompare_SubPixelAlign
         {
             get => SelectedSurfaceCompareDef()?.SubPixelAlign ?? false;

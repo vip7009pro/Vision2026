@@ -41,6 +41,7 @@ public static class SurfaceCompareAndCaliperRoiTests
         Test_SurfaceCompare_RotatedTemplateRoi_DefectMappedToExactGlobalPosition();
         Test_SurfaceCompare_ClippedImageBorder_NoCrashNoFalseNg();
         Test_SurfaceCompare_DebugMaskThumbnailVisibility_SmallDefectOnLargeRoi();
+        SurfaceCompareRigidAutoAlignTests.RunTests();
 
         Console.WriteLine("=== [PASSED] All Surface Compare & Caliper ROI First Tests Completed Successfully! ===");
     }

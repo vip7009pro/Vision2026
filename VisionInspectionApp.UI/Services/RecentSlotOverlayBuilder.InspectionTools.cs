@@ -31,9 +31,14 @@ public static partial class RecentSlotOverlayBuilder
 
         foreach (var b in result.BlobDetections)
         {
+            if (b.Pass)
+            {
+                continue;
+            }
+
             var bDef = config?.BlobDetections?.FirstOrDefault(x => string.Equals(x.Name, b.Name, StringComparison.OrdinalIgnoreCase));
-            var statusColor = b.Pass ? LimeGreenBrush : RedBrush;
-            string status = b.Pass ? "OK" : "NG";
+            var stroke = RedBrush;
+            const double blobThick = 2.8;
 
             int blobCount = b.Blobs?.Count ?? 0;
             if (blobCount > 0 && b.Blobs != null)
@@ -43,10 +48,6 @@ public static partial class RecentSlotOverlayBuilder
                 {
                     var bi = b.Blobs[i];
                     var br = bi.BoundingBox;
-                    bool invalidSize = b.InvalidSizeBlobIndices != null && b.InvalidSizeBlobIndices.Contains(i);
-                    var blobStroke = (invalidSize || !b.Pass) ? RedBrush : LimeGreenBrush;
-                    double blobThick = (invalidSize || !b.Pass) ? 2.5 : 1.8;
-
                     if (br.Width > 0 && br.Height > 0)
                     {
                         dst.Add(new OverlayRectItem
@@ -56,48 +57,50 @@ public static partial class RecentSlotOverlayBuilder
                             Width = br.Width,
                             Height = br.Height,
                             Angle = bi.Angle,
-                            Stroke = blobStroke,
+                            Stroke = stroke,
                             StrokeThickness = blobThick,
                             Label = string.Empty
                         });
                     }
-
-                    dst.Add(new OverlayPointItem
+                    else
                     {
-                        X = bi.Centroid.X,
-                        Y = bi.Centroid.Y,
-                        Radius = 2.5,
-                        Stroke = blobStroke,
-                        Fill = blobStroke,
-                        Label = string.Empty
-                    });
+                        AddCross(dst, bi.Centroid.X, bi.Centroid.Y, 8.0, stroke, blobThick);
+                    }
                 }
 
                 if (b.MeasuredMinDistance.HasValue
                     && b.MinDistBlobAIndex.HasValue && b.MinDistBlobBIndex.HasValue
                     && b.MinDistBlobAIndex.Value >= 0 && b.MinDistBlobAIndex.Value < blobCount
                     && b.MinDistBlobBIndex.Value >= 0 && b.MinDistBlobBIndex.Value < blobCount
-                    && bDef is { MinBlobDistance: > 0 })
+                    && bDef is { MinBlobDistance: > 0 }
+                    && b.MeasuredMinDistance.Value < bDef.MinBlobDistance)
                 {
                     var biA = b.Blobs[b.MinDistBlobAIndex.Value];
                     var biB = b.Blobs[b.MinDistBlobBIndex.Value];
-                    bool distOk = b.MeasuredMinDistance.Value >= bDef.MinBlobDistance;
-                    DrawMeasurementSegment(dst, biA.Centroid, biB.Centroid, distOk ? LimeGreenBrush : RedBrush, distOk ? 1.8 : 2.5,
+                    DrawMeasurementSegment(dst, biA.Centroid, biB.Centroid, RedBrush, 2.5,
                         $"{b.MeasuredMinDistance.Value:0.##} {unitStr}");
                 }
             }
-            else if (!b.Pass && bDef?.InspectRoi is { Width: > 0, Height: > 0 } inspectRoi)
+            else if (bDef?.InspectRoi is { Width: > 0, Height: > 0 } inspectRoi)
             {
                 DrawFailedRoiBox(dst, inspectRoi, string.Empty, hasOriginPose, originTeach, originFound, originAngleDeg);
             }
 
+            double maxArea = b.Blobs is { Count: > 0 } ? b.Blobs.Max(bi => bi.Area) : 0.0;
+            string label = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} ({1:0}px)", b.Name, Math.Max(0.0, maxArea));
+
             if (TryGetTransformedRoiTopLeft(bDef?.InspectRoi, hasOriginPose, originTeach, originFound, originAngleDeg, out double lx, out double ly))
             {
-                addNotice($"{b.Name} [{status}]: {b.Count} blob", statusColor, lx, ly);
+                addNotice(label, stroke, lx, ly);
+            }
+            else if (blobCount > 0 && b.Blobs != null)
+            {
+                var first = b.Blobs[0];
+                addNotice(label, stroke, first.BoundingBox.X, Math.Max(4, first.BoundingBox.Y - 16));
             }
             else
             {
-                addNotice($"{b.Name} [{status}]: {b.Count} blob", statusColor, null, null);
+                addNotice(label, stroke, null, null);
             }
         }
     }
@@ -119,10 +122,14 @@ public static partial class RecentSlotOverlayBuilder
 
         foreach (var sc in result.SurfaceCompares)
         {
+            if (sc.Pass)
+            {
+                continue;
+            }
+
             var scDef = config?.SurfaceCompares?.FirstOrDefault(x => string.Equals(x.Name, sc.Name, StringComparison.OrdinalIgnoreCase));
-            var stroke = sc.Pass ? LimeBrush : RedBrush;
-            double defectThick = sc.Pass ? 2.0 : 2.8;
-            string status = sc.Pass ? "OK" : "NG";
+            var stroke = RedBrush;
+            const double defectThick = 2.8;
 
             int defectCount = sc.Defects?.Count ?? 0;
             if (defectCount > 0 && sc.Defects != null)
@@ -157,14 +164,15 @@ public static partial class RecentSlotOverlayBuilder
                 ? ir
                 : (scDef?.TemplateRoi is { Width: > 0, Height: > 0 } tr ? tr : null);
 
-            if (!sc.Pass && defectCount == 0 && effectiveRoi != null)
+            if (defectCount == 0 && effectiveRoi != null)
             {
                 DrawFailedRoiBox(dst, effectiveRoi, string.Empty, hasOriginPose, originTeach, originFound, originAngleDeg);
             }
 
-            string areaSuffix = sc.MaxArea > 0 ? $" (Max: {sc.MaxArea:0} px²)" : string.Empty;
-            string extraCount = defectCount > MaxSurfaceDefectDrawCount ? $" (+{defectCount - MaxSurfaceDefectDrawCount})" : string.Empty;
-            string label = $"{sc.Name} [{status}]: {sc.Count} lỗi{areaSuffix}{extraCount}";
+            double maxArea = sc.MaxArea > 0
+                ? sc.MaxArea
+                : (sc.Defects is { Count: > 0 } ? sc.Defects.Max(d => d.Area) : 0.0);
+            string label = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} ({1:0}px)", sc.Name, Math.Max(0.0, maxArea));
 
             if (TryGetTransformedRoiTopLeft(effectiveRoi, hasOriginPose, originTeach, originFound, originAngleDeg, out double lx, out double ly))
             {

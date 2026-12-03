@@ -975,6 +975,11 @@ public static class ToolEditorContinuousSlotPreviewTests
                 "Phải có overlay Angle Ang1 dùng ký tự độ ° chuẩn");
             Assert(overlays.OfType<OverlayRectItem>().Any(r => r.Width == 20 && r.Height == 20 && ReferenceEquals(r.Stroke, Brushes.Red)),
                 "Phải có overlay viền đỏ bounding box của BlobDetection NG");
+            Assert(!overlays.OfType<OverlayPointItem>().Any(p => Math.Abs(p.X - 400) < 0.5 && Math.Abs(p.Y - 270) < 0.5 && string.IsNullOrEmpty(p.Label)),
+                "Không được vẽ chấm tròn tâm đè lên blob NG trong preview 20 nấc");
+            var blobLabel = overlays.OfType<OverlayPointItem>().FirstOrDefault(p => p.Label == "B1 (300px)");
+            Assert(blobLabel != null && Math.Abs(blobLabel.X - 384) <= 2 && Math.Abs(blobLabel.Y - 254) <= 2 && ReferenceEquals(blobLabel.Stroke, Brushes.Red),
+                $"Nhãn BlobDetection NG phải gọn 'B1 (300px)', màu đỏ và bám pose lịch sử (~384,254), thực tế: '{blobLabel?.Label}' tại {blobLabel?.X},{blobLabel?.Y}, stroke={blobLabel?.Stroke}");
 
             // SurfaceCompare NG chỉ vẽ đúng khung màu Đỏ tại vị trí lỗi (tuyệt đối không vẽ trùng DeepSkyBlue đè lên)
             var scDefectRects = overlays.OfType<OverlayRectItem>()
@@ -985,10 +990,10 @@ public static class ToolEditorContinuousSlotPreviewTests
             Assert(!overlays.OfType<OverlayPointItem>().Any(p => ReferenceEquals(p.Stroke, Brushes.DeepSkyBlue) && Math.Abs(p.X - 507.5) < 1 && Math.Abs(p.Y - 276.0) < 1),
                 "Không được vẽ chấm tròn DeepSkyBlue đè lên tâm lỗi SurfaceCompare");
 
-            // Kiểm tra nhãn SurfaceCompare đặt theo pose lịch sử (380+100=480, 150+100=250) chứ KHÔNG theo live pose (500,500)
-            var scLabel = overlays.OfType<OverlayPointItem>().FirstOrDefault(p => p.Label != null && p.Label.StartsWith("SC1 [NG]:"));
+            // Kiểm tra nhãn SurfaceCompare NG gọn dạng "SC1 (120px)" đặt theo pose lịch sử (380+100=480, 150+100=250) chứ KHÔNG theo live pose (500,500)
+            var scLabel = overlays.OfType<OverlayPointItem>().FirstOrDefault(p => p.Label == "SC1 (120px)");
             Assert(scLabel != null && Math.Abs(scLabel.X - 484) <= 2 && Math.Abs(scLabel.Y - 254) <= 2 && ReferenceEquals(scLabel.Stroke, Brushes.Red),
-                $"Nhãn SurfaceCompare NG phải màu đỏ và bám pose lịch sử (~484,254), thực tế: {scLabel?.X},{scLabel?.Y}, stroke={scLabel?.Stroke}");
+                $"Nhãn SurfaceCompare NG phải gọn 'SC1 (120px)', màu đỏ và bám pose lịch sử (~484,254), thực tế: '{scLabel?.Label}' tại {scLabel?.X},{scLabel?.Y}, stroke={scLabel?.Stroke}");
 
             // Preview 20 nấc KHÔNG hiển thị các ROI cấu hình (Origin S/T, P1 S, L1 S, B1 InspectRoi, SC1 InspectRoi) dù preview bên trái đang bật Show ROI
             Assert(!overlays.OfType<OverlayRectItem>().Any(r => r.Label != null && (r.Label.StartsWith("Origin ", StringComparison.OrdinalIgnoreCase) || r.Label.StartsWith("P1 ", StringComparison.OrdinalIgnoreCase) || r.Label.StartsWith("L1 ", StringComparison.OrdinalIgnoreCase))),
@@ -1397,6 +1402,7 @@ public static class ToolEditorContinuousSlotPreviewTests
         okResult.SegmentLineDistances.Add(new SegmentDistanceResult("SLD1", "L1", "Cal1", 3.0, 3.0, 0.5, 0.5, true, new Point2d(320, 80), new Point2d(350, 80)));
         okResult.Angles.Add(new AngleResult("Ang1", "L1", "Cal1", 90.0, 90.0, 1.0, 1.0, true, true, new Point2d(350, 80), new Point2d(-1, 0), new Point2d(0, 1)));
         okResult.BlobDetections.Add(new BlobDetectionResult("Blob1", 0, new List<BlobInfo>(), Pass: true));
+        okResult.BlobDetections.Add(new BlobDetectionResult("Blob_Ok", 1, new List<BlobInfo> { new(new OpenCvSharp.Rect(200, 260, 14, 13), new Point2d(207, 266.5), 140.0) }, Pass: true, MaxAllowedBlobs: 2));
         okResult.SurfaceCompares.Add(new SurfaceCompareResult("SC1", 0, 0.0, new List<SurfaceCompareDefect>(), Pass: true));
         okResult.SurfaceCompares.Add(new SurfaceCompareResult("SC_Zero", 0, 0.0, new List<SurfaceCompareDefect>(), Pass: true));
         okResult.ContourCompares.Add(new ContourCompareResult("CC1", true, true, 0.01, 0.2, 0.1, 0.1, PassSegments: new List<ContourSegment> { new(new List<Point2d> { new(480, 260), new(520, 260) }, false) }));
@@ -1422,6 +1428,12 @@ public static class ToolEditorContinuousSlotPreviewTests
             "Angle chỉ được vẽ 1 lần duy nhất với ký tự ° chuẩn");
         Assert(okOverlays.OfType<OverlayTextItem>().Any(t => t.Text == "Lot OK"),
             "Phải vẽ được TextNode");
+        Assert(!okOverlays.OfType<OverlayPointItem>().Any(p => p.Label != null && (p.Label.Contains("SC1") || p.Label.Contains("SC_Zero"))) &&
+               !okOverlays.OfType<OverlayRectItem>().Any(r => r.Label != null && (r.Label.Contains("SC1") || r.Label.Contains("SC_Zero"))),
+            "Khi SurfaceCompare đạt OK, preview 20 nấc không được vẽ nhãn hay overlay gây che khuất");
+        Assert(!okOverlays.OfType<OverlayPointItem>().Any(p => p.Label != null && (p.Label.Contains("Blob1") || p.Label.Contains("Blob_Ok"))) &&
+               !okOverlays.OfType<OverlayRectItem>().Any(r => r.Width == 14 && r.Height == 13),
+            "Khi BlobDetection đạt OK, preview 20 nấc không được vẽ nhãn hay overlay gây che khuất");
 
         // 2. Kịch bản NG toàn diện mọi tool: phải khoanh viền đỏ / thông báo đỏ rõ ràng tại đúng vùng lỗi theo pose lịch sử (+50, +40)
         var ngResult = new InspectionResult { Pass = false };
@@ -1471,6 +1483,23 @@ public static class ToolEditorContinuousSlotPreviewTests
             "Khoảng cách bị NaN tuyệt đối không được vẽ đoạn (0,0)-(0,0)");
         Assert(ngOverlays.OfType<OverlayPointItem>().Any(p => p.Label != null && p.Label.Contains("Dist1 [NG]") && ReferenceEquals(p.Stroke, Brushes.Red)),
             "Khoảng cách Dist1 NaN phải có thông báo đỏ");
+
+        // Kiểm tra nhãn SurfaceCompare NG gọn dạng "Tên (MaxAreapx)" và không còn text dài "[NG]: ... lỗi ... Max:"
+        var sc1NgLabels = ngOverlays.OfType<OverlayPointItem>()
+            .Where(p => p.Label != null && p.Label.StartsWith("SC1", StringComparison.Ordinal))
+            .ToList();
+        Assert(sc1NgLabels.Count == 1 && sc1NgLabels[0].Label == "SC1 (85px)" && ReferenceEquals(sc1NgLabels[0].Stroke, Brushes.Red),
+            $"SurfaceCompare NG SC1 phải chỉ có nhãn gọn 'SC1 (85px)' màu đỏ, thực tế: {string.Join(", ", sc1NgLabels.Select(x => x.Label))}");
+        var scZeroNgLabels = ngOverlays.OfType<OverlayPointItem>()
+            .Where(p => p.Label != null && p.Label.StartsWith("SC_Zero", StringComparison.Ordinal))
+            .ToList();
+        Assert(scZeroNgLabels.Count == 1 && scZeroNgLabels[0].Label == "SC_Zero (0px)" && ReferenceEquals(scZeroNgLabels[0].Stroke, Brushes.Red),
+            $"SurfaceCompare NG SC_Zero phải chỉ có nhãn gọn 'SC_Zero (0px)' màu đỏ, thực tế: {string.Join(", ", scZeroNgLabels.Select(x => x.Label))}");
+        var blobNgLabels = ngOverlays.OfType<OverlayPointItem>()
+            .Where(p => p.Label != null && p.Label.StartsWith("Blob1", StringComparison.Ordinal))
+            .ToList();
+        Assert(blobNgLabels.Count == 1 && blobNgLabels[0].Label == "Blob1 (0px)" && ReferenceEquals(blobNgLabels[0].Stroke, Brushes.Red),
+            $"BlobDetection NG Blob1 phải chỉ có nhãn gọn 'Blob1 (0px)' màu đỏ, thực tế: {string.Join(", ", blobNgLabels.Select(x => x.Label))}");
 
         Console.WriteLine("PASSED");
     }

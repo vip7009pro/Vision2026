@@ -1674,6 +1674,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(SurfaceCompare_GradientWeight));
                 OnPropertyChanged(nameof(SurfaceCompare_AutoAlign));
                 OnPropertyChanged(nameof(SurfaceCompare_AutoAlignMaxShiftPx));
+                OnPropertyChanged(nameof(SurfaceCompare_AutoAlignMaxAngleDeg));
             }
 
             if (IsContourCompareNode)

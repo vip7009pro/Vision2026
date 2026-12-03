@@ -1030,6 +1030,8 @@ public sealed class SurfaceCompareDefinition
 
     public int AutoAlignMaxShiftPx { get; set; } = 5;
 
+    public double AutoAlignMaxAngleDeg { get; set; } = 0.0;
+
     public bool NormalizeLighting { get; set; } = false;
 
     public bool SubPixelAlign { get; set; } = false;
