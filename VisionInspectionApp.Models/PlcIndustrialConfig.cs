@@ -323,6 +323,26 @@ public sealed class IndustrialHandshakeConfig : INotifyPropertyChanged
     }
 
     /// <summary>
+    /// Địa chỉ thanh ghi PLC cố định để truyền tham số Điểm dừng theo Job khi bắt đầu Chạy liên tục (Mặc định: D500).
+    /// </summary>
+    private string _stopPointAddress = "D500";
+    public string StopPointAddress
+    {
+        get => _stopPointAddress;
+        set { if (_stopPointAddress != value) { _stopPointAddress = value; OnPropertyChanged(); } }
+    }
+
+    /// <summary>
+    /// Địa chỉ thanh ghi PLC cố định để truyền tham số Bước nhảy theo Job khi bắt đầu Chạy liên tục (Mặc định: D501).
+    /// </summary>
+    private string _stepSizeAddress = "D501";
+    public string StepSizeAddress
+    {
+        get => _stepSizeAddress;
+        set { if (_stepSizeAddress != value) { _stepSizeAddress = value; OnPropertyChanged(); } }
+    }
+
+    /// <summary>
     /// Tag nhận tín hiệu yêu cầu Reset Queue từ PLC (Mặc định: rỗng hoặc M106/X2_ResetQueue).
     /// Khi nhận tín hiệu, Vision sẽ xóa sạch hàng đợi frame và đưa các bộ đếm về 0.
     /// </summary>
@@ -446,6 +466,8 @@ public sealed class IndustrialHandshakeConfig : INotifyPropertyChanged
         NonBlockingMode = true;
         TargetStopStationIndex = 10;
         QueueRegisterStart = "M200";
+        StopPointAddress = "D500";
+        StepSizeAddress = "D501";
         ResultOutputMode = PlcResultOutputMode.Bit;
         ResultWordTagName = "D100";
         PassNumericValue = 2;
@@ -481,6 +503,8 @@ public sealed class IndustrialHandshakeConfig : INotifyPropertyChanged
         NonBlockingMode = false;
         TargetStopStationIndex = 10;
         QueueRegisterStart = "M200";
+        StopPointAddress = "D500";
+        StepSizeAddress = "D501";
         ResultOutputMode = PlcResultOutputMode.Bit;
         ResultWordTagName = "MW100";
         PassNumericValue = 2;
@@ -517,6 +541,8 @@ public sealed class IndustrialHandshakeConfig : INotifyPropertyChanged
         NonBlockingMode = other.NonBlockingMode;
         TargetStopStationIndex = other.TargetStopStationIndex;
         QueueRegisterStart = other.QueueRegisterStart;
+        StopPointAddress = other.StopPointAddress;
+        StepSizeAddress = other.StepSizeAddress;
         ResultOutputMode = other.ResultOutputMode;
         ResultWordTagName = other.ResultWordTagName;
         PassNumericValue = other.PassNumericValue;

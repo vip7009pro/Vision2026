@@ -125,6 +125,8 @@ namespace VisionInspectionApp.UI.ViewModels
             CurrentJobFilePath = null;
             CurrentTempWorkingDir = null;
             ProductCode = string.Empty;
+            JobStopPoint = VisionConfig.DefaultStopPoint;
+            JobStepSize = VisionConfig.DefaultStepSize;
             _lastRun = null;
             _lastRunError = null;
             SelectedNode = null;
@@ -151,6 +153,7 @@ namespace VisionInspectionApp.UI.ViewModels
             DebugCurrent = null;
             DebugBinary = null;
             DebugDiff = null;
+            SelectedRecentSlotIndex = -1;
             ClearRecentSlotPreviewState();
 
             RefreshPreviews();
@@ -187,6 +190,9 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 return;
             }
+
+            _config.StopPoint = JobStopPoint;
+            _config.StepSize = JobStepSize;
     
             _config.ToolGraph.Edges = Edges.Select(e => new ToolGraphEdge { FromNodeId = e.FromNodeId, ToNodeId = e.ToNodeId, FromPort = e.FromPort, ToPort = e.ToPort }).ToList();
         }
@@ -211,6 +217,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 CurrentJobFilePath = createAsNewJob ? null : filePath;
                 CurrentTempWorkingDir = tempDir;
                 ProductCode = _config.ProductCode;
+                JobStopPoint = Math.Clamp(_config.StopPoint, 0, short.MaxValue);
+                JobStepSize = Math.Clamp(_config.StepSize, 0, short.MaxValue);
                 EnsureTemplatePathsAbsolute(_config);
                 RefreshOriginTemplatePreview();
                 Nodes.Clear();
@@ -528,7 +536,12 @@ namespace VisionInspectionApp.UI.ViewModels
 
             if (_config is null)
             {
-                _config = new VisionConfig { ProductCode = ProductCode };
+                _config = new VisionConfig
+                {
+                    ProductCode = ProductCode,
+                    StopPoint = JobStopPoint,
+                    StepSize = JobStepSize
+                };
             }
 
             if (string.IsNullOrWhiteSpace(CurrentTempWorkingDir))
@@ -538,6 +551,8 @@ namespace VisionInspectionApp.UI.ViewModels
             }
 
             _config.ProductCode = ProductCode;
+            _config.StopPoint = JobStopPoint;
+            _config.StepSize = JobStepSize;
             SyncToolGraphToConfig();
             
             try
@@ -749,6 +764,9 @@ namespace VisionInspectionApp.UI.ViewModels
                 return;
             }
 
+            _config.StopPoint = JobStopPoint;
+            _config.StepSize = JobStepSize;
+
             var validRefNames = new HashSet<string>(Nodes.Select(n => n.RefName).Where(x => !string.IsNullOrWhiteSpace(x)), StringComparer.OrdinalIgnoreCase);
             _config.PreprocessNodes.RemoveAll(x => !validRefNames.Contains(x.Name));
             _config.Points.RemoveAll(x => !validRefNames.Contains(x.Name));
@@ -804,6 +822,8 @@ namespace VisionInspectionApp.UI.ViewModels
             ClearActiveGraph();
             _config = config;
             ProductCode = config.ProductCode;
+            JobStopPoint = Math.Clamp(config.StopPoint, 0, short.MaxValue);
+            JobStepSize = Math.Clamp(config.StepSize, 0, short.MaxValue);
             Nodes.Clear();
             Edges.Clear();
             if (config.ToolGraph != null)

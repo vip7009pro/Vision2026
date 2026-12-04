@@ -72,6 +72,38 @@ public partial class ToolEditorView : UserControl
         };
     }
 
+    private void JobIntParamTextBox_PreviewTextInput(object sender, TextCompositionEventArgs e)
+    {
+        if (string.IsNullOrEmpty(e.Text))
+        {
+            e.Handled = true;
+            return;
+        }
+        foreach (char c in e.Text)
+        {
+            if (!char.IsDigit(c))
+            {
+                e.Handled = true;
+                return;
+            }
+        }
+    }
+
+    private void JobIntParamTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Space)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Enter && sender is TextBox tb)
+        {
+            var be = BindingOperations.GetBindingExpression(tb, TextBox.TextProperty);
+            be?.UpdateSource();
+        }
+    }
+
     private void ToolEditorView_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (!e.Handled && DataContext is ToolEditorViewModel hmiVm)

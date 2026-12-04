@@ -217,6 +217,16 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
             handshakeTags.Add((handshake.ResultWordTagName, $"Vision Result Word (Kết quả ĐẠT={handshake.PassNumericValue}, LỖI={handshake.NgNumericValue} dạng Số Int16)", PlcDataType.Int16));
         }
 
+        if (!string.IsNullOrWhiteSpace(handshake.StopPointAddress))
+        {
+            handshakeTags.Add((handshake.StopPointAddress, "Tham số Điểm dừng theo Job (Int16)", PlcDataType.Int16));
+        }
+
+        if (!string.IsNullOrWhiteSpace(handshake.StepSizeAddress))
+        {
+            handshakeTags.Add((handshake.StepSizeAddress, "Tham số Bước nhảy theo Job (Int16)", PlcDataType.Int16));
+        }
+
         bool anyAdded = false;
         foreach (var (addr, desc, defaultType) in handshakeTags)
         {
@@ -577,6 +587,14 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
             if (!string.IsNullOrWhiteSpace(IndustrialConfig.Handshake.ResultWordTagName))
             {
                 EnsureTagAddress(IndustrialConfig.Handshake.PlcId, IndustrialConfig.Handshake.ResultWordTagName, PlcDataType.Int16);
+            }
+            if (!string.IsNullOrWhiteSpace(IndustrialConfig.Handshake.StopPointAddress))
+            {
+                EnsureTagAddress(IndustrialConfig.Handshake.PlcId, IndustrialConfig.Handshake.StopPointAddress, PlcDataType.Int16);
+            }
+            if (!string.IsNullOrWhiteSpace(IndustrialConfig.Handshake.StepSizeAddress))
+            {
+                EnsureTagAddress(IndustrialConfig.Handshake.PlcId, IndustrialConfig.Handshake.StepSizeAddress, PlcDataType.Int16);
             }
 
             // Heartbeat

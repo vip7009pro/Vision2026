@@ -1232,6 +1232,42 @@ namespace VisionInspectionApp.UI.ViewModels
     
         [ObservableProperty]
         private string _productCode = "";
+
+        private int _jobStopPoint = VisionConfig.DefaultStopPoint;
+        public int JobStopPoint
+        {
+            get => _jobStopPoint;
+            set
+            {
+                int clamped = Math.Clamp(value, 0, short.MaxValue);
+                if (SetProperty(ref _jobStopPoint, clamped))
+                {
+                    if (_config != null && _config.StopPoint != clamped)
+                    {
+                        _config.StopPoint = clamped;
+                        RequestAutoSave();
+                    }
+                }
+            }
+        }
+
+        private int _jobStepSize = VisionConfig.DefaultStepSize;
+        public int JobStepSize
+        {
+            get => _jobStepSize;
+            set
+            {
+                int clamped = Math.Clamp(value, 0, short.MaxValue);
+                if (SetProperty(ref _jobStepSize, clamped))
+                {
+                    if (_config != null && _config.StepSize != clamped)
+                    {
+                        _config.StepSize = clamped;
+                        RequestAutoSave();
+                    }
+                }
+            }
+        }
         [ObservableProperty]
         private int _totalExecutionTimeMs = 0;
         [ObservableProperty]
@@ -4551,10 +4587,14 @@ namespace VisionInspectionApp.UI.ViewModels
             ClearActiveGraph();
             _config = new VisionConfig
             {
-                ProductCode = "NewProduct"
+                ProductCode = "NewProduct",
+                StopPoint = VisionConfig.DefaultStopPoint,
+                StepSize = VisionConfig.DefaultStepSize
             };
             VisionInspectionApp.Application.Services.ChessboardCalibrationService.EnsureCalibration(_config);
             ProductCode = "NewProduct";
+            JobStopPoint = _config.StopPoint;
+            JobStepSize = _config.StepSize;
             CurrentJobFilePath = null;
             CurrentTempWorkingDir = null;
             OnPropertyChanged(nameof(PixelsPerMm));

@@ -463,6 +463,51 @@ public sealed partial class ToolEditorViewModel
         }
     }
 
+    /// <summary>
+    /// Quy đổi tham số Điểm dừng của Job (1..20) sang chỉ số nấc 0-based (0..19) trên thanh 20 nấc.
+    /// Trả về -1 nếu Điểm dừng &lt;= 0.
+    /// </summary>
+    public int GetJobStopPointSlotIndex()
+    {
+        int stopPoint = JobStopPoint;
+        if (stopPoint <= 0)
+        {
+            return -1;
+        }
+
+        return Math.Clamp(stopPoint, 1, 20) - 1;
+    }
+
+    /// <summary>
+    /// Tự động chọn nấc trên thanh 20 nấc theo Điểm dừng của Job hiện tại trong chế độ Chạy liên tục.
+    /// </summary>
+    public void SelectJobStopPointSlotForContinuousPreview(bool autoFit = true)
+    {
+        CommitFocusedBinding();
+
+        int targetIndex = GetJobStopPointSlotIndex();
+        if (targetIndex < 0)
+        {
+            return;
+        }
+
+        lock (_recentPartsLock)
+        {
+            _hasPinnedNgOutputDisplayed = false;
+        }
+        IsPinnedRecentSlot = false;
+        PinnedRecentSlotIndex = -1;
+
+        SelectedRecentSlotIndex = targetIndex;
+        SyncRecentSlotPreviewFromCurrentSelection(autoFit: autoFit);
+        UpdateRecentPartsVisuals();
+
+        if (IsRunningContinuous && !EnableCanvasRendering && IsPlcStopActive && IsPlcErrorActive)
+        {
+            ApplyContinuousNoRenderPreview();
+        }
+    }
+
     private void SyncRecentSlotPreviewFromCurrentSelection(bool autoFit)
     {
         int slotIndex = IsPinnedRecentSlot && PinnedRecentSlotIndex >= 0

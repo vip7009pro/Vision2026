@@ -4333,7 +4333,11 @@ namespace VisionInspectionApp.UI.ViewModels
                         {
                             ExitHistoricalViewPreservingSelection();
                         }
-                        if (SelectedRecentSlotIndex >= 0)
+                        if (GetJobStopPointSlotIndex() >= 0)
+                        {
+                            SelectJobStopPointSlotForContinuousPreview(autoFit: true);
+                        }
+                        else if (SelectedRecentSlotIndex >= 0)
                         {
                             SyncRecentSlotPreviewFromCurrentSelection(autoFit: true);
                         }
@@ -4529,6 +4533,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 return;
             }
 
+            CommitFocusedBinding();
+
             var imageSourceNode = Nodes.FirstOrDefault(n => string.Equals(n.Type, "ImageSource", StringComparison.OrdinalIgnoreCase));
             if (imageSourceNode is not null && _config is not null)
             {
@@ -4576,6 +4582,7 @@ namespace VisionInspectionApp.UI.ViewModels
                         }
                         // ✅ FIX: tạo phiên Lịch sử kiểm tra cho chế độ PLC Trigger
                         EnsureInspectionLogSession();
+                        _ = SendJobRunParametersToPlcAsync();
                         StatusBarText = $"Đang chạy liên tục chế độ PLC Trigger ({imgSourceDef.PlcTriggerPlcId}.{imgSourceDef.PlcTriggerTagName})...";
                         return;
                     }
@@ -4811,6 +4818,10 @@ namespace VisionInspectionApp.UI.ViewModels
             QueueCurrentCount = 0;
             UpdateQueueVisuals();
             ResetRecentPartsHistory();
+            if (IsRunningContinuous)
+            {
+                SelectJobStopPointSlotForContinuousPreview(autoFit: true);
+            }
             UpdateContinuousStats();
         }
 
@@ -4958,6 +4969,9 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
                 await _cameraService.ApplyParametersAsync(p);
             }
+
+            // Truyền một lần tham số Điểm dừng & Bước nhảy theo Job xuống PLC trước khi bật Vision Ready
+            await SendJobRunParametersToPlcAsync(token);
 
             // Đưa máy trạng thái Handshake vào trạng thái sẵn sàng nhận Trigger từ PLC (Y1 = 1)
             if (_handshakeStateMachine != null)
@@ -5362,6 +5376,7 @@ namespace VisionInspectionApp.UI.ViewModels
             EnsureInspectionLogSession();
 
             var token = _folderFlowCts.Token;
+            _ = SendJobRunParametersToPlcAsync(token);
             Task.Run(async () =>
             {
                 int interval = Math.Max(50, sourceDef.FolderIntervalMs);
@@ -5549,6 +5564,7 @@ namespace VisionInspectionApp.UI.ViewModels
             EnsureInspectionLogSession();
 
             var token = _folderFlowCts.Token;
+            _ = SendJobRunParametersToPlcAsync(token);
             Task.Run(async () =>
             {
                 int index = _folderImageIndex;
@@ -5604,6 +5620,30 @@ namespace VisionInspectionApp.UI.ViewModels
                     });
                 }
             }, token);
+        }
+
+        public async Task<bool> SendJobRunParametersToPlcAsync(CancellationToken ct = default)
+        {
+            CommitFocusedBinding();
+
+            if (_plcManagerService?.IndustrialConfig?.Handshake != null && _handshakeStateMachine != null)
+            {
+                _handshakeStateMachine.StopPointAddress = _plcManagerService.IndustrialConfig.Handshake.StopPointAddress;
+                _handshakeStateMachine.StepSizeAddress = _plcManagerService.IndustrialConfig.Handshake.StepSizeAddress;
+            }
+
+            if (_config != null)
+            {
+                _config.StopPoint = JobStopPoint;
+                _config.StepSize = JobStepSize;
+            }
+
+            if (_handshakeStateMachine == null)
+            {
+                return false;
+            }
+
+            return await _handshakeStateMachine.WriteJobRunParametersAsync(JobStopPoint, JobStepSize, ct);
         }
 
         private void StopContinuousFlow()

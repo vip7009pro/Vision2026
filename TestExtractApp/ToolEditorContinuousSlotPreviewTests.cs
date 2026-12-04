@@ -317,6 +317,7 @@ public static class ToolEditorContinuousSlotPreviewTests
         vm.IsRunningFolderFlow = true;
 
         // Chưa chọn nấc nào -> bấm ghim phải an toàn, không bật IsPinnedRecentSlot
+        vm.SelectedRecentSlotIndex = -1;
         vm.TogglePinRecentSlotCommand.Execute(null);
         Assert(!vm.IsPinnedRecentSlot, "Khi chưa chọn nấc nào, IsPinnedRecentSlot phải giữ false");
         Assert(vm.PinnedRecentSlotIndex == -1, "PinnedRecentSlotIndex phải là -1");
@@ -364,10 +365,18 @@ public static class ToolEditorContinuousSlotPreviewTests
 
         vm.ResetQueueAndCounters();
         Assert(!vm.IsPinnedRecentSlot && vm.PinnedRecentSlotIndex == -1, "Reset phải tắt ghim");
-        Assert(vm.SelectedRecentSlotIndex == -1, "Reset phải đặt SelectedRecentSlotIndex = -1");
+        Assert(vm.SelectedRecentSlotIndex == vm.GetJobStopPointSlotIndex(),
+            $"Reset khi đang Chạy liên tục phải chọn về nấc Điểm dừng của Job ({vm.GetJobStopPointSlotIndex()}), thực tế {vm.SelectedRecentSlotIndex}");
         Assert(vm.RecentSlotPreviewImage == null, "Reset phải xóa RecentSlotPreviewImage");
 
+        // Khi KHÔNG chạy liên tục -> Reset phải đặt SelectedRecentSlotIndex = -1
+        vm.IsRunningFolderFlow = false;
+        vm.SelectRecentPartSlotCommand.Execute("0");
+        vm.ResetQueueAndCounters();
+        Assert(vm.SelectedRecentSlotIndex == -1, "Reset khi không Chạy liên tục phải đặt SelectedRecentSlotIndex = -1");
+
         // Test CloseJob
+        vm.IsRunningFolderFlow = true;
         vm.PushRecentPartInspectionResult(new InspectionResult { Pass = false }, ngMat);
         vm.SelectRecentPartSlotCommand.Execute("0");
         vm.TogglePinRecentSlotCommand.Execute(null);
@@ -375,6 +384,7 @@ public static class ToolEditorContinuousSlotPreviewTests
 
         vm.CloseJob();
         Assert(!vm.IsPinnedRecentSlot && vm.PinnedRecentSlotIndex == -1, "CloseJob phải tắt ghim");
+        Assert(vm.SelectedRecentSlotIndex == -1, "CloseJob phải đặt SelectedRecentSlotIndex = -1");
         Assert(vm.RecentSlotPreviewImage == null, "CloseJob phải xóa RecentSlotPreviewImage");
 
         Console.WriteLine("PASSED");
@@ -661,9 +671,12 @@ public static class ToolEditorContinuousSlotPreviewTests
     {
         Console.Write("--- [14/14] Đồng bộ đánh số 1..20 giữa thanh nấc và tiêu đề/trạng thái hiển thị (#1..#20)... ");
 
-        var vm = new ToolEditorViewModel { IsRunningFolderFlow = true };
+        var vm = new ToolEditorViewModel();
         Assert(vm.RecentSlotEmptyHintText.Contains("1–20") && !vm.RecentSlotEmptyHintText.Contains("0–19"),
             $"Gợi ý ban đầu phải ghi (1–20), thực tế: '{vm.RecentSlotEmptyHintText}'");
+        vm.IsRunningFolderFlow = true;
+        Assert(vm.SelectedRecentSlotIndex == 7 && vm.RecentSlotPreviewTitleText.Contains("Nấc #8"),
+            $"Khi bắt đầu chạy liên tục mặc định Điểm dừng=8, preview phải tự chọn Nấc #8, thực tế: idx={vm.SelectedRecentSlotIndex}, title='{vm.RecentSlotPreviewTitleText}'");
 
         // 1. Khi chưa có dữ liệu: click nút số 1 (param "0") và nút số 12 (param "11")
         vm.SelectRecentPartSlotCommand.Execute("0");

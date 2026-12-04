@@ -932,7 +932,9 @@ namespace VisionInspectionApp.UI.ViewModels
         {
             _config ??= new VisionConfig
             {
-                ProductCode = ProductCode
+                ProductCode = ProductCode,
+                StopPoint = JobStopPoint,
+                StepSize = JobStepSize
             };
             _config.ToolGraph ??= new ToolGraph();
             var node = new ToolGraphNodeViewModel
@@ -959,7 +961,12 @@ namespace VisionInspectionApp.UI.ViewModels
 
         private void AddNodeToGraph(ToolGraphNodeViewModel node)
         {
-            _config ??= new VisionConfig { ProductCode = ProductCode };
+            _config ??= new VisionConfig
+            {
+                ProductCode = ProductCode,
+                StopPoint = JobStopPoint,
+                StepSize = JobStepSize
+            };
             _config.ToolGraph ??= new ToolGraph();
             node.PropertyChanged += Node_PropertyChanged;
             Nodes.Add(node);

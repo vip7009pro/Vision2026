@@ -142,7 +142,7 @@ public partial class PlcManagerViewModel : ObservableObject
             "M0", "M1", "M2", "M10", "M100",
             "M101", "M102", "M103", "M104", "M105", "M106",
             "M200", "M201", "M202", "M203", "M204", "M205", "M210", "M219",
-            "D0", "D10", "D100", "D200", "D300", "D302", "D304", "D1000", "D1002", "D2000",
+            "D0", "D10", "D100", "D200", "D300", "D302", "D304", "D500", "D501", "D1000", "D1002", "D2000",
             "MW100", "MW102", "MW200"
         };
         foreach (var addr in commonAddresses) tagSet.Add(addr);
@@ -174,6 +174,7 @@ public partial class PlcManagerViewModel : ObservableObject
         {
             Handshake?.ReadyTagName, Handshake?.BusyTagName, Handshake?.DoneTagName, Handshake?.PassTagName, Handshake?.NgTagName, Handshake?.PlcAckTagName, Handshake?.ResetQueueTagName, Handshake?.ResultWordTagName,
             Handshake?.PlcRunTagName, Handshake?.PlcIdleTagName, Handshake?.PlcStopTagName, Handshake?.PlcErrorTagName,
+            Handshake?.StopPointAddress, Handshake?.StepSizeAddress,
             Heartbeat?.VisionHeartbeatTagName, Heartbeat?.PlcHeartbeatTagName, Heartbeat?.EmergencyStopTagName,
             Motion?.EncoderTagName, Motion?.SpeedTagName,
             ShiftRegister?.RejectTagName
@@ -476,7 +477,7 @@ public partial class PlcManagerViewModel : ObservableObject
             System.Windows.MessageBox.Show(
                 "Đã khôi phục cấu hình Bắt tay 24/7 theo chuẩn Mitsubishi FX5U:\n" +
                 "• PLC Đích: " + plcId + "\n" +
-                "• Ready: M101\n• Busy: M102\n• Done: M103\n• Pass (OK): M104 (Rising Edge 20ms)\n• NG (Lỗi): M105 (Rising Edge 20ms)\n• Kết Quả Số: D100 (OK=2, NG=3)\n• Delay Time: 0 ms\n• Hàng đợi: M200 (Non-Blocking, Trạm dừng 10)",
+                "• Ready: M101\n• Busy: M102\n• Done: M103\n• Pass (OK): M104 (Rising Edge 20ms)\n• NG (Lỗi): M105 (Rising Edge 20ms)\n• Kết Quả Số: D100 (OK=2, NG=3)\n• Delay Time: 0 ms\n• Điểm dừng: D500 | Bước nhảy: D501",
                 "Khôi Phục Chuẩn FX5U",
                 System.Windows.MessageBoxButton.OK,
                 System.Windows.MessageBoxImage.Information);
@@ -500,7 +501,7 @@ public partial class PlcManagerViewModel : ObservableObject
             System.Windows.MessageBox.Show(
                 "Đã khôi phục cấu hình Bắt tay 24/7 theo chuẩn I/O Công Nghiệp:\n" +
                 "• PLC Đích: " + plcId + "\n" +
-                "• Ready: Y1_VisionReady\n• Busy: Y2_VisionBusy\n• Done: Y3_VisionDone\n• Pass (OK): Y4_VisionPass\n• NG (Lỗi): Y5_VisionNG\n• Kết Quả Số: MW100 (OK=2, NG=3)\n• Delay Time: 0 ms\n• Ack: X1_PlcAck",
+                "• Ready: Y1_VisionReady\n• Busy: Y2_VisionBusy\n• Done: Y3_VisionDone\n• Pass (OK): Y4_VisionPass\n• NG (Lỗi): Y5_VisionNG\n• Kết Quả Số: MW100 (OK=2, NG=3)\n• Delay Time: 0 ms\n• Điểm dừng: D500 | Bước nhảy: D501\n• Ack: X1_PlcAck",
                 "Khôi Phục Chuẩn I/O",
                 System.Windows.MessageBoxButton.OK,
                 System.Windows.MessageBoxImage.Information);

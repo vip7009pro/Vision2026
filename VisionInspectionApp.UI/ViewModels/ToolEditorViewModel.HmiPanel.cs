@@ -166,11 +166,24 @@ public sealed partial class ToolEditorViewModel
 
     private void HandshakeStateMachine_OnResetQueueRequested(object? sender, EventArgs e)
     {
-        System.Windows.Application.Current?.Dispatcher?.InvokeAsync(() =>
+        void ApplyPlcResetQueue()
         {
             ResetQueueAndCounters();
-            StatusBarText = "🔄 [PLC Handshake] Đã nhận tín hiệu Reset Queue từ PLC: Hàng đợi đã về 0.";
-        });
+            int stopSlotIdx = GetJobStopPointSlotIndex();
+            StatusBarText = IsRunningContinuous && stopSlotIdx >= 0
+                ? $"🔄 [PLC Handshake] Đã nhận tín hiệu Reset Queue từ PLC: Hàng đợi đã về 0 và preview chuyển về nấc #{ToDisplaySlotNumber(stopSlotIdx)}."
+                : "🔄 [PLC Handshake] Đã nhận tín hiệu Reset Queue từ PLC: Hàng đợi đã về 0.";
+        }
+
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher != null && !dispatcher.CheckAccess())
+        {
+            dispatcher.InvokeAsync(ApplyPlcResetQueue);
+        }
+        else
+        {
+            ApplyPlcResetQueue();
+        }
     }
 
     partial void OnIsHmiPanelVisibleChanged(bool value)

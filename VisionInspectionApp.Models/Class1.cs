@@ -428,8 +428,21 @@ public sealed class ImageSourceDefinition
 
 public sealed class VisionConfig
 {
+    public const int DefaultStopPoint = 8;
+    public const int DefaultStepSize = 1;
+
     public string ProductCode { get; set; } = string.Empty;
     public string ProductName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Điểm dừng (lưu theo từng Job, mặc định: 8). Truyền 1 lần xuống PLC khi bắt đầu Chạy liên tục.
+    /// </summary>
+    public int StopPoint { get; set; } = DefaultStopPoint;
+
+    /// <summary>
+    /// Bước nhảy (lưu theo từng Job, mặc định: 1). Truyền 1 lần xuống PLC khi bắt đầu Chạy liên tục.
+    /// </summary>
+    public int StepSize { get; set; } = DefaultStepSize;
 
     public double PixelsPerMm { get; set; } = 1.0;
 

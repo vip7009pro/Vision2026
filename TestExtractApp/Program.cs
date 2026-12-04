@@ -260,6 +260,12 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && (args[0].Equals("job-plc-params", StringComparison.OrdinalIgnoreCase) || args[0].Equals("stop-step", StringComparison.OrdinalIgnoreCase)))
+        {
+            JobRunParametersPlcTests.RunAllTests();
+            return;
+        }
+
         HikApiTest.PrintApi();
         CameraTest.TestCameraParametersJobSerialization();
         CameraTest.TestNativeMatPoolAndMetadata();
@@ -331,5 +337,7 @@ class Program
         ToolEditorContinuousSlotPreviewTests.RunAllTests();
         SegmentLineDistanceSelectionTests.RunAllTests();
         PreprocessMaskOverlayTests.RunAllTests();
+        ToolEditorLayoutAndPlcStatusTests.RunAllTests();
+        JobRunParametersPlcTests.RunAllTests();
     }
 }

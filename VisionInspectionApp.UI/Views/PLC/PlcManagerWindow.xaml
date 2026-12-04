@@ -372,17 +372,17 @@
                             </Grid>
                         </Border>
 
-                        <!-- Card Cấu hình Bắt tay Bất đồng bộ & Hàng đợi 20 sản phẩm -->
+                        <!-- Card Cấu hình Bắt tay Bất đồng bộ & Địa chỉ truyền tham số Điểm dừng / Bước nhảy theo Job -->
                         <Border Style="{StaticResource IndustrialCardBorder}" Margin="0,12,0,0">
                             <StackPanel>
-                                <TextBlock Text="⚡ Bắt Tay Bất Đồng Bộ Non-Blocking &amp; Hàng Đợi 20 Sản Phẩm (Continuous Pipelined Queue)" FontWeight="Bold" FontSize="13" Foreground="#0EA5E9" Margin="0,0,0,6"/>
-                                <TextBlock Text="Băng tải chạy liên tục không dừng chờ Ack. Vision trả kết quả kiểm tra trực tiếp vào hàng đợi PLC (M200). Khi phôi NG dịch tới Điểm Ra Chỉ Định, PLC tự động dừng băng tải." FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                <TextBlock Text="⚡ Bắt Tay Bất Đồng Bộ Non-Blocking &amp; Địa Chỉ Tham Số Job (Điểm Dừng / Bước Nhảy)" FontWeight="Bold" FontSize="13" Foreground="#0EA5E9" Margin="0,0,0,6"/>
+                                <TextBlock Text="Băng tải chạy liên tục không dừng chờ Ack. Tham số Điểm dừng và Bước nhảy thay đổi theo từng Job (cấu hình trong Tool Editor); khi bắt đầu Chạy liên tục, phần mềm sẽ truyền một lần các giá trị này xuống đúng địa chỉ thanh ghi PLC cố định bên dưới." FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
                                 
                                 <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="230"/>
+                                        <ColumnDefinition Width="210"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="230"/>
+                                        <ColumnDefinition Width="210"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
@@ -393,16 +393,13 @@
                                     <!-- Non-blocking Checkbox -->
                                     <CheckBox Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="4" Content="⚡ Bắt tay Bất Đồng Bộ Non-Blocking (Không chờ Ack - Tối đa tốc độ băng tải)" IsChecked="{Binding Handshake.NonBlockingMode}" FontWeight="Bold" Foreground="#0EA5E9" Margin="0,2,0,12" ToolTip="Vision ghi kết quả vào PLC và giải phóng ngay (&lt;2ms), không chờ PLC Ack để băng tải chạy liên tục tối đa tốc độ!"/>
 
-                                    <!-- Target Stop Station Index -->
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Điểm ra chỉ định (Trạm dừng khi NG):" Style="{StaticResource IndustrialFieldLabel}"/>
-                                    <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="2">
-                                        <TextBox Text="{Binding Handshake.TargetStopStationIndex, UpdateSourceTrigger=PropertyChanged}" Width="70" Padding="4,2" HorizontalContentAlignment="Center" FontWeight="Bold"/>
-                                        <TextBlock Text=" (Nấc 1..20 trên hàng đợi)" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
-                                    </StackPanel>
+                                    <!-- Stop Point PLC Address -->
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Địa chỉ truyền Điểm dừng (Word):" Style="{StaticResource IndustrialFieldLabel}"/>
+                                    <ComboBox x:Name="CmbHandshakeStopPointAddress" Grid.Row="1" Grid.Column="1" ItemsSource="{Binding AvailableTagNames}" Text="{Binding Handshake.StopPointAddress, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="True" StaysOpenOnEdit="True" MaxDropDownHeight="220" Margin="2" ToolTip="Địa chỉ thanh ghi Word (Int16) trên PLC nhận giá trị Điểm dừng của Job khi bắt đầu Chạy liên tục (Mặc định: D500)"/>
 
-                                    <!-- Queue Register Start -->
-                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="Ô nhớ hàng đợi trên PLC (Nấc 0):" Style="{StaticResource IndustrialFieldLabel}" Margin="12,4,8,4"/>
-                                    <TextBox Grid.Row="1" Grid.Column="3" Text="{Binding Handshake.QueueRegisterStart, UpdateSourceTrigger=PropertyChanged}" Margin="2" Padding="4,2" ToolTip="Địa chỉ bit buồng chụp camera trên PLC (Mặc định: M200, tương ứng mảng 20 nấc M200..M219)"/>
+                                    <!-- Step Size PLC Address -->
+                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="Địa chỉ truyền Bước nhảy (Word):" Style="{StaticResource IndustrialFieldLabel}" Margin="12,4,8,4"/>
+                                    <ComboBox x:Name="CmbHandshakeStepSizeAddress" Grid.Row="1" Grid.Column="3" ItemsSource="{Binding AvailableTagNames}" Text="{Binding Handshake.StepSizeAddress, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="True" StaysOpenOnEdit="True" MaxDropDownHeight="220" Margin="2" ToolTip="Địa chỉ thanh ghi Word (Int16) trên PLC nhận giá trị Bước nhảy của Job khi bắt đầu Chạy liên tục (Mặc định: D501)"/>
                                 </Grid>
                             </StackPanel>
                         </Border>

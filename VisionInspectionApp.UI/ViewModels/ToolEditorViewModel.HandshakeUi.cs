@@ -424,6 +424,8 @@ public sealed partial class ToolEditorViewModel : ObservableObject
         }
 
         bool enableOnRunOnce = _handshakeStateMachine?.EnableHandshakeOnRunOnce ?? false;
+        string stopAddr = _handshakeStateMachine?.GetEffectiveStopPointAddress() ?? "(Chưa đặt)";
+        string stepAddr = _handshakeStateMachine?.GetEffectiveStepSizeAddress() ?? "(Chưa đặt)";
         HandshakeStatusToolTip =
             $"🤝 CHU TRÌNH BẮT TAY CÔNG NGHIỆP {(isNonBlocking ? "NON-BLOCKING HÀNG ĐỢI 20 NẤC" : "DETERMINISTIC 24/7")}\n" +
             $"──────────────────────────────────────────────────\n" +
@@ -432,7 +434,7 @@ public sealed partial class ToolEditorViewModel : ObservableObject
             $"• Chạy 1 Lần (Run Once): {(enableOnRunOnce ? "✅ BẬT (Gửi tín hiệu PLC)" : "🔕 TẮT (Không gửi PLC)")}\n" +
             $"• Phương Thức Xuất : {modeStr}\n" +
             $"• Trạng Thái   : {stateDesc}\n" +
-            $"• Điểm Ra Chỉ Định: Nấc {_handshakeStateMachine?.TargetStopStationIndex ?? 10} / 20 (M200..M219)\n" +
+            $"• Tham Số Job (Chạy liên tục): Điểm dừng = {JobStopPoint} ({stopAddr}) | Bước nhảy = {JobStepSize} ({stepAddr})\n" +
             $"• Delay Gửi PLC : {(delayTimeMs > 0 ? $"{delayTimeMs} ms (Đang chờ gửi: {pendingDelayedCount})" : "0 ms (Gửi tức thì)")}\n" +
             $"• Timeout Chờ  : {_handshakeStateMachine?.HandshakeTimeoutMs ?? 500} ms\n" +
             $"──────────────────────────────────────────────────\n" +

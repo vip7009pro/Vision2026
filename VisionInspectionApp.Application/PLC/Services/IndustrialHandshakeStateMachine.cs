@@ -162,6 +162,16 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
     /// </summary>
     public string QueueRegisterStart { get; set; } = "M200";
 
+    /// <summary>
+    /// Địa chỉ thanh ghi PLC cố định truyền Điểm dừng theo Job khi bắt đầu Chạy liên tục (Mặc định: D500).
+    /// </summary>
+    public string StopPointAddress { get; set; } = "D500";
+
+    /// <summary>
+    /// Địa chỉ thanh ghi PLC cố định truyền Bước nhảy theo Job khi bắt đầu Chạy liên tục (Mặc định: D501).
+    /// </summary>
+    public string StepSizeAddress { get; set; } = "D501";
+
     public HandshakeState CurrentState
     {
         get
@@ -237,6 +247,8 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
         NonBlockingMode = config.NonBlockingMode;
         TargetStopStationIndex = config.TargetStopStationIndex;
         QueueRegisterStart = config.QueueRegisterStart;
+        StopPointAddress = config.StopPointAddress;
+        StepSizeAddress = config.StepSizeAddress;
         PassSignalType = config.PassSignalType;
         NgSignalType = config.NgSignalType;
         DoneSignalType = config.DoneSignalType;
@@ -443,6 +455,8 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
     public string? GetEffectivePlcIdleTag() => string.IsNullOrWhiteSpace(PlcIdleTagName) ? null : PlcIdleTagName.Trim();
     public string? GetEffectivePlcStopTag() => string.IsNullOrWhiteSpace(PlcStopTagName) ? null : PlcStopTagName.Trim();
     public string? GetEffectivePlcErrorTag() => string.IsNullOrWhiteSpace(PlcErrorTagName) ? null : PlcErrorTagName.Trim();
+    public string? GetEffectiveStopPointAddress() => string.IsNullOrWhiteSpace(StopPointAddress) ? null : StopPointAddress.Trim();
+    public string? GetEffectiveStepSizeAddress() => string.IsNullOrWhiteSpace(StepSizeAddress) ? null : StepSizeAddress.Trim();
 
     private bool HasConfiguredHandshakeTags()
     {
@@ -637,6 +651,49 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
         }
 
         CurrentState = HandshakeState.Armed;
+    }
+
+    /// <summary>
+    /// Truyền một lần tham số Điểm dừng và Bước nhảy của Job hiện tại xuống các địa chỉ PLC cấu hình trong Handshake (Int16).
+    /// </summary>
+    public async Task<bool> WriteJobRunParametersAsync(int stopPoint, int stepSize, CancellationToken ct = default)
+    {
+        if (!IsEnabled || _plcManager == null || !_plcManager.IsPlcConnected(_plcId))
+        {
+            return false;
+        }
+
+        string? stopAddr = GetEffectiveStopPointAddress();
+        string? stepAddr = GetEffectiveStepSizeAddress();
+        if (string.IsNullOrEmpty(stopAddr) && string.IsNullOrEmpty(stepAddr))
+        {
+            return false;
+        }
+
+        // Bắt buộc truyền kiểu short (Int16) để PlcManagerService ghi đúng 1 thanh ghi Word, không ghi đè sang thanh ghi kế tiếp
+        short stopWord = (short)Math.Clamp(stopPoint, 0, short.MaxValue);
+        short stepWord = (short)Math.Clamp(stepSize, 0, short.MaxValue);
+
+        await _ioStateWriteLock.WaitAsync(ct);
+        try
+        {
+            bool allOk = true;
+            if (!string.IsNullOrEmpty(stopAddr))
+            {
+                bool ok = await _plcManager.WriteTagValueAsync(_plcId, stopAddr, stopWord, ct);
+                if (!ok) allOk = false;
+            }
+            if (!string.IsNullOrEmpty(stepAddr))
+            {
+                bool ok = await _plcManager.WriteTagValueAsync(_plcId, stepAddr, stepWord, ct);
+                if (!ok) allOk = false;
+            }
+            return allOk;
+        }
+        finally
+        {
+            _ioStateWriteLock.Release();
+        }
     }
 
     /// <summary>
