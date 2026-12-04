@@ -115,6 +115,24 @@ public sealed partial class ToolEditorViewModel : ObservableObject
     [ObservableProperty]
     private bool _isPlcErrorActive;
 
+    private bool _isBatchUpdatingPlcMachineState;
+
+    partial void OnIsPlcStopActiveChanged(bool value)
+    {
+        if (!_isBatchUpdatingPlcMachineState && !EnableRecentSlotCanvasRendering)
+        {
+            RefreshRecentSlotPreviewForRenderModeChange(autoFitOnRealRender: true);
+        }
+    }
+
+    partial void OnIsPlcErrorActiveChanged(bool value)
+    {
+        if (!_isBatchUpdatingPlcMachineState && !EnableRecentSlotCanvasRendering)
+        {
+            RefreshRecentSlotPreviewForRenderModeChange(autoFitOnRealRender: true);
+        }
+    }
+
     [ObservableProperty]
     private Brush _plcRunChipBg = BrushLedOffBg;
     [ObservableProperty]
@@ -511,10 +529,18 @@ public sealed partial class ToolEditorViewModel : ObservableObject
             IsPlcStopActive != stopActive ||
             IsPlcErrorActive != errorActive;
 
-        IsPlcRunActive = runActive;
-        IsPlcIdleActive = idleActive;
-        IsPlcStopActive = stopActive;
-        IsPlcErrorActive = errorActive;
+        _isBatchUpdatingPlcMachineState = true;
+        try
+        {
+            IsPlcRunActive = runActive;
+            IsPlcIdleActive = idleActive;
+            IsPlcStopActive = stopActive;
+            IsPlcErrorActive = errorActive;
+        }
+        finally
+        {
+            _isBatchUpdatingPlcMachineState = false;
+        }
 
         // Chip 1: Đang chạy (RUN)
         if (runActive)
@@ -591,6 +617,11 @@ public sealed partial class ToolEditorViewModel : ObservableObject
         if (plcStateChanged && IsRunningContinuous && !EnableCanvasRendering)
         {
             ApplyContinuousNoRenderPreview();
+        }
+
+        if (plcStateChanged && !EnableRecentSlotCanvasRendering)
+        {
+            RefreshRecentSlotPreviewForRenderModeChange(autoFitOnRealRender: true);
         }
     }
 }

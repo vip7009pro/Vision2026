@@ -110,16 +110,19 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,4">
-            <StackPanel Orientation="Horizontal">
+        <ScrollViewer x:Name="ToolEditorTopToolbarScrollViewer" Grid.Row="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,4">
+            <StackPanel x:Name="ToolEditorTopButtonsPanel" Orientation="Horizontal">
                 <Button Command="{Binding NewGraphCommand}" Margin="0,0,4,0" Padding="8,4" Background="#2E7D32" Foreground="White" BorderThickness="0" ToolTip="Tạo Job mới">
                     <StackPanel Orientation="Horizontal"><TextBlock Text="＋" Margin="0,0,5,0"/><TextBlock Text="New Job"/></StackPanel>
                 </Button>
-                <Button Command="{Binding LoadPreviewImageCommand}" Margin="0,0,4,0" Padding="8,4" ToolTip="Tải ảnh xem trước từ file">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="🖼️" Margin="0,0,5,0"/><TextBlock Text="Tải ảnh"/></StackPanel>
+                <Button x:Name="BtnToolbarOpenJob" Command="{Binding OpenJobCommand}" Margin="0,0,4,0" Padding="8,4" Background="#374151" Foreground="White" BorderThickness="0" ToolTip="Mở tệp Job (Ctrl+O)">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="📂" Margin="0,0,5,0"/><TextBlock Text="Open Job"/></StackPanel>
                 </Button>
-                <Button Command="{Binding CaptureCameraImageCommand}" Margin="0,0,4,0" Padding="8,4" ToolTip="{Binding CaptureButtonText}">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="📷" Margin="0,0,5,0"/><TextBlock Text="Chụp camera"/></StackPanel>
+                <Button x:Name="BtnToolbarSaveJob" Command="{Binding SaveJobCommand}" Margin="0,0,4,0" Padding="8,4" Background="#0277BD" Foreground="White" BorderThickness="0" ToolTip="Lưu Job hiện tại (Ctrl+S)">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="💾" Margin="0,0,5,0"/><TextBlock Text="Save Job"/></StackPanel>
+                </Button>
+                <Button x:Name="BtnToolbarSaveJobAs" Command="{Binding SaveJobAsCommand}" Margin="0,0,4,0" Padding="8,4" Background="#475569" Foreground="White" BorderThickness="0" ToolTip="Lưu thành tệp Job khác">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="📝" Margin="0,0,5,0"/><TextBlock Text="Save As"/></StackPanel>
                 </Button>
                 <Button Command="{Binding RunOnceCommand}" Margin="0,0,4,0" Padding="10,4" Background="#0F5FA8" Foreground="White" BorderThickness="0" ToolTip="Chạy Flow 1 lần duy nhất">
                     <StackPanel Orientation="Horizontal"><TextBlock Text="▶" Margin="0,0,5,0"/><TextBlock Text="Chạy 1 lần"/></StackPanel>
@@ -6466,6 +6469,14 @@
                                           Foreground="{DynamicResource TextBrush}"
                                           VerticalAlignment="Center"
                                           ToolTip="Chuyển đổi giữa xem Ảnh gốc (100% độ phân giải, sắc nét khi zoom) và ảnh giảm tải mượt mà cho preview 20 nấc (không ảnh hưởng Live View bên trái)" />
+
+                                <CheckBox x:Name="ChkRecentSlotRenderCanvas"
+                                          Content="Render canvas"
+                                          IsChecked="{Binding EnableRecentSlotCanvasRendering, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                          Margin="0,0,10,2" FontSize="11" FontWeight="SemiBold"
+                                          Foreground="{DynamicResource TextBrush}"
+                                          VerticalAlignment="Center"
+                                          ToolTip="Mặc định chọn: hiển thị ảnh và overlay nấc 20 nấc bình thường. Khi bỏ chọn: luôn hiển thị ảnh thay thế OK khi máy chạy để tối ưu tốc độ; chỉ khi PLC ở trạng thái Dừng và có Lỗi (STOP = 1 &amp; ERROR = 1) mới hiển thị ảnh + overlay thật của nấc, và tự quay lại OK khi máy chạy tiếp." />
 
                                 <ToggleButton x:Name="BtnPinRecentSlot"
                                               IsChecked="{Binding IsPinnedRecentSlot, Mode=OneWay}"

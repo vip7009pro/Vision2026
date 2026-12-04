@@ -149,6 +149,9 @@ public sealed partial class ToolEditorViewModel
     private bool _isRecentSlotOriginalQualityPreview;
 
     [ObservableProperty]
+    private bool _enableRecentSlotCanvasRendering = true;
+
+    [ObservableProperty]
     private bool _isPinnedRecentSlot;
 
     [ObservableProperty]
@@ -200,6 +203,69 @@ public sealed partial class ToolEditorViewModel
         StatusBarText = value
             ? "🖼️ Preview 20 nấc: Đã bật Ảnh gốc (100% độ phân giải, sắc nét khi zoom)."
             : "🖼️ Preview 20 nấc: Đã tắt Ảnh gốc (chế độ giảm tải mượt mà).";
+    }
+
+    partial void OnEnableRecentSlotCanvasRenderingChanged(bool value)
+    {
+        RefreshRecentSlotPreviewForRenderModeChange(autoFitOnRealRender: true);
+        StatusBarText = value
+            ? "🖼️ Preview 20 nấc: Đã bật Render canvas (hiển thị ảnh + overlay nấc bình thường)."
+            : "🟢 Preview 20 nấc: Đã tắt Render canvas (hiển thị ảnh thay thế OK khi chạy; chỉ hiện ảnh thật khi PLC Dừng + Lỗi).";
+    }
+
+    public bool ShouldShowStaticOkOnRecentSlotPreview()
+    {
+        return !EnableRecentSlotCanvasRendering && !(IsPlcStopActive && IsPlcErrorActive);
+    }
+
+    private void ApplyRecentSlotStaticOkOverride(int selectedSlotIndex)
+    {
+        Interlocked.Increment(ref _recentSlotPreviewLoadVersion);
+        lock (_recentPartsLock)
+        {
+            _hasPinnedNgOutputDisplayed = false;
+        }
+        _displayedRecentSlotItem = null;
+        _pendingOrDisplayedRecentSlotItem = null;
+        _displayedRecentSlotIndex = -1;
+        _displayedRecentSlotSelectedIndex = selectedSlotIndex;
+        _displayedRecentSlotIsPinnedNg = false;
+        _displayedRecentSlotSavedPath = null;
+
+        var okImg = GetOrCreateStaticOkImage();
+        if (!ReferenceEquals(RecentSlotPreviewImage, okImg))
+        {
+            RecentSlotPreviewImage = okImg;
+        }
+        if (RecentSlotOverlayItems == null || RecentSlotOverlayItems.Count > 0)
+        {
+            RecentSlotOverlayItems = new List<OverlayItem>();
+        }
+
+        string slotPart = selectedSlotIndex >= 0 ? $"Nấc #{ToDisplaySlotNumber(selectedSlotIndex)} • " : string.Empty;
+        RecentSlotPreviewTitleText = $"🟢 {slotPart}OK (Ảnh thay thế khi chạy)";
+        HasRecentSlotPreviewBadge = true;
+        RecentSlotPreviewBadgeText = "OK";
+        RecentSlotPreviewBadgeBg = SlotOkBadgeBg;
+        RecentSlotPreviewBadgeBorder = OkSlotBorder;
+        RecentSlotPreviewBadgeFg = OkSlotBrush;
+        RecentSlotEmptyHintText = string.Empty;
+        ApplyRecentSlotSummaryDisplay("OK", $"{slotPart}Chế độ ảnh thay thế khi chạy", OkSlotBrush, OkSlotBorder);
+    }
+
+    internal void RefreshRecentSlotPreviewForRenderModeChange(bool autoFitOnRealRender = true)
+    {
+        DispatchSlotPreviewUiUpdate(() =>
+        {
+            if (ShouldShowStaticOkOnRecentSlotPreview())
+            {
+                ApplyRecentSlotStaticOkOverride(IsPinnedRecentSlot && PinnedRecentSlotIndex >= 0 ? PinnedRecentSlotIndex : SelectedRecentSlotIndex);
+            }
+            else
+            {
+                SyncRecentSlotPreviewFromCurrentSelection(autoFit: autoFitOnRealRender);
+            }
+        });
     }
 
     private static readonly SolidColorBrush PinnedWaitBg = CreateFrozenBrush(Color.FromArgb(40, 217, 119, 6));
@@ -554,6 +620,19 @@ public sealed partial class ToolEditorViewModel
             DispatchSlotPreviewUiUpdate(() => ApplyContinuousNoRenderPreview());
         }
 
+        if (ShouldShowStaticOkOnRecentSlotPreview())
+        {
+            int staticSlotIdx = IsPinnedRecentSlot && PinnedRecentSlotIndex >= 0
+                ? PinnedRecentSlotIndex
+                : SelectedRecentSlotIndex;
+            if (!ReferenceEquals(RecentSlotPreviewImage, GetOrCreateStaticOkImage())
+                || _displayedRecentSlotSelectedIndex != staticSlotIdx)
+            {
+                DispatchSlotPreviewUiUpdate(() => ApplyRecentSlotStaticOkOverride(staticSlotIdx));
+            }
+            return;
+        }
+
         bool isPinned = IsPinnedRecentSlot;
         int targetIndex = isPinned ? PinnedRecentSlotIndex : SelectedRecentSlotIndex;
         if (targetIndex < 0 || targetIndex >= 20)
@@ -692,6 +771,12 @@ public sealed partial class ToolEditorViewModel
         bool autoFit,
         bool isPinnedNg)
     {
+        if (ShouldShowStaticOkOnRecentSlotPreview())
+        {
+            DispatchSlotPreviewUiUpdate(() => ApplyRecentSlotStaticOkOverride(selectedSlotIndex));
+            return;
+        }
+
         bool useOriginalQuality = IsRecentSlotOriginalQualityPreview;
         SlotSnapshotPayload payload = default;
         if (item != null)
@@ -714,6 +799,13 @@ public sealed partial class ToolEditorViewModel
         bool autoFit,
         bool isPinnedNg)
     {
+        if (ShouldShowStaticOkOnRecentSlotPreview())
+        {
+            try { payload.ClonedMat?.Dispose(); } catch { }
+            DispatchSlotPreviewUiUpdate(() => ApplyRecentSlotStaticOkOverride(selectedSlotIndex));
+            return;
+        }
+
         long version = Interlocked.Increment(ref _recentSlotPreviewLoadVersion);
         _pendingOrDisplayedRecentSlotItem = item;
 

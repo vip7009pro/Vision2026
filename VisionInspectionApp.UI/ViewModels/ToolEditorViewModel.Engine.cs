@@ -4341,6 +4341,10 @@ namespace VisionInspectionApp.UI.ViewModels
                         {
                             SyncRecentSlotPreviewFromCurrentSelection(autoFit: true);
                         }
+                        else if (ShouldShowStaticOkOnRecentSlotPreview())
+                        {
+                            RefreshRecentSlotPreviewForRenderModeChange(autoFitOnRealRender: false);
+                        }
 
                         _plcManagerService?.AcquirePollingLock("RunContinuousMode");
                         ResetContinuousCounters();

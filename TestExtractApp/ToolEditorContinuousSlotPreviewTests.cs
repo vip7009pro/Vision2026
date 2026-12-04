@@ -60,8 +60,9 @@ public static class ToolEditorContinuousSlotPreviewTests
         Test_20_RightSlotPreview_LargeOkSlot_AsyncJpegCompression_OriginalQualityShowsFullRes();
         Test_21_RightSlotPreview_LargeOkSlotFromFile_OriginalQualityReloadsFromSourceFile();
         Test_22_RecentSlotOverlayBuilder_AllTools_NoConfigRois_MeaningfulRedErrorOverlays();
+        Test_23_RecentSlotRenderCanvasCheckbox_StaticOkWhileRunning_RealCanvasOnPlcStopAndError();
 
-        Console.WriteLine("✅ ALL 22 TOOL EDITOR CONTINUOUS SLOT PREVIEW & PIN TESTS PASSED!");
+        Console.WriteLine("✅ ALL 23 TOOL EDITOR CONTINUOUS SLOT PREVIEW & PIN TESTS PASSED!");
         Console.WriteLine("=========================================================\n");
     }
 
@@ -1513,6 +1514,114 @@ public static class ToolEditorContinuousSlotPreviewTests
             .ToList();
         Assert(blobNgLabels.Count == 1 && blobNgLabels[0].Label == "Blob1 (0px)" && ReferenceEquals(blobNgLabels[0].Stroke, Brushes.Red),
             $"BlobDetection NG Blob1 phải chỉ có nhãn gọn 'Blob1 (0px)' màu đỏ, thực tế: {string.Join(", ", blobNgLabels.Select(x => x.Label))}");
+
+        Console.WriteLine("PASSED");
+    }
+
+    private static void Test_23_RecentSlotRenderCanvasCheckbox_StaticOkWhileRunning_RealCanvasOnPlcStopAndError()
+    {
+        Console.Write("--- [23/23] Checkbox 'Render canvas' ở preview 20 nấc: hiện OK khi chạy, hiện ảnh+overlay thật khi PLC STOP+ERROR... ");
+
+        // 1. Kiểm tra XAML toolbar của preview 20 nấc có ChkRecentSlotRenderCanvas
+        var xamlPath = FindRepoFile("VisionInspectionApp.UI", "Views", "ToolEditorView.xaml");
+        var doc = XDocument.Load(xamlPath);
+        XNamespace xNs = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var chkRender = doc.Descendants().FirstOrDefault(el =>
+            el.Name.LocalName == "CheckBox" && string.Equals((string?)el.Attribute(xNs + "Name"), "ChkRecentSlotRenderCanvas", StringComparison.Ordinal));
+        var chkOrig = doc.Descendants().FirstOrDefault(el =>
+            el.Name.LocalName == "CheckBox" && string.Equals((string?)el.Attribute(xNs + "Name"), "ChkRecentSlotOriginalQuality", StringComparison.Ordinal));
+
+        Assert(chkRender != null, "ToolEditorView.xaml phải có CheckBox x:Name='ChkRecentSlotRenderCanvas' trên toolbar preview 20 nấc");
+        Assert(chkOrig != null && chkRender!.Parent == chkOrig.Parent,
+            "ChkRecentSlotRenderCanvas phải nằm cùng thanh WrapPanel toolbar với ChkRecentSlotOriginalQuality");
+        Assert(string.Equals((string?)chkRender.Attribute("Content"), "Render canvas", StringComparison.Ordinal),
+            "ChkRecentSlotRenderCanvas phải có Content='Render canvas'");
+        Assert(((string?)chkRender.Attribute("IsChecked"))?.Contains("EnableRecentSlotCanvasRendering", StringComparison.Ordinal) == true,
+            "ChkRecentSlotRenderCanvas phải bind EnableRecentSlotCanvasRendering");
+
+        // 2. Kiểm tra hành vi mặc định (Checked = true): hiển thị ảnh + overlay thật bình thường
+        var vm = new ToolEditorViewModel { IsRunningFolderFlow = true };
+        Assert(vm.EnableRecentSlotCanvasRendering,
+            "Mặc định EnableRecentSlotCanvasRendering phải là true (Checked)");
+
+        var autoFitCount = 0;
+        vm.RequestAutoFitRecentSlotPreview += () => autoFitCount++;
+
+        using var ngMat = new Mat(240, 320, MatType.CV_8UC3, new Scalar(20, 20, 120));
+        var ngResult = new InspectionResult { Pass = false };
+        ngResult.SurfaceCompares.Add(new SurfaceCompareResult(
+            "SC1",
+            1,
+            45.0,
+            new List<SurfaceCompareDefect>
+            {
+                new SurfaceCompareDefect(
+                    new OpenCvSharp.Rect(40, 50, 30, 20),
+                    45.0,
+                    new OpenCvSharp.Point2d(55, 60),
+                    0.0)
+            },
+            Pass: false));
+
+        vm.PushRecentPartInspectionResult(ngResult, ngMat);
+        vm.SelectRecentPartSlotCommand.Execute("0");
+        var staticOk = ToolEditorViewModel.GetOrCreateStaticOkImage();
+
+        Assert(vm.RecentSlotPreviewImage is BitmapSource realBmp && !ReferenceEquals(realBmp, staticOk) && realBmp.PixelWidth == 320,
+            "Khi Checked, preview 20 nấc phải hiển thị ảnh thật (320px)");
+        Assert(vm.RecentSlotOverlayItems.Count > 0, "Khi Checked, preview 20 nấc phải dựng overlay thật");
+
+        // 3. Khi Unchecked (false) và PLC đang RUN / IDLE / hoặc chỉ STOP mà chưa ERROR -> luôn hiện ảnh tĩnh OK
+        vm.IsPlcRunActive = true;
+        vm.IsPlcStopActive = false;
+        vm.IsPlcErrorActive = false;
+        vm.EnableRecentSlotCanvasRendering = false;
+
+        Assert(ReferenceEquals(vm.RecentSlotPreviewImage, staticOk),
+            "Khi Unchecked và PLC RUN, RecentSlotPreviewImage phải là StaticOkImage");
+        Assert(vm.RecentSlotOverlayItems.Count == 0,
+            "Khi Unchecked và PLC RUN, RecentSlotOverlayItems phải rỗng");
+        Assert(vm.RecentSlotSummaryStatusText == "OK",
+            $"Khi Unchecked và PLC RUN, Summary phải là 'OK', thực tế '{vm.RecentSlotSummaryStatusText}'");
+
+        // Đẩy thêm 1 NG mới hoặc chọn nấc khi đang STOP nhưng ERROR=0 -> vẫn giữ StaticOkImage
+        vm.IsPlcRunActive = false;
+        vm.IsPlcStopActive = true;
+        vm.IsPlcErrorActive = false;
+        vm.PushRecentPartInspectionResult(ngResult, ngMat);
+        vm.SelectRecentPartSlotCommand.Execute("0");
+        Assert(ReferenceEquals(vm.RecentSlotPreviewImage, staticOk) && vm.RecentSlotOverlayItems.Count == 0,
+            "Khi Unchecked + STOP=1 nhưng ERROR=0, vẫn phải hiển thị ảnh thay thế OK");
+
+        // 4. Khi PLC Dừng VÀ có Lỗi (STOP=1 && ERROR=1) -> giữ nguyên Unchecked, tự hiển thị ảnh thật + overlay của nấc
+        autoFitCount = 0;
+        vm.IsPlcErrorActive = true;
+        Assert(!vm.EnableRecentSlotCanvasRendering,
+            "Khi PLC STOP+ERROR, checkbox vẫn phải giữ nguyên trạng thái Unchecked (không tự check lại)");
+        Assert(vm.RecentSlotPreviewImage is BitmapSource stopErrBmp && !ReferenceEquals(stopErrBmp, staticOk) && stopErrBmp.PixelWidth == 320,
+            "Khi PLC STOP+ERROR, preview phải tự chuyển sang hiển thị ảnh thật 320px");
+        Assert(vm.RecentSlotOverlayItems.Count > 0,
+            "Khi PLC STOP+ERROR, preview phải dựng đầy đủ overlay lỗi thật");
+        Assert(vm.RecentSlotSummaryStatusText == "NG",
+            $"Khi PLC STOP+ERROR trên nấc NG, Summary phải là 'NG', thực tế '{vm.RecentSlotSummaryStatusText}'");
+        Assert(autoFitCount > 0, "Khi chuyển sang hiển thị ảnh thật do PLC STOP+ERROR phải gọi AutoFit");
+
+        // 5. Khi máy chạy tiếp (RUN=1, STOP=0, ERROR=0) -> tự động quay lại ảnh tĩnh OK, vẫn giữ Unchecked
+        vm.IsPlcStopActive = false;
+        vm.IsPlcErrorActive = false;
+        vm.IsPlcRunActive = true;
+        Assert(!vm.EnableRecentSlotCanvasRendering, "Khi máy chạy tiếp, checkbox vẫn giữ Unchecked");
+        Assert(ReferenceEquals(vm.RecentSlotPreviewImage, staticOk) && vm.RecentSlotOverlayItems.Count == 0,
+            "Khi máy chạy tiếp, preview phải tự động quay lại hiển thị StaticOkImage");
+        Assert(vm.RecentSlotSummaryStatusText == "OK",
+            $"Khi máy chạy tiếp, Summary phải quay về 'OK', thực tế '{vm.RecentSlotSummaryStatusText}'");
+
+        // 6. Khi user tick lại (Checked = true) trong lúc PLC đang chạy -> quay về hiển thị ảnh thật + overlay bình thường
+        vm.EnableRecentSlotCanvasRendering = true;
+        Assert(vm.RecentSlotPreviewImage is BitmapSource restoredBmp && !ReferenceEquals(restoredBmp, staticOk) && restoredBmp.PixelWidth == 320,
+            "Khi user check lại, preview phải quay về ảnh thật 320px");
+        Assert(vm.RecentSlotOverlayItems.Count > 0,
+            "Khi user check lại, preview phải quay về dựng overlay thật");
 
         Console.WriteLine("PASSED");
     }

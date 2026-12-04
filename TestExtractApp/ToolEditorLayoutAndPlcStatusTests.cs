@@ -156,6 +156,20 @@ public static class ToolEditorLayoutAndPlcStatusTests
         Assert(IsDescendantOf(idleChip, plcStatePanel), "PlcStateIdleChip phải nằm trong PlcMachineStateChipsPanel");
         Assert(IsDescendantOf(stopChip, plcStatePanel), "PlcStateStopChip phải nằm trong PlcMachineStateChipsPanel");
 
+        var topButtonsPanel = FindByName(toolDoc, "ToolEditorTopButtonsPanel");
+        Assert(topButtonsPanel != null, "Thiếu ToolEditorTopButtonsPanel");
+        var topButtons = topButtonsPanel!.Elements().Where(e => e.Name.LocalName == "Button").ToList();
+        var topCmds = topButtons.Select(b => (string?)b.Attribute("Command") ?? string.Empty).ToList();
+        Assert(topCmds.Count >= 5, "Thanh button trên cùng phải có tối thiểu 5 nút đầu");
+        Assert(topCmds[0].Contains("NewGraphCommand")
+               && topCmds[1].Contains("OpenJobCommand")
+               && topCmds[2].Contains("SaveJobCommand")
+               && topCmds[3].Contains("SaveJobAsCommand")
+               && topCmds[4].Contains("RunOnceCommand"),
+            $"Thứ tự 5 nút đầu phải là New Job -> Open Job -> Save Job -> Save As -> Chạy 1 lần, thực tế: {string.Join(" -> ", topCmds.Take(5))}");
+        Assert(!topCmds.Any(c => c.Contains("LoadPreviewImageCommand") || c.Contains("CaptureCameraImageCommand")),
+            "Thanh button trên cùng phải bỏ 2 nút Tải ảnh và Chụp camera");
+
         var plcDoc = XDocument.Load(plcWindowXamlPath);
         Assert(FindByName(plcDoc, "CmbHandshakePlcRunTag") != null, "Thiếu CmbHandshakePlcRunTag trong PlcManagerWindow.xaml");
         Assert(FindByName(plcDoc, "CmbHandshakePlcIdleTag") != null, "Thiếu CmbHandshakePlcIdleTag trong PlcManagerWindow.xaml");
