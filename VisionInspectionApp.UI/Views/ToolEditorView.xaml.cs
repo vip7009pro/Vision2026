@@ -674,7 +674,7 @@ public partial class ToolEditorView : UserControl
 
         foreach (var n in vm.Nodes)
         {
-            var nb = new Rect(n.X, n.Y, 160, n.NodeHeight);
+            var nb = new Rect(n.X, n.Y, ToolGraphNodeViewModel.DefaultNodeWidth, n.NodeHeight);
             if (rect.IntersectsWith(nb))
             {
                 if (!n.IsSelected)
@@ -844,7 +844,7 @@ public partial class ToolEditorView : UserControl
     }
 
     private const double SmartSnapTolerance = 7.0;
-    private const double NodeStandardWidth = 160.0;
+    private const double NodeStandardWidth = ToolGraphNodeViewModel.DefaultNodeWidth;
 
     private void UpdateSmartSnapLines(ToolEditorViewModel vm, ToolGraphNodeViewModel primaryNode, double rawPrimaryX, double rawPrimaryY, out double snappedPrimaryX, out double snappedPrimaryY)
     {
@@ -1371,7 +1371,7 @@ public partial class ToolEditorView : UserControl
     {
         node.EnsurePortsInitialized();
         var cy = node.GetOutPortCenterY(portName);
-        return new Point(node.X + 166, node.Y + cy);
+        return new Point(node.X + ToolGraphNodeViewModel.DefaultNodeWidth + ToolGraphNodeViewModel.PortAnchorOverhang, node.Y + cy);
     }
 
     private void UpdateWirePreview(Point p1, Point p2)
@@ -1416,7 +1416,7 @@ public partial class ToolEditorView : UserControl
         {
             if (n.X < minX) minX = n.X;
             if (n.Y < minY) minY = n.Y;
-            if (n.X + 160.0 > maxX) maxX = n.X + 160.0;
+            if (n.X + ToolGraphNodeViewModel.DefaultNodeWidth > maxX) maxX = n.X + ToolGraphNodeViewModel.DefaultNodeWidth;
             double nh = n.NodeHeight > 0 ? n.NodeHeight : 80.0;
             if (n.Y + nh > maxY) maxY = n.Y + nh;
         }

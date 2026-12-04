@@ -21,15 +21,53 @@ using VisionInspectionApp.UI.Services;
 using VisionInspectionApp.VisionEngine;
 namespace VisionInspectionApp.UI.ViewModels
 {
+    public enum NodeExecutionStatus
+    {
+        None = 0, // Chưa có kết quả (Xám)
+        Ok = 1,   // Kết quả OK (Xanh lá)
+        Ng = 2    // Kết quả NG (Đỏ)
+    }
+
     public sealed partial class ToolGraphNodeViewModel : ObservableObject
     {
+        public const double DefaultNodeWidth = 180.0;
+        public const double CardBorderVerticalOverhead = 3.0; // BorderThickness="1.5" trên + dưới
+        public const double HeaderRowHeight = 28.0;
+        public const double MetaRowHeight = 22.0;
+        public const double PortsTopPadding = 5.0;
+        public const double PortsBottomPadding = 5.0;
+        public const double PortItemHeight = 22.0;
+        public const double StatusBarHeight = 14.0;
+        public const double PortAnchorOverhang = 0.0;
+        public const double PortAreaTopOffset = 1.5 + HeaderRowHeight + MetaRowHeight + PortsTopPadding;
+
         [ObservableProperty]
         private int? _executionTimeMs;
-        // Keep this aligned with ToolEditorView.xaml node template:
-        // Border Padding=8, header StackPanel with 3 lines + Margin bottom=6.
-        private const double NodeHeaderHeight = 60.0;
-        private const double PortItemHeight = 20.0;
-        private const double NodeBottomPadding = 16.0;
+
+        partial void OnExecutionTimeMsChanged(int? value)
+        {
+            OnPropertyChanged(nameof(HasExecutionTime));
+            OnPropertyChanged(nameof(ExecutionTimeText));
+        }
+
+        public bool HasExecutionTime => ExecutionTimeMs.HasValue;
+        public string ExecutionTimeText => ExecutionTimeMs.HasValue ? $"{ExecutionTimeMs.Value} ms" : string.Empty;
+
+        [ObservableProperty]
+        private NodeExecutionStatus _executionStatus = NodeExecutionStatus.None;
+
+        partial void OnExecutionStatusChanged(NodeExecutionStatus value)
+        {
+            OnPropertyChanged(nameof(ExecutionStatusText));
+        }
+
+        public string ExecutionStatusText => ExecutionStatus switch
+        {
+            NodeExecutionStatus.Ok => "OK",
+            NodeExecutionStatus.Ng => "NG",
+            _ => string.Empty
+        };
+
         [ObservableProperty]
         private string _id = string.Empty;
         [ObservableProperty]
@@ -63,9 +101,14 @@ namespace VisionInspectionApp.UI.ViewModels
         {
             get
             {
-                var count = Math.Max(1, InPorts.Count);
-                // Header + ports (top-aligned) + bottom padding.
-                return Math.Max(100, NodeHeaderHeight + count * PortItemHeight + NodeBottomPadding);
+                var portCount = Math.Max(1, Math.Max(InPorts.Count, OutPorts.Count));
+                return CardBorderVerticalOverhead
+                    + HeaderRowHeight
+                    + MetaRowHeight
+                    + PortsTopPadding
+                    + portCount * PortItemHeight
+                    + PortsBottomPadding
+                    + StatusBarHeight;
             }
         }
     
@@ -99,14 +142,14 @@ namespace VisionInspectionApp.UI.ViewModels
         {
             EnsurePortsInitialized();
             var idx = GetInPortIndex(portName);
-            return NodeHeaderHeight + idx * PortItemHeight + PortItemHeight / 2.0;
+            return PortAreaTopOffset + idx * PortItemHeight + PortItemHeight / 2.0;
         }
     
         public double GetOutPortCenterY(string portName)
         {
             EnsurePortsInitialized();
             var idx = GetOutPortIndex(portName);
-            return NodeHeaderHeight + idx * PortItemHeight + PortItemHeight / 2.0;
+            return PortAreaTopOffset + idx * PortItemHeight + PortItemHeight / 2.0;
         }
     
         public void EnsurePortsInitialized()

@@ -922,6 +922,7 @@ namespace VisionInspectionApp.UI.ViewModels
         {
             _lastRun = null;
             _lastRunError = null;
+            UpdateNodeExecutionTimes();
             SyncToolGraphToConfig();
             SyncAllAvailableReferenceNamesAndNotify();
             RefreshPreviews();

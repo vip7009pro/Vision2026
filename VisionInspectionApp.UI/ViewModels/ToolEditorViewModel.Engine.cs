@@ -5768,6 +5768,7 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 _ = _handshakeStateMachine.CompleteHandshakeAsync(inspectionResult.Pass);
             }
+            UpdateNodeExecutionTimes();
             mat?.Dispose();
             mat = null;
 
@@ -6034,6 +6035,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 {
                     _lastRun = null;
                     _lastRunError = "Không thể lấy ảnh từ nguồn (ImageSource) hoặc chưa có cấu hình.";
+                    UpdateNodeExecutionTimes();
                     RefreshPreviews();
                     return;
                 }
@@ -6057,6 +6059,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 {
                     _lastRun = null;
                     _lastRunError = "Flow bị dừng vì node Origin hoặc Point đang chờ khởi tạo Template ảnh.";
+                    UpdateNodeExecutionTimes();
                     RefreshPreviews();
                     RaiseToolPropertyPanelsChanged();
                     OnPropertyChanged(nameof(Blob_LastRunCount));

@@ -7,8 +7,8 @@ namespace VisionInspectionApp.UI.ViewModels
 {
     public sealed class ToolGraphEdgeViewModel : ObservableObject
     {
-        private const double NodeWidth = 160.0;
-        private const double PortOverhang = 6.0;
+        private const double NodeWidth = ToolGraphNodeViewModel.DefaultNodeWidth;
+        private const double PortOverhang = ToolGraphNodeViewModel.PortAnchorOverhang;
         private readonly ToolGraphNodeViewModel _from;
         private readonly ToolGraphNodeViewModel _to;
 

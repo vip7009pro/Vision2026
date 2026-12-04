@@ -235,6 +235,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
             // Origin mới đã thay đổi => xóa _lastRun cũ để CreateRotatedRoi không áp độ lệch cũ gây xê dịch ROI hiển thị
             _lastRun = null;
+            UpdateNodeExecutionTimes();
 
             InvalidateOriginTemplatePreviewCache();
             RefreshOriginTemplatePreview();
@@ -327,6 +328,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 // Origin đã được huấn luyện lại => xóa kết quả _lastRun cũ (vốn thuộc Origin cũ)
                 // để CreateRotatedRoi không cộng sai lệch (oldFound - newOriginTeach) làm nhảy ROI các tool khác trên Preview.
                 _lastRun = null;
+                UpdateNodeExecutionTimes();
 
                 InvalidateOriginTemplatePreviewCache();
                 OnPropertyChanged(nameof(Origin_Algorithm));

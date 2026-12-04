@@ -4528,7 +4528,10 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 TotalExecutionTimeMs = 0;
                 foreach (var node in Nodes)
+                {
                     node.ExecutionTimeMs = null;
+                    node.ExecutionStatus = NodeExecutionStatus.None;
+                }
                 return;
             }
 
@@ -4563,6 +4566,8 @@ namespace VisionInspectionApp.UI.ViewModels
                         node.ExecutionTimeMs = 0;
                     }
                 }
+
+                node.ExecutionStatus = GraphNodeStatusEvaluator.Evaluate(node, _lastRun);
             }
         }
     

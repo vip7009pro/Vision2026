@@ -272,6 +272,12 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && (args[0].Equals("graph-node", StringComparison.OrdinalIgnoreCase) || args[0].Equals("node-status", StringComparison.OrdinalIgnoreCase)))
+        {
+            GraphNodeLayoutAndStatusTests.RunAllTests();
+            return;
+        }
+
         HikApiTest.PrintApi();
         CameraTest.TestCameraParametersJobSerialization();
         CameraTest.TestNativeMatPoolAndMetadata();
@@ -346,5 +352,6 @@ class Program
         ToolEditorLayoutAndPlcStatusTests.RunAllTests();
         JobRunParametersPlcTests.RunAllTests();
         JobCameraHardwareRoiTests.RunAllTests();
+        GraphNodeLayoutAndStatusTests.RunAllTests();
     }
 }
