@@ -5607,11 +5607,21 @@
                                         <Thumb DragStarted="NodeThumb_DragStarted" DragDelta="NodeThumb_DragDelta" DragCompleted="NodeThumb_DragCompleted" MouseLeftButtonDown="NodeThumb_MouseLeftButtonDown">
                                             <Thumb.Template>
                                                 <ControlTemplate TargetType="Thumb">
-                                                    <Grid Width="180" Height="{Binding NodeHeight}">
-                                                        <Border x:Name="NodeCardBorder" CornerRadius="8" BorderThickness="1.5" Padding="0" Margin="0">
+                                                    <Grid Width="180" Height="{Binding NodeHeight}" UseLayoutRounding="True" SnapsToDevicePixels="True">
+                                                        <!-- Tách riêng lớp bóng đổ phía sau để Effect không rasterize & làm mờ chữ/nội dung bên trong Card -->
+                                                        <Border x:Name="NodeShadowLayer"
+                                                                CornerRadius="8"
+                                                                Background="{DynamicResource PanelBackgroundBrush}"
+                                                                IsHitTestVisible="False">
                                                             <Border.Effect>
                                                                 <DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270" Opacity="0.28" Color="#000000" />
                                                             </Border.Effect>
+                                                        </Border>
+
+                                                        <Border x:Name="NodeCardBorder" CornerRadius="8" BorderThickness="2" Padding="0" Margin="0"
+                                                                UseLayoutRounding="True" SnapsToDevicePixels="True"
+                                                                TextOptions.TextFormattingMode="Display"
+                                                                TextOptions.TextRenderingMode="ClearType">
                                                             <Border.Style>
                                                                 <Style TargetType="Border">
                                                                     <Setter Property="BorderBrush" Value="{DynamicResource DarkBorderBrush}" />
@@ -5638,7 +5648,7 @@
                                                                 </Grid.RowDefinitions>
 
                                                                 <!-- Header Bar: Tool Badge Icon + Type -->
-                                                                <Border x:Name="NodeHeaderBorder" Grid.Row="0" CornerRadius="6.5,6.5,0,0"
+                                                                <Border x:Name="NodeHeaderBorder" Grid.Row="0" CornerRadius="6,6,0,0"
                                                                         BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderBrush}"
                                                                         Padding="7,0,7,0">
                                                                     <Border.Style>
@@ -5666,7 +5676,7 @@
                                                                                        FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="White"
                                                                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                                         </Border>
-                                                                        <TextBlock Grid.Column="1" Text="{Binding Type}" FontWeight="SemiBold" FontSize="11.5"
+                                                                        <TextBlock Grid.Column="1" Text="{Binding Type}" FontWeight="SemiBold" FontSize="12"
                                                                                    Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"
                                                                                    TextTrimming="CharacterEllipsis" ToolTip="{Binding Type}" />
                                                                     </Grid>
@@ -5678,25 +5688,25 @@
                                                                         <ColumnDefinition Width="*" />
                                                                         <ColumnDefinition Width="Auto" />
                                                                     </Grid.ColumnDefinitions>
-                                                                    <TextBlock Grid.Column="0" Text="{Binding RefName}" FontSize="10.5" FontWeight="SemiBold"
+                                                                    <TextBlock Grid.Column="0" Text="{Binding RefName}" FontSize="11" FontWeight="SemiBold"
                                                                                Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
                                                                                TextTrimming="CharacterEllipsis" ToolTip="{Binding RefName}" />
                                                                     <Border Grid.Column="1" CornerRadius="3" Padding="5,1" Margin="4,0,0,0"
                                                                             VerticalAlignment="Center" Background="#2016A34A"
                                                                             Visibility="{Binding HasExecutionTime, Converter={StaticResource BoolToVis}}">
-                                                                        <TextBlock Text="{Binding ExecutionTimeText}" FontSize="9.5" FontWeight="SemiBold"
+                                                                        <TextBlock Text="{Binding ExecutionTimeText}" FontSize="10" FontWeight="SemiBold"
                                                                                    Foreground="#16A34A" VerticalAlignment="Center" />
                                                                     </Border>
                                                                 </Grid>
 
                                                                 <!-- Ports Area -->
-                                                                <Grid Grid.Row="2" Margin="0,5,0,5">
+                                                                <Grid Grid.Row="2" Margin="0,4,0,4">
                                                                     <Grid.ColumnDefinitions>
                                                                         <ColumnDefinition Width="*" />
                                                                         <ColumnDefinition Width="*" />
                                                                     </Grid.ColumnDefinitions>
 
-                                                                    <ItemsControl Grid.Column="0" ItemsSource="{Binding InPorts}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-7.5,0,0,0">
+                                                                    <ItemsControl Grid.Column="0" ItemsSource="{Binding InPorts}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-8,0,0,0">
                                                                         <ItemsControl.ItemsPanel>
                                                                             <ItemsPanelTemplate>
                                                                                 <StackPanel Orientation="Vertical" />
@@ -5709,17 +5719,17 @@
                                                                                         <ColumnDefinition Width="12" />
                                                                                         <ColumnDefinition Width="*" />
                                                                                     </Grid.ColumnDefinitions>
-                                                                                    <Ellipse Width="10" Height="10" Fill="#22C55E" Stroke="#14532D" StrokeThickness="1.5"
+                                                                                    <Ellipse Width="10" Height="10" Fill="#22C55E" Stroke="#14532D" StrokeThickness="1"
                                                                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                                                     <TextBlock Grid.Column="1" Text="{Binding Name}" Margin="5,0,4,0" VerticalAlignment="Center"
-                                                                                               Foreground="{DynamicResource TextBrush}" FontSize="10.5"
+                                                                                               Foreground="{DynamicResource TextBrush}" FontSize="11"
                                                                                                TextTrimming="CharacterEllipsis" />
                                                                                 </Grid>
                                                                             </DataTemplate>
                                                                         </ItemsControl.ItemTemplate>
                                                                     </ItemsControl>
 
-                                                                    <ItemsControl Grid.Column="1" ItemsSource="{Binding OutPorts}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,-7.5,0">
+                                                                    <ItemsControl Grid.Column="1" ItemsSource="{Binding OutPorts}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,-8,0">
                                                                         <ItemsControl.ItemsPanel>
                                                                             <ItemsPanelTemplate>
                                                                                 <StackPanel Orientation="Vertical" />
@@ -5733,11 +5743,11 @@
                                                                                         <ColumnDefinition Width="12" />
                                                                                     </Grid.ColumnDefinitions>
                                                                                     <TextBlock Grid.Column="0" Text="{Binding Name}" Margin="4,0,5,0" VerticalAlignment="Center"
-                                                                                               HorizontalAlignment="Right" Foreground="{DynamicResource TextBrush}" FontSize="10.5"
+                                                                                               HorizontalAlignment="Right" Foreground="{DynamicResource TextBrush}" FontSize="11"
                                                                                                TextTrimming="CharacterEllipsis" />
                                                                                     <Grid Grid.Column="1" Width="12" Height="22" Background="Transparent" Cursor="Hand"
                                                                                           MouseLeftButtonDown="OutPort_MouseLeftButtonDown">
-                                                                                        <Ellipse Width="10" Height="10" Fill="#3B82F6" Stroke="#1E3A8A" StrokeThickness="1.5"
+                                                                                        <Ellipse Width="10" Height="10" Fill="#3B82F6" Stroke="#1E3A8A" StrokeThickness="1"
                                                                                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                                                     </Grid>
                                                                                 </Grid>
@@ -5747,7 +5757,7 @@
                                                                 </Grid>
 
                                                                 <!-- Bottom Status Indicator Bar (Xanh = OK, Đỏ = NG, Xám = Chưa có kết quả) -->
-                                                                <Border x:Name="NodeStatusBar" Grid.Row="3" CornerRadius="0,0,6.5,6.5">
+                                                                <Border x:Name="NodeStatusBar" Grid.Row="3" CornerRadius="0,0,6,6">
                                                                     <Border.Style>
                                                                         <Style TargetType="Border">
                                                                             <Setter Property="Background" Value="#64748B" />
@@ -5764,7 +5774,7 @@
                                                                             </Style.Triggers>
                                                                         </Style>
                                                                     </Border.Style>
-                                                                    <TextBlock Text="{Binding ExecutionStatusText}" FontSize="9" FontWeight="Bold"
+                                                                    <TextBlock Text="{Binding ExecutionStatusText}" FontSize="10" FontWeight="Bold"
                                                                                Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                                 </Border>
                                                             </Grid>

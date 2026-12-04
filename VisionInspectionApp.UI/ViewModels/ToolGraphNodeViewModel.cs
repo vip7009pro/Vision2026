@@ -31,15 +31,15 @@ namespace VisionInspectionApp.UI.ViewModels
     public sealed partial class ToolGraphNodeViewModel : ObservableObject
     {
         public const double DefaultNodeWidth = 180.0;
-        public const double CardBorderVerticalOverhead = 3.0; // BorderThickness="1.5" trên + dưới
+        public const double CardBorderVerticalOverhead = 4.0; // BorderThickness="2" trên + dưới
         public const double HeaderRowHeight = 28.0;
         public const double MetaRowHeight = 22.0;
-        public const double PortsTopPadding = 5.0;
-        public const double PortsBottomPadding = 5.0;
+        public const double PortsTopPadding = 4.0;
+        public const double PortsBottomPadding = 4.0;
         public const double PortItemHeight = 22.0;
         public const double StatusBarHeight = 14.0;
         public const double PortAnchorOverhang = 0.0;
-        public const double PortAreaTopOffset = 1.5 + HeaderRowHeight + MetaRowHeight + PortsTopPadding;
+        public const double PortAreaTopOffset = 2.0 + HeaderRowHeight + MetaRowHeight + PortsTopPadding;
 
         [ObservableProperty]
         private int? _executionTimeMs;

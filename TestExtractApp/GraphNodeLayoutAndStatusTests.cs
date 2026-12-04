@@ -101,17 +101,32 @@ public static class GraphNodeLayoutAndStatusTests
         XElement? FindByName(string name) =>
             doc.Descendants().FirstOrDefault(el => el.Attribute(x + "Name")?.Value == name);
 
+        var shadowLayer = FindByName("NodeShadowLayer");
         var card = FindByName("NodeCardBorder");
         var header = FindByName("NodeHeaderBorder");
         var statusBar = FindByName("NodeStatusBar");
 
+        Assert(shadowLayer != null, "Thiếu NodeShadowLayer tách rời khỏi NodeCardBorder trong ToolEditorView.xaml");
+        Assert(shadowLayer!.Attribute("IsHitTestVisible")?.Value == "False", "NodeShadowLayer phải có IsHitTestVisible=\"False\"");
         Assert(card != null, "Thiếu NodeCardBorder trong ToolEditorView.xaml");
         Assert(header != null, "Thiếu NodeHeaderBorder trong ToolEditorView.xaml");
         Assert(statusBar != null, "Thiếu NodeStatusBar ở cạnh dưới node trong ToolEditorView.xaml");
 
-        var nodeRootGrid = card!.Parent as XElement;
+        Assert(card!.Element(p + "Border.Effect") == null,
+            "NodeCardBorder KHÔNG được chứa Border.Effect vì Effect sẽ rasterize & làm mờ chữ khi zoom");
+        Assert(card.Attribute("BorderThickness")?.Value == "2", "NodeCardBorder phải dùng BorderThickness=\"2\"");
+        Assert(card.Attribute("UseLayoutRounding")?.Value == "True", "NodeCardBorder phải bật UseLayoutRounding=\"True\"");
+        Assert(card.Attribute("SnapsToDevicePixels")?.Value == "True", "NodeCardBorder phải bật SnapsToDevicePixels=\"True\"");
+        Assert(card.Attribute("TextOptions.TextFormattingMode")?.Value == "Display",
+            "NodeCardBorder phải bật TextOptions.TextFormattingMode=\"Display\"");
+        Assert(card.Attribute("TextOptions.TextRenderingMode")?.Value == "ClearType",
+            "NodeCardBorder phải bật TextOptions.TextRenderingMode=\"ClearType\"");
+
+        var nodeRootGrid = card.Parent as XElement;
         Assert(nodeRootGrid != null && nodeRootGrid.Attribute("Width")?.Value == "180",
             "Root Grid của Graph Node phải có Width=\"180\"");
+        Assert(ReferenceEquals(shadowLayer.Parent, nodeRootGrid) && !card.Descendants().Contains(shadowLayer),
+            "NodeShadowLayer phải là sibling phía sau NodeCardBorder, không lồng bên trong");
 
         var cardXml = card.ToString();
         Assert(cardXml.Contains("PanelBackgroundBrush"), "NodeCardBorder phải dùng DynamicResource PanelBackgroundBrush");
@@ -143,18 +158,20 @@ public static class GraphNodeLayoutAndStatusTests
 
         var cam = new ToolGraphNodeViewModel { Id = "n1", Type = "ImageSource", RefName = "CAM1", X = 100, Y = 200 };
         cam.EnsurePortsInitialized();
-        // ImageSource: 0 InPorts, 1 OutPort => portCount = 1 => 99.0px
-        Assert(Math.Abs(cam.NodeHeight - 99.0) < 1e-6, $"ImageSource NodeHeight phải là 99.0, thực tế {cam.NodeHeight}");
+        // ImageSource: 0 InPorts, 1 OutPort => portCount = 1 => 98.0px
+        Assert(Math.Abs(cam.NodeHeight - 98.0) < 1e-6, $"ImageSource NodeHeight phải là 98.0, thực tế {cam.NodeHeight}");
 
         var dist = new ToolGraphNodeViewModel { Id = "n2", Type = "Distance", RefName = "D1", X = 400, Y = 200 };
         dist.EnsurePortsInitialized();
-        // Distance: 2 InPorts, 1 OutPort => portCount = 2 => 121.0px
-        Assert(Math.Abs(dist.NodeHeight - 121.0) < 1e-6, $"Distance NodeHeight phải là 121.0, thực tế {dist.NodeHeight}");
+        // Distance: 2 InPorts, 1 OutPort => portCount = 2 => 120.0px
+        Assert(Math.Abs(dist.NodeHeight - 120.0) < 1e-6, $"Distance NodeHeight phải là 120.0, thực tế {dist.NodeHeight}");
 
         var cond = new ToolGraphNodeViewModel { Id = "n3", Type = "Condition", RefName = "C1", InputCount = 3, X = 700, Y = 200 };
         cond.EnsurePortsInitialized();
-        // Condition (InputCount=3): 3 InPorts => 143.0px
-        Assert(Math.Abs(cond.NodeHeight - 143.0) < 1e-6, $"Condition(3) NodeHeight phải là 143.0, thực tế {cond.NodeHeight}");
+        // Condition (InputCount=3): 3 InPorts => 142.0px
+        Assert(Math.Abs(cond.NodeHeight - 142.0) < 1e-6, $"Condition(3) NodeHeight phải là 142.0, thực tế {cond.NodeHeight}");
+        Assert(Math.Abs(ToolGraphNodeViewModel.PortAreaTopOffset - 56.0) < 1e-6,
+            $"PortAreaTopOffset phải là số nguyên 56.0, thực tế {ToolGraphNodeViewModel.PortAreaTopOffset}");
 
         double expectedOutY = ToolGraphNodeViewModel.PortAreaTopOffset + ToolGraphNodeViewModel.PortItemHeight / 2.0;
         double expectedP2InY = ToolGraphNodeViewModel.PortAreaTopOffset + ToolGraphNodeViewModel.PortItemHeight + ToolGraphNodeViewModel.PortItemHeight / 2.0;
