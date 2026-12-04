@@ -112,6 +112,48 @@ public sealed class SimulatorCameraDriver : CameraDriverBase
         return Task.CompletedTask;
     }
 
+    public override bool TryGetSensorMaxSize(out int width, out int height)
+    {
+        lock (_imageLock)
+        {
+            string customPath = _parameters?.CustomImagePath?.Trim() ?? "";
+            var baseMat = GetOrLoadBaseMat(customPath);
+            if (baseMat != null && !baseMat.IsDisposed && !baseMat.Empty() && baseMat.Width > 0 && baseMat.Height > 0)
+            {
+                width = baseMat.Width;
+                height = baseMat.Height;
+                return true;
+            }
+        }
+
+        width = 0;
+        height = 0;
+        return false;
+    }
+
+    private static Mat ApplyHardwareRoiIfEnabled(Mat src, CameraParameters? p)
+    {
+        if (src == null || src.IsDisposed || src.Empty() || p == null || !p.EnableHardwareRoi || p.RoiWidth <= 0 || p.RoiHeight <= 0)
+        {
+            return src!;
+        }
+
+        int minW = Math.Min(32, src.Width);
+        int minH = Math.Min(32, src.Height);
+        int w = Math.Clamp(p.RoiWidth, minW, src.Width);
+        int h = Math.Clamp(p.RoiHeight, minH, src.Height);
+        int ox = Math.Clamp(p.RoiOffsetX, 0, Math.Max(0, src.Width - w));
+        int oy = Math.Clamp(p.RoiOffsetY, 0, Math.Max(0, src.Height - h));
+
+        if (ox == 0 && oy == 0 && w == src.Width && h == src.Height)
+        {
+            return src;
+        }
+
+        using var roiView = new Mat(src, new OpenCvSharp.Rect(ox, oy, w, h));
+        return roiView.Clone();
+    }
+
     public override Task<Mat?> GrabFrameAsync(int timeoutMs = 1000)
     {
         lock (_imageLock)
@@ -130,6 +172,13 @@ public sealed class SimulatorCameraDriver : CameraDriverBase
             {
                 Cv2.Rectangle(rawSim, new OpenCvSharp.Rect(15, 440, 250, 30), new Scalar(40, 40, 40), -1);
                 Cv2.PutText(rawSim, $"TIME: {DateTime.Now:HH:mm:ss.fff}", new OpenCvSharp.Point(20, 460), HersheyFonts.HersheySimplex, 0.5, new Scalar(200, 200, 200), 1);
+            }
+
+            var cropped = ApplyHardwareRoiIfEnabled(rawSim, _parameters);
+            if (!ReferenceEquals(cropped, rawSim))
+            {
+                rawSim.Dispose();
+                rawSim = cropped;
             }
 
             var processed = ApplySoftwarePostProcessing(rawSim, _parameters);
@@ -152,23 +201,36 @@ public sealed class SimulatorCameraDriver : CameraDriverBase
             var baseMat = GetOrLoadBaseMat(customPath);
             if (baseMat != null && !baseMat.IsDisposed && !baseMat.Empty())
             {
-                using var rawSim = enableRandom ? ApplyRandomTransform(baseMat) : baseMat.Clone();
-                if (string.IsNullOrEmpty(_cachedImagePath))
-                {
-                    Cv2.Rectangle(rawSim, new OpenCvSharp.Rect(15, 440, 250, 30), new Scalar(40, 40, 40), -1);
-                    Cv2.PutText(rawSim, $"TIME: {DateTime.Now:HH:mm:ss.fff}", new OpenCvSharp.Point(20, 460), HersheyFonts.HersheySimplex, 0.5, new Scalar(200, 200, 200), 1);
-                }
-                var processed = ApplySoftwarePostProcessing(rawSim, _parameters);
+                Mat rawSim = enableRandom ? ApplyRandomTransform(baseMat) : baseMat.Clone();
                 try
                 {
-                    RaiseFrameCaptured(processed);
+                    if (string.IsNullOrEmpty(_cachedImagePath))
+                    {
+                        Cv2.Rectangle(rawSim, new OpenCvSharp.Rect(15, 440, 250, 30), new Scalar(40, 40, 40), -1);
+                        Cv2.PutText(rawSim, $"TIME: {DateTime.Now:HH:mm:ss.fff}", new OpenCvSharp.Point(20, 460), HersheyFonts.HersheySimplex, 0.5, new Scalar(200, 200, 200), 1);
+                    }
+                    var cropped = ApplyHardwareRoiIfEnabled(rawSim, _parameters);
+                    if (!ReferenceEquals(cropped, rawSim))
+                    {
+                        rawSim.Dispose();
+                        rawSim = cropped;
+                    }
+                    var processed = ApplySoftwarePostProcessing(rawSim, _parameters);
+                    try
+                    {
+                        RaiseFrameCaptured(processed);
+                    }
+                    finally
+                    {
+                        if (!ReferenceEquals(processed, rawSim))
+                        {
+                            processed.Dispose();
+                        }
+                    }
                 }
                 finally
                 {
-                    if (!ReferenceEquals(processed, rawSim))
-                    {
-                        processed.Dispose();
-                    }
+                    rawSim.Dispose();
                 }
             }
         }
@@ -224,6 +286,16 @@ public sealed class SimulatorCameraDriver : CameraDriverBase
                         {
                             Cv2.Rectangle(frameToEmit, new OpenCvSharp.Rect(15, 440, 250, 30), new Scalar(40, 40, 40), -1);
                             Cv2.PutText(frameToEmit, $"TIME: {DateTime.Now:HH:mm:ss.fff}", new OpenCvSharp.Point(20, 460), HersheyFonts.HersheySimplex, 0.5, new Scalar(200, 200, 200), 1);
+                        }
+
+                        if (frameToEmit != null)
+                        {
+                            var cropped = ApplyHardwareRoiIfEnabled(frameToEmit, _parameters);
+                            if (!ReferenceEquals(cropped, frameToEmit))
+                            {
+                                frameToEmit.Dispose();
+                                frameToEmit = cropped;
+                            }
                         }
                     }
                 }

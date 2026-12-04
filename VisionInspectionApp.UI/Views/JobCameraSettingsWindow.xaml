@@ -159,8 +159,9 @@
                                                  ImageSource="{Binding LiveImage}"
                                                  OverlayItems="{Binding OverlayItems}"
                                                  ShowCrosshair="{Binding ShowCrosshair}"
-                                                 EnableRoiEditing="True"
+                                                 EnableRoiEditing="{Binding CanEditRoiOnPreview}"
                                                  RoiEditedCommand="{Binding RoiEditedCommand}"
+                                                 RoiSelectedCommand="{Binding RoiSelectedCommand}"
                                                  ActiveRoiLabel="CamROI" />
 
                     <!-- HUD Info Overlay -->
@@ -193,6 +194,29 @@
                                     <TextBlock Text="Fit View" FontSize="11" FontWeight="Bold" />
                                 </StackPanel>
                             </Button>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Bottom Floating Hardware ROI Status & Quick Action Bar -->
+                    <Border VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="14"
+                            Visibility="{Binding ShowHardwareRoiPreviewBanner, Converter={StaticResource BoolToVis}}"
+                            CornerRadius="8" Background="#E0141822" BorderBrush="{Binding HardwareRoiStatusBorderBrush}" BorderThickness="1.2"
+                            Padding="10,6">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding HardwareRoiPreviewBannerText}"
+                                       Foreground="{Binding HardwareRoiStatusForegroundBrush}"
+                                       FontWeight="SemiBold" FontSize="11.5"
+                                       VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <Button Command="{Binding ApplyHardwareRoiCommand}"
+                                    Visibility="{Binding CanEditRoiOnPreview, Converter={StaticResource BoolToVis}}"
+                                    Background="#2E7D32" Foreground="White" BorderThickness="0"
+                                    Padding="10,4" FontSize="11" FontWeight="Bold" Cursor="Hand"
+                                    Content="✂️ Áp Dụng ROI" />
+                            <Button Command="{Binding SwitchToFullSensorForRoiEditCommand}"
+                                    Visibility="{Binding IsHardwareRoiAppliedToCamera, Converter={StaticResource BoolToVis}}"
+                                    Background="#1565C0" Foreground="White" BorderThickness="0"
+                                    Padding="10,4" FontSize="11" FontWeight="Bold" Cursor="Hand"
+                                    Content="🖥️ Về Full Size Để Chỉnh ROI" />
                         </StackPanel>
                     </Border>
 
@@ -408,13 +432,37 @@
                                         <CheckBox Content="Kích hoạt Hardware ROI" IsChecked="{Binding EnableHardwareRoi}" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
                                     </DockPanel>
 
+                                    <Border Background="{Binding HardwareRoiStatusBackgroundBrush}"
+                                            BorderBrush="{Binding HardwareRoiStatusBorderBrush}"
+                                            BorderThickness="1" CornerRadius="5" Padding="7,5" Margin="0,0,0,6">
+                                        <TextBlock Text="{Binding HardwareRoiModeSummaryText}"
+                                                   Foreground="{Binding HardwareRoiStatusForegroundBrush}"
+                                                   FontSize="10.5" FontWeight="Normal" TextWrapping="Wrap" />
+                                    </Border>
+
+                                    <Button x:Name="BtnApplyHardwareRoi"
+                                            Command="{Binding ApplyHardwareRoiCommand}"
+                                            Visibility="{Binding CanEditRoiOnPreview, Converter={StaticResource BoolToVis}}"
+                                            Content="✂️ Áp Dụng ROI Xuống Camera"
+                                            Margin="0,0,0,6" Padding="6,6" FontSize="11" FontWeight="Bold"
+                                            Background="#2E7D32" Foreground="White" BorderThickness="0" Cursor="Hand"
+                                            ToolTip="Áp dụng vùng ROI đang chọn xuống phần cứng camera để cắt khung hình" />
+
+                                    <Button x:Name="BtnSwitchToFullSensorForRoiEdit"
+                                            Command="{Binding SwitchToFullSensorForRoiEditCommand}"
+                                            Visibility="{Binding IsHardwareRoiAppliedToCamera, Converter={StaticResource BoolToVis}}"
+                                            Content="🖥️ Về Full Size Để Chỉnh ROI"
+                                            Margin="0,0,0,6" Padding="6,6" FontSize="11" FontWeight="Bold"
+                                            Background="#1565C0" Foreground="White" BorderThickness="0" Cursor="Hand"
+                                            ToolTip="Đưa camera về ảnh gốc Full Size trước khi kéo chỉnh hoặc vẽ lại ROI" />
+
                                     <Grid Margin="0,0,0,6">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <Button Grid.Column="0" Command="{Binding SetFullSensorRoiCommand}" Content="🖥️ Full Sensor" Margin="0,0,3,0" Padding="4,3" FontSize="10" Background="{DynamicResource BorderBrush}" Foreground="{DynamicResource TextBrush}" BorderThickness="0" />
-                                        <Button Grid.Column="1" Command="{Binding CenterRoiCommand}" Content="🎯 Căn Giữa ROI" Margin="3,0,0,0" Padding="4,3" FontSize="10" Background="{DynamicResource BorderBrush}" Foreground="{DynamicResource TextBrush}" BorderThickness="0" />
+                                        <Button x:Name="BtnSetFullSensorRoi" Grid.Column="0" Command="{Binding SetFullSensorRoiCommand}" Content="🖥️ Full Sensor (Tắt ROI)" Margin="0,0,3,0" Padding="4,4" FontSize="10" Background="{DynamicResource BorderBrush}" Foreground="{DynamicResource TextBrush}" BorderThickness="0" Cursor="Hand" />
+                                        <Button x:Name="BtnCenterRoi" Grid.Column="1" Command="{Binding CenterRoiCommand}" IsEnabled="{Binding CanEditRoiOnPreview}" Content="🎯 Căn Giữa ROI" Margin="3,0,0,0" Padding="4,4" FontSize="10" Background="{DynamicResource BorderBrush}" Foreground="{DynamicResource TextBrush}" BorderThickness="0" Cursor="Hand" />
                                     </Grid>
 
                                     <TextBlock Text="Offset X (Vị trí X):" FontSize="10" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,1" />
@@ -423,8 +471,8 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="65" />
                                         </Grid.ColumnDefinitions>
-                                        <Slider Grid.Column="0" Minimum="0" Maximum="5440" Value="{Binding RoiOffsetX}" IsEnabled="{Binding EnableHardwareRoi}" SmallChange="4" LargeChange="16" VerticalAlignment="Center" />
-                                        <TextBox Grid.Column="1" Text="{Binding RoiOffsetX, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding EnableHardwareRoi}" Margin="4,0,0,0" Padding="2" TextAlignment="Right" FontSize="11" />
+                                        <Slider Grid.Column="0" Minimum="0" Maximum="{Binding MaxRoiOffsetX}" Value="{Binding RoiOffsetX}" IsEnabled="{Binding CanEditRoiOnPreview}" SmallChange="4" LargeChange="16" VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1" Text="{Binding RoiOffsetX, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding CanEditRoiOnPreview}" KeyDown="OnRoiTextBoxKeyDown" Margin="4,0,0,0" Padding="2" TextAlignment="Right" FontSize="11" />
                                     </Grid>
 
                                     <TextBlock Text="Offset Y (Vị trí Y):" FontSize="10" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,1" />
@@ -433,8 +481,8 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="65" />
                                         </Grid.ColumnDefinitions>
-                                        <Slider Grid.Column="0" Minimum="0" Maximum="3616" Value="{Binding RoiOffsetY}" IsEnabled="{Binding EnableHardwareRoi}" SmallChange="2" LargeChange="8" VerticalAlignment="Center" />
-                                        <TextBox Grid.Column="1" Text="{Binding RoiOffsetY, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding EnableHardwareRoi}" Margin="4,0,0,0" Padding="2" TextAlignment="Right" FontSize="11" />
+                                        <Slider Grid.Column="0" Minimum="0" Maximum="{Binding MaxRoiOffsetY}" Value="{Binding RoiOffsetY}" IsEnabled="{Binding CanEditRoiOnPreview}" SmallChange="2" LargeChange="8" VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1" Text="{Binding RoiOffsetY, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding CanEditRoiOnPreview}" KeyDown="OnRoiTextBoxKeyDown" Margin="4,0,0,0" Padding="2" TextAlignment="Right" FontSize="11" />
                                     </Grid>
 
                                     <TextBlock Text="Width (Chiều rộng ROI):" FontSize="10" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,1" />
@@ -443,8 +491,8 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="65" />
                                         </Grid.ColumnDefinitions>
-                                        <Slider Grid.Column="0" Minimum="32" Maximum="5472" Value="{Binding RoiWidth}" IsEnabled="{Binding EnableHardwareRoi}" SmallChange="4" LargeChange="16" VerticalAlignment="Center" />
-                                        <TextBox Grid.Column="1" Text="{Binding RoiWidth, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding EnableHardwareRoi}" Margin="4,0,0,0" Padding="2" TextAlignment="Right" FontSize="11" />
+                                        <Slider Grid.Column="0" Minimum="32" Maximum="{Binding SensorMaxWidth}" Value="{Binding RoiWidth}" IsEnabled="{Binding CanEditRoiOnPreview}" SmallChange="4" LargeChange="16" VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1" Text="{Binding RoiWidth, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding CanEditRoiOnPreview}" KeyDown="OnRoiTextBoxKeyDown" Margin="4,0,0,0" Padding="2" TextAlignment="Right" FontSize="11" />
                                     </Grid>
 
                                     <TextBlock Text="Height (Chiều cao ROI):" FontSize="10" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,1" />
@@ -453,8 +501,8 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="65" />
                                         </Grid.ColumnDefinitions>
-                                        <Slider Grid.Column="0" Minimum="32" Maximum="3648" Value="{Binding RoiHeight}" IsEnabled="{Binding EnableHardwareRoi}" SmallChange="2" LargeChange="8" VerticalAlignment="Center" />
-                                        <TextBox Grid.Column="1" Text="{Binding RoiHeight, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding EnableHardwareRoi}" Margin="4,0,0,0" Padding="2" TextAlignment="Right" FontSize="11" />
+                                        <Slider Grid.Column="0" Minimum="32" Maximum="{Binding SensorMaxHeight}" Value="{Binding RoiHeight}" IsEnabled="{Binding CanEditRoiOnPreview}" SmallChange="2" LargeChange="8" VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1" Text="{Binding RoiHeight, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding CanEditRoiOnPreview}" KeyDown="OnRoiTextBoxKeyDown" Margin="4,0,0,0" Padding="2" TextAlignment="Right" FontSize="11" />
                                     </Grid>
                                 </StackPanel>
                             </GroupBox>

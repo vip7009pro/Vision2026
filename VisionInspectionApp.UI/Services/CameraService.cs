@@ -74,6 +74,17 @@ public sealed class CameraService : IDisposable
     public CameraParameters CurrentParameters => _currentParameters;
     public CameraParameters SystemParameters => _systemParameters;
 
+    public bool TryGetSensorMaxSize(out int width, out int height)
+    {
+        if (_activeDriver is CameraDriverBase driverBase && driverBase.TryGetSensorMaxSize(out width, out height))
+        {
+            return width > 0 && height > 0;
+        }
+        width = 0;
+        height = 0;
+        return false;
+    }
+
     public string SimulatorCustomImagePath
     {
         get => _simulatorCustomImagePath;

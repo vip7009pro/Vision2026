@@ -17,7 +17,7 @@ using VisionInspectionApp.UI.Services.Camera.Drivers;
 
 namespace VisionInspectionApp.UI.ViewModels;
 
-public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
+public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisposable
 {
     private readonly CameraService _cameraService;
     private readonly LightingControllerService? _lightingService;
@@ -82,6 +82,7 @@ public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
             {
                 OnPropertyChanged(nameof(IsAndroidCamera));
                 OnPropertyChanged(nameof(IsIndustrialCamera));
+                OnPropertyChanged(nameof(ShowHardwareRoiPreviewBanner));
                 if (value != null && value.Vendor == CameraVendor.AndroidCamera)
                 {
                     if (value.AndroidPort > 0) AndroidPort = value.AndroidPort;
@@ -663,95 +664,7 @@ public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
         }
     }
 
-    // Hardware Camera ROI (Cắt từ phần cứng cảm biến Camera)
-    public bool EnableHardwareRoi
-    {
-        get => _cameraParams.EnableHardwareRoi;
-        set
-        {
-            if (_cameraParams.EnableHardwareRoi != value)
-            {
-                _cameraParams.EnableHardwareRoi = value;
-                OnPropertyChanged();
-                RefreshOverlayItems();
-                ScheduleApplyParameters();
-            }
-        }
-    }
-
-    public int RoiOffsetX
-    {
-        get => _cameraParams.RoiOffsetX;
-        set
-        {
-            if (_cameraParams.RoiOffsetX != value)
-            {
-                _cameraParams.RoiOffsetX = Math.Max(0, value);
-                OnPropertyChanged();
-                if (!_isUpdatingFromRoiDrag)
-                {
-                    RefreshOverlayItems();
-                    ScheduleApplyParameters();
-                }
-            }
-        }
-    }
-
-    public int RoiOffsetY
-    {
-        get => _cameraParams.RoiOffsetY;
-        set
-        {
-            if (_cameraParams.RoiOffsetY != value)
-            {
-                _cameraParams.RoiOffsetY = Math.Max(0, value);
-                OnPropertyChanged();
-                if (!_isUpdatingFromRoiDrag)
-                {
-                    RefreshOverlayItems();
-                    ScheduleApplyParameters();
-                }
-            }
-        }
-    }
-
-    public int RoiWidth
-    {
-        get => _cameraParams.RoiWidth;
-        set
-        {
-            if (_cameraParams.RoiWidth != value)
-            {
-                _cameraParams.RoiWidth = Math.Max(32, value);
-                OnPropertyChanged();
-                if (!_isUpdatingFromRoiDrag)
-                {
-                    RefreshOverlayItems();
-                    ScheduleApplyParameters();
-                }
-            }
-        }
-    }
-
-    public int RoiHeight
-    {
-        get => _cameraParams.RoiHeight;
-        set
-        {
-            if (_cameraParams.RoiHeight != value)
-            {
-                _cameraParams.RoiHeight = Math.Max(32, value);
-                OnPropertyChanged();
-                if (!_isUpdatingFromRoiDrag)
-                {
-                    RefreshOverlayItems();
-                    ScheduleApplyParameters();
-                }
-            }
-        }
-    }
-
-    public ObservableCollection<OverlayItem> OverlayItems { get; } = new();
+    // Hardware Camera ROI properties and commands are in JobCameraSettingsViewModel.HardwareRoi.cs
     public CameraParameters CameraParams => _cameraParams;
 
     public IAsyncRelayCommand StartCameraCommand { get; }
@@ -761,17 +674,13 @@ public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
     public IAsyncRelayCommand AutoWhiteBalanceOnceCommand { get; }
     public IAsyncRelayCommand SyncFromCameraCommand { get; }
     public IAsyncRelayCommand ExecuteSoftwareTriggerCommand { get; }
-    public IRelayCommand SetFullSensorRoiCommand { get; }
-    public IRelayCommand CenterRoiCommand { get; }
     public IRelayCommand ResetSettingsCommand { get; }
     public IRelayCommand SaveJobCameraSettingsCommand { get; }
     public IRelayCommand CancelCommand { get; }
-    public IRelayCommand<RoiSelection> RoiEditedCommand { get; }
     public IRelayCommand AdbPortForwardCommand { get; }
     public IRelayCommand ToggleAndroidTorchCommand { get; }
 
     private readonly System.Windows.Threading.DispatcherTimer _debounceTimer;
-    private bool _isUpdatingFromRoiDrag;
     private readonly CameraParameters _originalParams;
     private bool _hasSaved;
 
@@ -812,12 +721,11 @@ public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
         AutoWhiteBalanceOnceCommand = new AsyncRelayCommand(AutoWhiteBalanceOnceAsync);
         SyncFromCameraCommand = new AsyncRelayCommand(SyncFromCameraAsync);
         ExecuteSoftwareTriggerCommand = new AsyncRelayCommand(ExecuteSoftwareTriggerAsync);
-        SetFullSensorRoiCommand = new RelayCommand(SetFullSensorRoi);
-        CenterRoiCommand = new RelayCommand(CenterRoi);
         ResetSettingsCommand = new RelayCommand(ResetSettings);
         SaveJobCameraSettingsCommand = new RelayCommand(SaveJobCameraSettings);
         CancelCommand = new RelayCommand(ExecuteCancel);
-        RoiEditedCommand = new RelayCommand<RoiSelection>(OnRoiEdited);
+
+        InitializeHardwareRoiCommandsAndState();
 
         ApplyLightingToDeviceCommand = new AsyncRelayCommand(ApplyLightingToDeviceAsync);
         ReadLightingFromDeviceCommand = new AsyncRelayCommand(ReadLightingFromDeviceAsync);
@@ -829,6 +737,7 @@ public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
 
         RefreshAvailableCameras();
         IsCameraRunning = _cameraService.IsRunning;
+        TryUpdateSensorMaxSizeFromDriver();
         RefreshOverlayItems();
 
         // Tự động áp dụng thông số của Job xuống Camera khi mở cửa sổ
@@ -850,93 +759,6 @@ public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
     {
         _debounceTimer.Stop();
         await ApplyCameraParametersAsync();
-    }
-
-    private void OnRoiEdited(RoiSelection? sel)
-    {
-        if (sel?.Roi == null) return;
-        _isUpdatingFromRoiDrag = true;
-        try
-        {
-            var roi = sel.Roi;
-            int ox = Math.Max(0, (int)Math.Round((double)roi.X));
-            int oy = Math.Max(0, (int)Math.Round((double)roi.Y));
-            int w = Math.Max(32, (int)Math.Round((double)roi.Width));
-            int h = Math.Max(32, (int)Math.Round((double)roi.Height));
-
-            const int maxW = 5472;
-            const int maxH = 3648;
-            w = Math.Min(w, maxW);
-            h = Math.Min(h, maxH);
-            ox = Math.Min(ox, maxW - w);
-            oy = Math.Min(oy, maxH - h);
-
-            _cameraParams.EnableHardwareRoi = true;
-            _cameraParams.RoiOffsetX = (ox / 4) * 4;
-            _cameraParams.RoiOffsetY = (oy / 2) * 2;
-            _cameraParams.RoiWidth = (w / 4) * 4;
-            _cameraParams.RoiHeight = (h / 2) * 2;
-
-            OnPropertyChanged(nameof(EnableHardwareRoi));
-            OnPropertyChanged(nameof(RoiOffsetX));
-            OnPropertyChanged(nameof(RoiOffsetY));
-            OnPropertyChanged(nameof(RoiWidth));
-            OnPropertyChanged(nameof(RoiHeight));
-
-            StatusMessage = $"📐 Đã kéo ROI: {RoiWidth}x{RoiHeight} tại ({RoiOffsetX}, {RoiOffsetY})";
-            RefreshOverlayItems();
-            ScheduleApplyParameters();
-        }
-        finally
-        {
-            _isUpdatingFromRoiDrag = false;
-        }
-    }
-
-    public void RefreshOverlayItems()
-    {
-        OverlayItems.Clear();
-        if (EnableHardwareRoi)
-        {
-            OverlayItems.Add(new OverlayRectItem
-            {
-                Label = "CamROI",
-                X = RoiOffsetX,
-                Y = RoiOffsetY,
-                Width = RoiWidth,
-                Height = RoiHeight,
-                Stroke = Brushes.Gold,
-                StrokeThickness = 2.0,
-                Fill = new SolidColorBrush(Color.FromArgb(30, 255, 215, 0))
-            });
-        }
-    }
-
-    private void SetFullSensorRoi()
-    {
-        EnableHardwareRoi = false;
-        RoiOffsetX = 0;
-        RoiOffsetY = 0;
-        RoiWidth = 5472;
-        RoiHeight = 3648;
-        StatusMessage = "Đã đặt lại về toàn bộ cảm biến (Full Sensor 5472x3648).";
-        RefreshOverlayItems();
-        ScheduleApplyParameters();
-    }
-
-    private void CenterRoi()
-    {
-        int sensorW = 5472;
-        int sensorH = 3648;
-        int targetW = RoiWidth > 0 ? RoiWidth : 1920;
-        int targetH = RoiHeight > 0 ? RoiHeight : 1080;
-
-        RoiOffsetX = Math.Max(0, ((sensorW - targetW) / 8) * 4);
-        RoiOffsetY = Math.Max(0, ((sensorH - targetH) / 4) * 2);
-        EnableHardwareRoi = true;
-        StatusMessage = $"Đã căn giữa Hardware ROI: {targetW}x{targetH} tại Offset ({RoiOffsetX}, {RoiOffsetY}).";
-        RefreshOverlayItems();
-        ScheduleApplyParameters();
     }
 
     public void RefreshAvailableCameras()
@@ -972,11 +794,14 @@ public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
         try
         {
             StatusMessage = $"Đang kết nối [{SelectedDevice.Vendor}] {SelectedDevice.ModelName}...";
-            bool success = await _cameraService.StartDriverCameraAsync(SelectedDevice, _cameraParams);
+            _hasAuthoritativeSensorMaxSize = false;
+            bool success = await _cameraService.StartDriverCameraAsync(SelectedDevice, BuildEffectiveParametersForCamera());
 
             if (success)
             {
                 IsCameraRunning = true;
+                TryUpdateSensorMaxSizeFromDriver();
+                RefreshOverlayItems();
                 StatusMessage = $"Đã kết nối [{SelectedDevice.Vendor}] {SelectedDevice.ModelName}. " +
                                 (_cameraParams.IsLiveViewEnabled ? "Đang phát Live View." : "Trạng thái: Sẵn sàng (0 Mbps Ethernet). Bấm 'Bật Live View' để xem trực tiếp.");
             }
@@ -1002,6 +827,7 @@ public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
         {
             await _cameraService.StopCameraAsync();
             IsCameraRunning = false;
+            _hasAuthoritativeSensorMaxSize = false;
             StatusMessage = "Camera đã dừng";
             LiveImage = null;
             UpdateLiveViewButtonState();
@@ -1049,27 +875,50 @@ public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
             await ApplyCameraParametersAsync();
 
             StatusMessage = "📸 Đang chụp 1 frame từ camera...";
-            var mat = await _cameraService.CaptureSnapshotAsync();
-            if (mat != null && !mat.IsDisposed && !mat.Empty())
-            {
-                var bitmap = mat.ToBitmapSourceForDisplay(1920, 1080);
-                if (bitmap != null)
-                {
-                    LiveImage = bitmap;
-                    ResolutionText = $"{mat.Width} × {mat.Height}";
-                    StatusMessage = $"✅ Chụp thành công 1 frame ({mat.Width}x{mat.Height})! Băng thông: 0 Mbps.";
-                }
-                mat.Dispose();
-            }
-            else
-            {
-                StatusMessage = "❌ Không thể lấy ảnh từ camera.";
-            }
+            await CaptureSnapshotToPreviewAsync(updateStatusOnSuccess: true);
         }
         catch (Exception ex)
         {
             StatusMessage = $"Lỗi chụp ảnh: {ex.Message}";
         }
+    }
+
+    private async Task<bool> CaptureSnapshotToPreviewAsync(bool updateStatusOnSuccess)
+    {
+        var mat = await _cameraService.CaptureSnapshotAsync();
+        if (mat != null && !mat.IsDisposed && !mat.Empty())
+        {
+            try
+            {
+                if (!IsHardwareRoiAppliedToCamera && !_isApplyingHardwareRoiTransition)
+                {
+                    UpdateSensorMaxSizeFromObservedFrame(mat.Width, mat.Height);
+                }
+
+                var bitmap = mat.ToBitmapSourceForDisplay(1920, 1080);
+                if (bitmap != null)
+                {
+                    LiveImage = bitmap;
+                    ResolutionText = $"{mat.Width} × {mat.Height}";
+                    RefreshOverlayItems();
+                    if (updateStatusOnSuccess)
+                    {
+                        StatusMessage = $"✅ Chụp thành công 1 frame ({mat.Width}x{mat.Height})! Băng thông: 0 Mbps.";
+                    }
+                    return true;
+                }
+            }
+            finally
+            {
+                mat.Dispose();
+            }
+        }
+        else if (updateStatusOnSuccess)
+        {
+            StatusMessage = "❌ Không thể lấy ảnh từ camera.";
+        }
+
+        return false;
     }
 
     private async Task AutoWhiteBalanceOnceAsync()
@@ -1109,6 +958,13 @@ public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
             if (p != null)
             {
                 _cameraParams = p.Clone();
+                TryUpdateSensorMaxSizeFromDriver();
+                SetIsHardwareRoiAppliedToCamera(_cameraParams.EnableHardwareRoi);
+                OnPropertyChanged(nameof(EnableHardwareRoi));
+                OnPropertyChanged(nameof(RoiOffsetX));
+                OnPropertyChanged(nameof(RoiOffsetY));
+                OnPropertyChanged(nameof(RoiWidth));
+                OnPropertyChanged(nameof(RoiHeight));
 
                 OnPropertyChanged(nameof(Brightness));
                 OnPropertyChanged(nameof(Contrast));
@@ -1127,11 +983,6 @@ public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(PacketSize));
                 OnPropertyChanged(nameof(PacketDelay));
                 OnPropertyChanged(nameof(SelectedPixelFormat));
-                OnPropertyChanged(nameof(EnableHardwareRoi));
-                OnPropertyChanged(nameof(RoiOffsetX));
-                OnPropertyChanged(nameof(RoiOffsetY));
-                OnPropertyChanged(nameof(RoiWidth));
-                OnPropertyChanged(nameof(RoiHeight));
 
                 RefreshOverlayItems();
                 StatusMessage = $"✅ Đã đọc thông số từ Camera vào Job! (ReverseX: {(ReverseX ? "BẬT" : "TẮT")}, ReverseY: {(ReverseY ? "BẬT" : "TẮT")})";
@@ -1156,11 +1007,11 @@ public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task ApplyCameraParametersAsync()
+    private async Task ApplyCameraParametersAsync(bool forceApplyConfiguredRoi = false)
     {
         try
         {
-            await _cameraService.ApplyParametersAsync(_cameraParams);
+            await _cameraService.ApplyParametersAsync(BuildEffectiveParametersForCamera(forceApplyConfiguredRoi));
         }
         catch { }
     }
@@ -1180,7 +1031,13 @@ public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
         {
             _hasSaved = true;
             _debounceTimer.Stop();
-            _ = ApplyCameraParametersAsync();
+            if (EnableHardwareRoi)
+            {
+                ClampAndAlignRoiToSensorBounds();
+                SetIsHardwareRoiAppliedToCamera(true);
+                RefreshOverlayItems();
+            }
+            _ = ApplyCameraParametersAsync(forceApplyConfiguredRoi: true);
             _onSaveCallback?.Invoke(_cameraParams.Clone());
             _onSaveCallbackWithLighting?.Invoke(_cameraParams.Clone(), _lightingParams.Clone());
             RequestClose?.Invoke();
@@ -1271,6 +1128,14 @@ public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
                 {
                     if (IsViewActive && renderFrameCopy != null && !renderFrameCopy.IsDisposed && !renderFrameCopy.Empty())
                     {
+                        if (!IsHardwareRoiAppliedToCamera && !_isApplyingHardwareRoiTransition && !_hasAuthoritativeSensorMaxSize)
+                        {
+                            if (UpdateSensorMaxSizeFromObservedFrame(renderFrameCopy.Width, renderFrameCopy.Height))
+                            {
+                                RefreshOverlayItems();
+                            }
+                        }
+
                         var bitmap = _liveRenderer.UpdateFromMat(renderFrameCopy, 1920, 1080);
                         if (bitmap != null && !ReferenceEquals(LiveImage, bitmap))
                         {
@@ -1326,8 +1191,9 @@ public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
         _cameraParams.EnableHardwareRoi = false;
         _cameraParams.RoiOffsetX = 0;
         _cameraParams.RoiOffsetY = 0;
-        _cameraParams.RoiWidth = 5472;
-        _cameraParams.RoiHeight = 3648;
+        _cameraParams.RoiWidth = SensorMaxWidth;
+        _cameraParams.RoiHeight = SensorMaxHeight;
+        SetIsHardwareRoiAppliedToCamera(false);
         
         OnPropertyChanged(nameof(Brightness));
         OnPropertyChanged(nameof(Contrast));
@@ -1346,6 +1212,7 @@ public sealed class JobCameraSettingsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(RoiWidth));
         OnPropertyChanged(nameof(RoiHeight));
 
+        RefreshOverlayItems();
         StatusMessage = "Đã khôi phục cài đặt mặc định.";
         _ = ApplyCameraParametersAsync();
     }

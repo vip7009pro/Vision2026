@@ -27,9 +27,45 @@ public sealed class HikCameraDriver : CameraDriverBase
     private readonly object _reconnectGate = new();
     private bool _isReconnecting = false;
     private CameraFrameMetadata? _latestMetadata;
+    private int _sensorMaxWidth;
+    private int _sensorMaxHeight;
 
     public long HardwareDroppedFrames => Interlocked.Read(ref _hardwareDroppedFrames);
     public CameraFrameMetadata? LatestMetadata => _latestMetadata;
+
+    public override bool TryGetSensorMaxSize(out int width, out int height)
+    {
+        if (_sensorMaxWidth > 0 && _sensorMaxHeight > 0)
+        {
+            width = _sensorMaxWidth;
+            height = _sensorMaxHeight;
+            return true;
+        }
+
+        if (_isOpened && _camera != null && IsMvSdkAvailable())
+        {
+            try
+            {
+                var stWidthMax = new MyCamera.MVCC_INTVALUE_EX();
+                var stHeightMax = new MyCamera.MVCC_INTVALUE_EX();
+                int rW = _camera.MV_CC_GetIntValueEx_NET("WidthMax", ref stWidthMax);
+                int rH = _camera.MV_CC_GetIntValueEx_NET("HeightMax", ref stHeightMax);
+                if (rW == MyCamera.MV_OK && rH == MyCamera.MV_OK && stWidthMax.nCurValue > 0 && stHeightMax.nCurValue > 0)
+                {
+                    _sensorMaxWidth = (int)stWidthMax.nCurValue;
+                    _sensorMaxHeight = (int)stHeightMax.nCurValue;
+                    width = _sensorMaxWidth;
+                    height = _sensorMaxHeight;
+                    return true;
+                }
+            }
+            catch { }
+        }
+
+        width = 0;
+        height = 0;
+        return false;
+    }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
     private static extern bool SetDllDirectory(string lpPathName);
@@ -341,6 +377,21 @@ public sealed class HikCameraDriver : CameraDriverBase
                 catch { }
 
                 // Đồng bộ hóa trạng thái lật phần cứng ban đầu từ camera
+                try
+                {
+                    var stWidthMax = new MyCamera.MVCC_INTVALUE_EX();
+                    var stHeightMax = new MyCamera.MVCC_INTVALUE_EX();
+                    if (_camera.MV_CC_GetIntValueEx_NET("WidthMax", ref stWidthMax) == MyCamera.MV_OK && stWidthMax.nCurValue > 0)
+                    {
+                        _sensorMaxWidth = (int)stWidthMax.nCurValue;
+                    }
+                    if (_camera.MV_CC_GetIntValueEx_NET("HeightMax", ref stHeightMax) == MyCamera.MV_OK && stHeightMax.nCurValue > 0)
+                    {
+                        _sensorMaxHeight = (int)stHeightMax.nCurValue;
+                    }
+                }
+                catch { }
+
                 try
                 {
                     bool curHwX = false;
@@ -901,6 +952,9 @@ public sealed class HikCameraDriver : CameraDriverBase
                         _camera.MV_CC_GetIntValueEx_NET("WidthMax", ref stWidthMax);
                         _camera.MV_CC_GetIntValueEx_NET("HeightMax", ref stHeightMax);
 
+                        if (stWidthMax.nCurValue > 0) _sensorMaxWidth = (int)stWidthMax.nCurValue;
+                        if (stHeightMax.nCurValue > 0) _sensorMaxHeight = (int)stHeightMax.nCurValue;
+
                         long maxW = stWidthMax.nCurValue > 0 ? stWidthMax.nCurValue : 5472;
                         long maxH = stHeightMax.nCurValue > 0 ? stHeightMax.nCurValue : 3648;
 
@@ -922,6 +976,9 @@ public sealed class HikCameraDriver : CameraDriverBase
                         var stHeightMax = new MyCamera.MVCC_INTVALUE_EX();
                         _camera.MV_CC_GetIntValueEx_NET("WidthMax", ref stWidthMax);
                         _camera.MV_CC_GetIntValueEx_NET("HeightMax", ref stHeightMax);
+
+                        if (stWidthMax.nCurValue > 0) _sensorMaxWidth = (int)stWidthMax.nCurValue;
+                        if (stHeightMax.nCurValue > 0) _sensorMaxHeight = (int)stHeightMax.nCurValue;
 
                         long maxW = stWidthMax.nCurValue > 0 ? stWidthMax.nCurValue : 5472;
                         long maxH = stHeightMax.nCurValue > 0 ? stHeightMax.nCurValue : 3648;
@@ -1113,6 +1170,8 @@ public override async Task<CameraParameters> ReadParametersAsync()
 
             if (stWmax.nCurValue > 0 && stHmax.nCurValue > 0)
             {
+                _sensorMaxWidth = (int)stWmax.nCurValue;
+                _sensorMaxHeight = (int)stHmax.nCurValue;
                 bool isCropped = (stW.nCurValue < stWmax.nCurValue || stH.nCurValue < stHmax.nCurValue || stOx.nCurValue > 0 || stOy.nCurValue > 0);
                 p.EnableHardwareRoi = isCropped;
                 p.RoiWidth = (int)stW.nCurValue;

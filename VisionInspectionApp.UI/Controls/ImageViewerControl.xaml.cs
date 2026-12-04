@@ -1298,7 +1298,7 @@ public partial class ImageViewerControl : UserControl
                     }
                     else
                     {
-                        DrawRoiHandles(r.X, r.Y, r.Width, r.Height, r.Angle, string.Equals(r.Label, _activeRoiLabel, StringComparison.OrdinalIgnoreCase), r.Stroke);
+                        DrawRoiHandles(r.X, r.Y, r.Width, r.Height, r.Angle, string.Equals(r.Label, _activeRoiLabel, StringComparison.OrdinalIgnoreCase), r.Stroke, r.AllowRotation);
                     }
                 }
             }
@@ -1962,7 +1962,7 @@ public partial class ImageViewerControl : UserControl
         {
             // Direct border or handle hits get top priority (ordered by smallest rect area)
             var borderHits = candidates
-                .Where(x => HitTestRoiHandle(x.Rect, x.Item.Angle, contentPoint, hitTol, scale, x.Item.IsCaliperStrip, x.Item.IsHorizontalStrip) != RoiEditMode.None 
+                .Where(x => HitTestRoiHandle(x.Rect, x.Item.Angle, contentPoint, hitTol, scale, x.Item.IsCaliperStrip, x.Item.IsHorizontalStrip, x.Item.AllowRotation) != RoiEditMode.None 
                          || IsNearRoiBorder(x.Rect, x.Item.Angle, contentPoint, hitTol, x.Item.IsCaliperStrip, x.Item.IsHorizontalStrip))
                 .OrderBy(x => x.Rect.Width * x.Rect.Height)
                 .ToList();
@@ -1981,10 +1981,22 @@ public partial class ImageViewerControl : UserControl
                 picked = candidates.OrderBy(x => x.Rect.Width * x.Rect.Height).First();
             }
 
-            var mode = HitTestRoiHandle(picked.Rect, picked.Item.Angle, contentPoint, tolerance: hitTol, scale: scale, isCaliperStrip: picked.Item.IsCaliperStrip, isHorizontalStrip: picked.Item.IsHorizontalStrip);
+            var mode = HitTestRoiHandle(picked.Rect, picked.Item.Angle, contentPoint, tolerance: hitTol, scale: scale, isCaliperStrip: picked.Item.IsCaliperStrip, isHorizontalStrip: picked.Item.IsHorizontalStrip, allowRotation: picked.Item.AllowRotation);
             if (mode == RoiEditMode.None)
             {
-                mode = IsNearRoiBorder(picked.Rect, picked.Item.Angle, contentPoint, hitTol, picked.Item.IsCaliperStrip, picked.Item.IsHorizontalStrip) ? RoiEditMode.Move : RoiEditMode.None;
+                if (IsNearRoiBorder(picked.Rect, picked.Item.Angle, contentPoint, hitTol, picked.Item.IsCaliperStrip, picked.Item.IsHorizontalStrip))
+                {
+                    mode = RoiEditMode.Move;
+                }
+                else if (picked.Item.AllowInteriorMove)
+                {
+                    var pickedCenter = new Point(picked.Rect.Left + picked.Rect.Width / 2.0, picked.Rect.Top + picked.Rect.Height / 2.0);
+                    var unrotPoint = RotatePoint(contentPoint, pickedCenter, -picked.Item.Angle);
+                    if (picked.Rect.Contains(unrotPoint))
+                    {
+                        mode = RoiEditMode.Move;
+                    }
+                }
             }
 
             if (mode != RoiEditMode.None)
@@ -2105,7 +2117,7 @@ public partial class ImageViewerControl : UserControl
                 var activeCandidate = candidates.FirstOrDefault(x => RoiLabelsMatch(x.Item.Label, _activeRoiLabel));
                 if (activeCandidate.Item != null)
                 {
-                    if (HitTestRoiHandle(activeCandidate.Rect, activeCandidate.Item.Angle, contentPoint, hitTol, scale, activeCandidate.Item.IsCaliperStrip, activeCandidate.Item.IsHorizontalStrip) != RoiEditMode.None
+                    if (HitTestRoiHandle(activeCandidate.Rect, activeCandidate.Item.Angle, contentPoint, hitTol, scale, activeCandidate.Item.IsCaliperStrip, activeCandidate.Item.IsHorizontalStrip, activeCandidate.Item.AllowRotation) != RoiEditMode.None
                         || IsNearRoiBorder(activeCandidate.Rect, activeCandidate.Item.Angle, contentPoint, hitTol, activeCandidate.Item.IsCaliperStrip, activeCandidate.Item.IsHorizontalStrip))
                     {
                         return activeCandidate.Item.Label;
@@ -2114,7 +2126,7 @@ public partial class ImageViewerControl : UserControl
             }
 
             var borderHits = candidates
-                .Where(x => HitTestRoiHandle(x.Rect, x.Item.Angle, contentPoint, hitTol, scale, x.Item.IsCaliperStrip, x.Item.IsHorizontalStrip) != RoiEditMode.None 
+                .Where(x => HitTestRoiHandle(x.Rect, x.Item.Angle, contentPoint, hitTol, scale, x.Item.IsCaliperStrip, x.Item.IsHorizontalStrip, x.Item.AllowRotation) != RoiEditMode.None 
                          || IsNearRoiBorder(x.Rect, x.Item.Angle, contentPoint, hitTol, x.Item.IsCaliperStrip, x.Item.IsHorizontalStrip))
                 .OrderBy(x => x.Rect.Width * x.Rect.Height)
                 .ToList();
@@ -2146,7 +2158,7 @@ public partial class ImageViewerControl : UserControl
         return FindTopRoiLabelAt(bmp, contentPoint);
     }
 
-    private void DrawRoiHandles(double left, double top, double width, double height, double angle, bool isActive, Brush? customStroke = null)
+    private void DrawRoiHandles(double left, double top, double width, double height, double angle, bool isActive, Brush? customStroke = null, bool allowRotation = true)
     {
         var scale = Math.Max(0.001, _transform.Matrix.M11);
         var corner = (isActive ? 12.0 : 10.0) / scale;
@@ -2169,35 +2181,38 @@ public partial class ImageViewerControl : UserControl
         AddHandle(new Point(left + width, top + height / 2.0), edge);
 
         // Top rotation stem line & handle
-        double rotOffsetY = 25.0 / scale;
-        var unrotStemStart = new Point(left + width / 2.0, top);
-        var unrotStemEnd = new Point(left + width / 2.0, top - rotOffsetY);
-
-        var stemStart = RotatePoint(unrotStemStart, center, angle);
-        var stemEnd = RotatePoint(unrotStemEnd, center, angle);
-
-        var stem = new Line
+        if (allowRotation)
         {
-            X1 = stemStart.X,
-            Y1 = stemStart.Y,
-            X2 = stemEnd.X,
-            Y2 = stemEnd.Y,
-            Stroke = stroke,
-            StrokeThickness = 1.5 / scale
-        };
-        PART_Overlay.Children.Add(stem);
+            double rotOffsetY = 25.0 / scale;
+            var unrotStemStart = new Point(left + width / 2.0, top);
+            var unrotStemEnd = new Point(left + width / 2.0, top - rotOffsetY);
 
-        var rotHandle = new Ellipse
-        {
-            Width = rotSize,
-            Height = rotSize,
-            Stroke = stroke,
-            StrokeThickness = 1.5 / scale,
-            Fill = Brushes.Orange
-        };
-        Canvas.SetLeft(rotHandle, stemEnd.X - rotSize / 2.0);
-        Canvas.SetTop(rotHandle, stemEnd.Y - rotSize / 2.0);
-        PART_Overlay.Children.Add(rotHandle);
+            var stemStart = RotatePoint(unrotStemStart, center, angle);
+            var stemEnd = RotatePoint(unrotStemEnd, center, angle);
+
+            var stem = new Line
+            {
+                X1 = stemStart.X,
+                Y1 = stemStart.Y,
+                X2 = stemEnd.X,
+                Y2 = stemEnd.Y,
+                Stroke = stroke,
+                StrokeThickness = 1.5 / scale
+            };
+            PART_Overlay.Children.Add(stem);
+
+            var rotHandle = new Ellipse
+            {
+                Width = rotSize,
+                Height = rotSize,
+                Stroke = stroke,
+                StrokeThickness = 1.5 / scale,
+                Fill = Brushes.Orange
+            };
+            Canvas.SetLeft(rotHandle, stemEnd.X - rotSize / 2.0);
+            Canvas.SetTop(rotHandle, stemEnd.Y - rotSize / 2.0);
+            PART_Overlay.Children.Add(rotHandle);
+        }
 
         void AddHandle(Point unrotPt, double size)
         {
@@ -2346,11 +2361,19 @@ public partial class ImageViewerControl : UserControl
         var hitTol = GetScreenHitTolerance();
         var scale = Math.Max(0.001, _transform.Matrix.M11);
         var rect = PixelRectToContentRect(bmp, roiItem.X, roiItem.Y, roiItem.Width, roiItem.Height);
-        var mode = HitTestRoiHandle(rect, roiItem.Angle, contentPoint, tolerance: hitTol, scale: scale, isCaliperStrip: roiItem.IsCaliperStrip, isHorizontalStrip: roiItem.IsHorizontalStrip);
+        var mode = HitTestRoiHandle(rect, roiItem.Angle, contentPoint, tolerance: hitTol, scale: scale, isCaliperStrip: roiItem.IsCaliperStrip, isHorizontalStrip: roiItem.IsHorizontalStrip, allowRotation: roiItem.AllowRotation);
 
         if (mode == RoiEditMode.None)
         {
-            Cursor = IsNearRoiBorder(rect, roiItem.Angle, contentPoint, hitTol, roiItem.IsCaliperStrip, roiItem.IsHorizontalStrip) ? Cursors.SizeAll : Cursors.Arrow;
+            bool nearBorder = IsNearRoiBorder(rect, roiItem.Angle, contentPoint, hitTol, roiItem.IsCaliperStrip, roiItem.IsHorizontalStrip);
+            bool inInteriorMove = false;
+            if (!nearBorder && roiItem.AllowInteriorMove)
+            {
+                var center = new Point(rect.Left + rect.Width / 2.0, rect.Top + rect.Height / 2.0);
+                var unrotP = RotatePoint(contentPoint, center, -roiItem.Angle);
+                inInteriorMove = rect.Contains(unrotP);
+            }
+            Cursor = (nearBorder || inInteriorMove) ? Cursors.SizeAll : Cursors.Arrow;
             return;
         }
 
@@ -2370,7 +2393,7 @@ public partial class ImageViewerControl : UserControl
         return new Rect(x, y, w, h);
     }
 
-    private static RoiEditMode HitTestRoiHandle(Rect rect, double angle, Point p, double tolerance, double scale = 1.0, bool isCaliperStrip = false, bool isHorizontalStrip = true)
+    private static RoiEditMode HitTestRoiHandle(Rect rect, double angle, Point p, double tolerance, double scale = 1.0, bool isCaliperStrip = false, bool isHorizontalStrip = true, bool allowRotation = true)
     {
         var center = new Point(rect.Left + rect.Width / 2.0, rect.Top + rect.Height / 2.0);
         var unrotP = RotatePoint(p, center, -angle);
@@ -2399,13 +2422,16 @@ public partial class ImageViewerControl : UserControl
         }
 
         // Check top rotation handle (25px above top-center)
-        var rotOffsetY = 25.0 / scale;
-        var rotHandleCenter = new Point(rect.Left + rect.Width / 2.0, rect.Top - rotOffsetY);
-        var dxRot = unrotP.X - rotHandleCenter.X;
-        var dyRot = unrotP.Y - rotHandleCenter.Y;
-        if (Math.Sqrt(dxRot * dxRot + dyRot * dyRot) <= tolerance * 1.3)
+        if (allowRotation)
         {
-            return RoiEditMode.Rotate;
+            var rotOffsetY = 25.0 / scale;
+            var rotHandleCenter = new Point(rect.Left + rect.Width / 2.0, rect.Top - rotOffsetY);
+            var dxRot = unrotP.X - rotHandleCenter.X;
+            var dyRot = unrotP.Y - rotHandleCenter.Y;
+            if (Math.Sqrt(dxRot * dxRot + dyRot * dyRot) <= tolerance * 1.3)
+            {
+                return RoiEditMode.Rotate;
+            }
         }
 
         var nearLeft = Math.Abs(unrotP.X - rect.Left) <= tolerance;
@@ -2774,7 +2800,7 @@ public partial class ImageViewerControl : UserControl
         }
         else
         {
-            DrawRoiHandles(_roiEditRect.X, _roiEditRect.Y, _roiEditRect.Width, _roiEditRect.Height, _roiEditRectAngle, isActive: true);
+            DrawRoiHandles(_roiEditRect.X, _roiEditRect.Y, _roiEditRect.Width, _roiEditRect.Height, _roiEditRectAngle, isActive: true, customStroke: activeRectItem?.Stroke, allowRotation: activeRectItem?.AllowRotation ?? true);
         }
 
         if (!isStripItem && _roiEditing && (_roiEditMode == RoiEditMode.Rotate || Math.Abs(_roiEditRectAngle) > 0.001))

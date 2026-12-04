@@ -19,6 +19,8 @@ public sealed class WriteableBitmapRenderer : IDisposable
     private Mat? _resizeBuffer;
     private int _currentWidth;
     private int _currentHeight;
+    private int _currentSourceWidth;
+    private int _currentSourceHeight;
     private bool _isDisposed;
 
     public WriteableBitmap? Bitmap
@@ -131,12 +133,14 @@ public sealed class WriteableBitmapRenderer : IDisposable
                 if (_isDisposed) return null;
 
                 // Kiểm tra xem WriteableBitmap hiện tại có cần tái tạo vì thay đổi kích thước/format không
-                if (_bitmap == null || _bitmap.PixelWidth != targetW || _bitmap.PixelHeight != targetH || _bitmap.Format != pixelFormat)
+                if (_bitmap == null || _bitmap.PixelWidth != targetW || _bitmap.PixelHeight != targetH || _bitmap.Format != pixelFormat || _currentSourceWidth != srcW || _currentSourceHeight != srcH)
                 {
                     _bitmap = new WriteableBitmap(targetW, targetH, 96, 96, pixelFormat, null);
                     _bitmap.RegisterDisplaySourcePixelSize(srcW, srcH);
                     _currentWidth = targetW;
                     _currentHeight = targetH;
+                    _currentSourceWidth = srcW;
+                    _currentSourceHeight = srcH;
                 }
                 else
                 {
@@ -206,6 +210,8 @@ public sealed class WriteableBitmapRenderer : IDisposable
             _resizeBuffer?.Dispose();
             _resizeBuffer = null;
             _bitmap = null;
+            _currentSourceWidth = 0;
+            _currentSourceHeight = 0;
         }
     }
 }

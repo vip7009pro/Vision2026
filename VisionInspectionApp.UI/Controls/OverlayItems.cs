@@ -25,6 +25,8 @@ public sealed class OverlayRectItem : OverlayItem
 
     public bool IsCaliperStrip { get; init; } = false;
     public bool IsHorizontalStrip { get; init; } = true;
+    public bool AllowRotation { get; init; } = true;
+    public bool AllowInteriorMove { get; init; } = false;
 }
 
 public sealed class OverlayPointItem : OverlayItem

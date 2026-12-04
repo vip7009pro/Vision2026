@@ -24,6 +24,13 @@ public abstract class CameraDriverBase : ICameraDriver
     public bool IsHardwareReverseXApplied => _hardwareReverseXApplied;
     public bool IsHardwareReverseYApplied => _hardwareReverseYApplied;
 
+    public virtual bool TryGetSensorMaxSize(out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+        return false;
+    }
+
     public event EventHandler<Mat>? FrameCaptured;
     public event EventHandler<string>? ErrorOccurred;
 
