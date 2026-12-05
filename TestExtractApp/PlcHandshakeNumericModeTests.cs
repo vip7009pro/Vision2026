@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using VisionInspectionApp.Application.PLC.Drivers;
 using VisionInspectionApp.Application.PLC.Services;
@@ -25,9 +28,11 @@ public static class PlcHandshakeNumericModeTests
         await Test5_Custom_Numeric_Values_Async();
         Test6_PlcManagerService_Registers_ResultWord_As_Int16();
         Test7_PlcManagerViewModel_OutputModes_And_TagIntegrity();
+        await Test8_NumericMode_M103Strobe_D240_HighSpeedBurst_ZeroMiss_And_StrictOrder_Async();
+        await Test9_NumericMode_D240_Int32OrBoolTagCollision_WritesInt16Safely_Async();
 
         Console.WriteLine("=======================================================");
-        Console.WriteLine("TẤT CẢ 7/7 TEST CHẾ ĐỘ XUẤT KẾT QUẢ SỐ NGUYÊN (INT16) & SONG HÀNH ĐÃ VƯỢT QUA (PASSED 100%)");
+        Console.WriteLine("TẤT CẢ 9/9 TEST CHẾ ĐỘ XUẤT KẾT QUẢ SỐ NGUYÊN (INT16) & SONG HÀNH ĐÃ VƯỢT QUA (PASSED 100%)");
         Console.WriteLine("=======================================================\n");
     }
 
@@ -338,6 +343,182 @@ public static class PlcHandshakeNumericModeTests
             throw new Exception("AvailableTagNames phải chứa các địa chỉ thanh ghi số tiêu chuẩn D100 và MW100.");
 
         Console.WriteLine("    [OK] ViewModel cung cấp đầy đủ 3 chế độ xuất kết quả và danh mục thanh ghi Word.");
+    }
+
+    private static async Task Test8_NumericMode_M103Strobe_D240_HighSpeedBurst_ZeroMiss_And_StrictOrder_Async()
+    {
+        Console.WriteLine("--> Test 8: Mô Phỏng Xưởng (Xung Done M103 + D240) Burst 12 Sản Phẩm Liên Tiếp 0ms Gap — 0 Miss & Đúng Thứ Tự FIFO");
+
+        bool[] burst = { true, true, true, false, true, false, false, true, true, false, true, true };
+        short[] expected = burst.Select(p => p ? (short)2 : (short)3).ToArray();
+
+        foreach (var doneType in new[] { PlcSignalType.Level, PlcSignalType.RisingEdge })
+        {
+            using var plcManager = TestPlcConfigHelper.CreateIsolatedPlcManager();
+            var plc = new PlcModel
+            {
+                Id = "PLC1",
+                Name = "PLC1",
+                DriverType = PlcDriverType.Mitsubishi,
+                IPAddress = "127.0.0.1",
+                Port = 5007,
+                Enabled = true,
+                State = PlcConnectionState.Connected
+            };
+            var tags = new[]
+            {
+                new PlcTag { Id = "T_M101", PlcId = "PLC1", Name = "M101", Address = "M101", DataType = PlcDataType.Bool },
+                new PlcTag { Id = "T_M102", PlcId = "PLC1", Name = "M102", Address = "M102", DataType = PlcDataType.Bool },
+                new PlcTag { Id = "T_M103", PlcId = "PLC1", Name = "M103", Address = "M103", DataType = PlcDataType.Bool },
+                new PlcTag { Id = "T_M200", PlcId = "PLC1", Name = "M200", Address = "M200", DataType = PlcDataType.Bool },
+                new PlcTag { Id = "T_D240", PlcId = "PLC1", Name = "D240", Address = "D240", DataType = PlcDataType.Int16 }
+            };
+            plcManager.LoadConfig(new[] { plc }, tags);
+            ((MitsubishiDriver)plcManager.GetDriver("PLC1")!).ForceSimulationMode = true;
+
+            using var sm = new IndustrialHandshakeStateMachine(plcManager, "PLC1")
+            {
+                ReadyTagName = "M101",
+                BusyTagName = "M102",
+                DoneTagName = "M103",
+                DoneSignalType = doneType,
+                PulseDurationMs = 20,
+                ResultOutputMode = PlcResultOutputMode.NumericInt16,
+                ResultWordTagName = "D240",
+                PassNumericValue = 2,
+                NgNumericValue = 3,
+                IdleNumericValue = 0,
+                QueueRegisterStart = "M200",
+                PlcAckTagName = "",
+                NonBlockingMode = true,
+                DelayTimeMs = 0,
+                IsEnabled = true
+            };
+
+            var capturedResults = new List<short>();
+            bool prevM103 = false;
+            int m200Writes = 0;
+            object sync = new();
+
+            plcManager.OnTagChanged += (_, e) =>
+            {
+                lock (sync)
+                {
+                    if (string.Equals(e.TagName, "M200", StringComparison.OrdinalIgnoreCase))
+                    {
+                        m200Writes++;
+                    }
+                    else if (string.Equals(e.TagName, "M103", StringComparison.OrdinalIgnoreCase) && e.NewValue is bool curM103)
+                    {
+                        if (!prevM103 && curM103)
+                        {
+                            short d240Val = Convert.ToInt16(plcManager.GetTagValue("PLC1", "D240")?.CurrentValue ?? 0);
+                            capturedResults.Add(d240Val);
+                        }
+                        prevM103 = curM103;
+                    }
+                }
+            };
+
+            await sm.SetReadyAsync();
+
+            var tasks = burst.Select(p => sm.CompleteHandshakeAsync(p)).ToArray();
+            bool[] oks = await Task.WhenAll(tasks);
+
+            if (!oks.All(x => x))
+            {
+                throw new Exception($"[{doneType}] Có lệnh CompleteHandshakeAsync trả về false.");
+            }
+
+            if (sm.PendingDelayedCount != 0)
+            {
+                throw new Exception($"[{doneType}] Khi DelayTimeMs=0, PendingDelayedCount phải luôn bằng 0, nhận: {sm.PendingDelayedCount}");
+            }
+
+            await Task.Delay(60);
+
+            bool m103Final = Convert.ToBoolean(plcManager.GetTagValue("PLC1", "M103")?.CurrentValue ?? false);
+            if (m103Final)
+            {
+                throw new Exception($"[{doneType}] Sau khi xả hết burst, M103 phải tự hạ về false.");
+            }
+
+            lock (sync)
+            {
+                if (m200Writes != 0)
+                {
+                    throw new Exception($"[{doneType}] Chế độ NumericInt16 không được ghi thừa vào M200 (đã ghi {m200Writes} lần).");
+                }
+
+                if (capturedResults.Count != expected.Length)
+                {
+                    throw new Exception($"[{doneType}] PLC chỉ bắt được {capturedResults.Count}/{expected.Length} cạnh lên M103 (BỊ MISS/DÍNH XUNG)!");
+                }
+
+                for (int i = 0; i < expected.Length; i++)
+                {
+                    if (capturedResults[i] != expected[i])
+                    {
+                        throw new Exception($"[{doneType}] Sai kết quả tại phần tử #{i}: mong đợi D240={expected[i]}, đọc được {capturedResults[i]}");
+                    }
+                }
+            }
+        }
+
+        Console.WriteLine("    [OK] Cả Done=Level và Done=RisingEdge đều tách đủ 12/12 xung M103, D240 đúng 100% thứ tự FIFO, không ghi thừa M200.");
+    }
+
+    private static async Task Test9_NumericMode_D240_Int32OrBoolTagCollision_WritesInt16Safely_Async()
+    {
+        Console.WriteLine("--> Test 9: Bảo Vệ Kiểu Int16 Khi Tag D240 Bị Khai Báo Nhầm Int32/Bool & IsBitDevice()");
+
+        var isBitMethod = typeof(MitsubishiDriver).GetMethod("IsBitDevice", BindingFlags.Static | BindingFlags.NonPublic)
+            ?? throw new Exception("Không tìm thấy MitsubishiDriver.IsBitDevice");
+
+        bool d240IsBit = (bool)isBitMethod.Invoke(null, new object[] { "D240", PlcDataType.Bool })!;
+        bool m103IsBit = (bool)isBitMethod.Invoke(null, new object[] { "M103", PlcDataType.Bool })!;
+        if (d240IsBit)
+            throw new Exception("MitsubishiDriver.IsBitDevice(\"D240\", Bool) phải trả về false (Word device)!");
+        if (!m103IsBit)
+            throw new Exception("MitsubishiDriver.IsBitDevice(\"M103\", Bool) phải trả về true!");
+
+        using var plcManager = TestPlcConfigHelper.CreateIsolatedPlcManager();
+        var plc = new PlcModel
+        {
+            Id = "PLC1",
+            Name = "PLC1",
+            DriverType = PlcDriverType.Mitsubishi,
+            IPAddress = "127.0.0.1",
+            Port = 5007,
+            Enabled = true,
+            State = PlcConnectionState.Connected
+        };
+        var tags = new[]
+        {
+            new PlcTag { Id = "T_D240", PlcId = "PLC1", Name = "D240", Address = "D240", DataType = PlcDataType.Int32, Category = "Handshake" },
+            new PlcTag { Id = "T_D245", PlcId = "PLC1", Name = "D245", Address = "D245", DataType = PlcDataType.Bool, Category = "General" }
+        };
+        plcManager.LoadConfig(new[] { plc }, tags);
+        ((MitsubishiDriver)plcManager.GetDriver("PLC1")!).ForceSimulationMode = true;
+
+        plcManager.IndustrialConfig.Handshake.PlcId = "PLC1";
+        plcManager.IndustrialConfig.Handshake.ResultOutputMode = PlcResultOutputMode.NumericInt16;
+        plcManager.IndustrialConfig.Handshake.ResultWordTagName = "D240";
+        plcManager.EnsureIndustrialTagsRegistered();
+
+        var d240Tag = plcManager.Tags.First(t => t.Address == "D240");
+        if (d240Tag.DataType != PlcDataType.Int16)
+            throw new Exception($"EnsureIndustrialTagsRegistered phải hiệu chỉnh Handshake tag D240 về Int16, nhận: {d240Tag.DataType}");
+
+        bool writeOk = await plcManager.WriteTagValueAsync("PLC1", "D245", (short)3);
+        if (!writeOk)
+            throw new Exception("WriteTagValueAsync ghi short vào D245 (bị khai báo nhầm Bool) thất bại.");
+
+        short readBack = Convert.ToInt16(plcManager.GetTagValue("PLC1", "D245")?.CurrentValue ?? 0);
+        if (readBack != 3)
+            throw new Exception($"Giá trị D245 phải là 3, nhận: {readBack}");
+
+        Console.WriteLine("    [OK] IsBitDevice, EnsureIndustrialTagsRegistered và WriteTagValueAsync bảo vệ Int16 an toàn 100%.");
     }
 }
 

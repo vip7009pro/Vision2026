@@ -19,6 +19,7 @@ namespace VisionInspectionApp.Application.PLC.Drivers;
 public sealed class MitsubishiDriver : IPlcDriver
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
+    private int _pendingWriteCount;
     private TcpClient? _tcpClient;
     private NetworkStream? _stream;
     private bool _disposed;
@@ -65,7 +66,7 @@ public sealed class MitsubishiDriver : IPlcDriver
 
             try
             {
-                _tcpClient = new TcpClient();
+                _tcpClient = new TcpClient { NoDelay = true };
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 cts.CancelAfter(TimeSpan.FromMilliseconds(3000)); // 3s timeout attempt
 
@@ -155,7 +156,9 @@ public sealed class MitsubishiDriver : IPlcDriver
         var tagList = tags.Where(t => t != null && !string.IsNullOrWhiteSpace(t.Address)).ToList();
         if (tagList.Count == 0) return result;
 
+        bool lockHeld = false;
         await _lock.WaitAsync(cancellationToken);
+        lockHeld = true;
         try
         {
             if (IsConnected && _stream != null)
@@ -164,6 +167,17 @@ public sealed class MitsubishiDriver : IPlcDriver
                 {
                     foreach (var tag in tagList)
                     {
+                        // Nhường khóa _lock ngay nếu có lệnh ghi Handshake đang chờ (Write-Priority)
+                        if (Volatile.Read(ref _pendingWriteCount) > 0)
+                        {
+                            _lock.Release();
+                            lockHeld = false;
+                            await Task.Yield();
+                            await _lock.WaitAsync(cancellationToken);
+                            lockHeld = true;
+                            if (!IsConnected || _stream == null) break;
+                        }
+
                         try
                         {
                             var rawValue = await ReadMcProtocolTagAsync(tag, cancellationToken);
@@ -217,7 +231,10 @@ public sealed class MitsubishiDriver : IPlcDriver
         }
         finally
         {
-            _lock.Release();
+            if (lockHeld)
+            {
+                _lock.Release();
+            }
         }
     }
 
@@ -225,13 +242,18 @@ public sealed class MitsubishiDriver : IPlcDriver
     {
         if (values == null || values.Count == 0) return true;
 
-        await _lock.WaitAsync(cancellationToken);
+        bool lockHeld = false;
+        Interlocked.Increment(ref _pendingWriteCount);
         try
         {
+            await _lock.WaitAsync(cancellationToken);
+            lockHeld = true;
+
             if (IsConnected && _stream != null)
             {
                 try
                 {
+                    bool allSucceeded = true;
                     foreach (var (tag, val) in values)
                     {
                         try
@@ -241,10 +263,11 @@ public sealed class MitsubishiDriver : IPlcDriver
                         }
                         catch (Exception ex) when (!(ex is SocketException || ex is IOException))
                         {
-                            // Bỏ qua lỗi ghi tag đơn lẻ, không làm gián đoạn các tag khác
+                            // Ghi nhận lỗi tag đơn lẻ để trả false thay vì nuốt lỗi im lặng, vẫn giữ kết nối Socket
+                            allSucceeded = false;
                         }
                     }
-                    return true;
+                    return allSucceeded;
                 }
                 catch (Exception ex) when (ex is SocketException || ex is IOException || _tcpClient?.Connected != true)
                 {
@@ -277,7 +300,11 @@ public sealed class MitsubishiDriver : IPlcDriver
         }
         finally
         {
-            _lock.Release();
+            if (lockHeld)
+            {
+                _lock.Release();
+            }
+            Interlocked.Decrement(ref _pendingWriteCount);
         }
     }
 
@@ -464,27 +491,54 @@ public sealed class MitsubishiDriver : IPlcDriver
         return string.Empty;
     }
 
-    private static bool IsBitDevice(string address, PlcDataType dataType)
+    private static bool IsWordDeviceAddress(string cleanUpper)
     {
-        if (dataType == PlcDataType.Bool) return true;
-        if (string.IsNullOrWhiteSpace(address)) return false;
-
-        string clean = address.Trim().ToUpperInvariant();
-        if (clean.StartsWith("SM") || clean.StartsWith("TS") || clean.StartsWith("TC") ||
-            clean.StartsWith("CS") || clean.StartsWith("CC") || clean.StartsWith("DX") ||
-            clean.StartsWith("DY"))
+        if (cleanUpper.StartsWith("MW") || cleanUpper.StartsWith("IW") || cleanUpper.StartsWith("QW") ||
+            cleanUpper.StartsWith("SW") || cleanUpper.StartsWith("3X") || cleanUpper.StartsWith("4X") ||
+            cleanUpper.StartsWith("HOLDING") || cleanUpper.StartsWith("INPUT"))
         {
             return true;
         }
 
-        if (clean.StartsWith("X") || clean.StartsWith("Y") || clean.StartsWith("M") ||
-            clean.StartsWith("L") || clean.StartsWith("F") || clean.StartsWith("B") ||
-            clean.StartsWith("S"))
+        if (System.Text.RegularExpressions.Regex.IsMatch(cleanUpper, @"^(D|SD|R|ZR|TN|CN|Z)\d+$") ||
+            System.Text.RegularExpressions.Regex.IsMatch(cleanUpper, @"^W[0-9A-F]+$"))
         {
             return true;
         }
 
         return false;
+    }
+
+    private static bool IsBitDevice(string address, PlcDataType dataType)
+    {
+        if (!string.IsNullOrWhiteSpace(address))
+        {
+            string clean = address.Trim().ToUpperInvariant();
+            if (IsWordDeviceAddress(clean))
+            {
+                return false;
+            }
+
+            if (dataType == PlcDataType.Bool) return true;
+
+            if (clean.StartsWith("SM") || clean.StartsWith("TS") || clean.StartsWith("TC") ||
+                clean.StartsWith("CS") || clean.StartsWith("CC") || clean.StartsWith("DX") ||
+                clean.StartsWith("DY"))
+            {
+                return true;
+            }
+
+            if (clean.StartsWith("X") || clean.StartsWith("Y") || clean.StartsWith("M") ||
+                clean.StartsWith("L") || clean.StartsWith("F") || clean.StartsWith("B") ||
+                clean.StartsWith("S"))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        return dataType == PlcDataType.Bool;
     }
 
     private async Task<object?> ReadMcProtocolTagAsync(PlcTag tag, CancellationToken cancellationToken)
@@ -611,12 +665,18 @@ public sealed class MitsubishiDriver : IPlcDriver
                 throw new IOException($"MC Protocol write response incomplete: received {readCount} bytes, expected 11");
             }
 
+            ushort returnCode = (ushort)(respBuffer[9] | (respBuffer[10] << 8));
             ushort dataLen = (ushort)(respBuffer[7] | (respBuffer[8] << 8));
             int payloadLen = Math.Max(0, dataLen - 2);
             if (payloadLen > 0)
             {
                 byte[] drain = new byte[payloadLen];
                 await ReadExactAsync(_stream, drain, 0, payloadLen, cancellationToken);
+            }
+
+            if (returnCode != 0)
+            {
+                throw new InvalidOperationException($"MC Protocol write error for '{tag.Address}': 0x{returnCode:X4}");
             }
         }
         else
@@ -646,12 +706,18 @@ public sealed class MitsubishiDriver : IPlcDriver
                 throw new IOException($"MC Protocol write response incomplete: received {readCount} bytes, expected 11");
             }
 
+            ushort returnCode = (ushort)(respBuffer[9] | (respBuffer[10] << 8));
             ushort dataLen = (ushort)(respBuffer[7] | (respBuffer[8] << 8));
             int payloadLen = Math.Max(0, dataLen - 2);
             if (payloadLen > 0)
             {
                 byte[] drain = new byte[payloadLen];
                 await ReadExactAsync(_stream, drain, 0, payloadLen, cancellationToken);
+            }
+
+            if (returnCode != 0)
+            {
+                throw new InvalidOperationException($"MC Protocol write error for '{tag.Address}': 0x{returnCode:X4}");
             }
         }
     }
@@ -792,6 +858,8 @@ public sealed class MitsubishiDriver : IPlcDriver
         if (val != null)
         {
             if (val is bool b) dVal = b ? 1 : 0;
+            else if (val is short sVal) dVal = sVal;
+            else if (val is ushort usVal) dVal = usVal;
             else if (val is int iVal) dVal = iVal;
             else if (val is double dbl) dVal = dbl;
             else if (val is float flt) dVal = flt;

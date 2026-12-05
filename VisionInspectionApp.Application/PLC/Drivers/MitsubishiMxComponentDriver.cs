@@ -18,6 +18,7 @@ namespace VisionInspectionApp.Application.PLC.Drivers;
 public sealed class MitsubishiMxComponentDriver : IPlcDriver
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
+    private int _pendingWriteCount;
     private readonly ConcurrentDictionary<string, object> _simulatedMemory = new(StringComparer.OrdinalIgnoreCase);
 
     // In-process COM fields (for x86 execution)
@@ -249,9 +250,11 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
         using var timeoutCts = new CancellationTokenSource(2000);
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
+        bool lockHeld = false;
         try
         {
             await _lock.WaitAsync(linkedCts.Token);
+            lockHeld = true;
         }
         catch
         {
@@ -279,6 +282,15 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
                         // 2. Fallback đọc tuần tự từng tag nếu thiết bị không hỗ trợ Random2
                         foreach (var tag in tagList)
                         {
+                            if (Volatile.Read(ref _pendingWriteCount) > 0)
+                            {
+                                _lock.Release();
+                                lockHeld = false;
+                                await Task.Yield();
+                                await _lock.WaitAsync(linkedCts.Token);
+                                lockHeld = true;
+                            }
+
                             if (_disposed || !bridge.IsConnected) break;
                             object? val = await ReadBridgeTagValueAsync(bridge, tag, linkedCts.Token);
                             result[tag.Name] = ApplyScale(val, tag.Scale);
@@ -322,7 +334,10 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
         }
         finally
         {
-            try { _lock.Release(); } catch { }
+            if (lockHeld)
+            {
+                try { _lock.Release(); } catch { }
+            }
         }
     }
 
@@ -353,17 +368,20 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
         using var timeoutCts = new CancellationTokenSource(2000);
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
+        bool lockHeld = false;
+        Interlocked.Increment(ref _pendingWriteCount);
         try
         {
-            await _lock.WaitAsync(linkedCts.Token);
-        }
-        catch
-        {
-            return false;
-        }
+            try
+            {
+                await _lock.WaitAsync(linkedCts.Token);
+                lockHeld = true;
+            }
+            catch
+            {
+                return false;
+            }
 
-        try
-        {
             if (_disposed) return false;
 
             if (!ForceSimulationMode && Config.State == PlcConnectionState.Connected)
@@ -373,13 +391,25 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
                 {
                     try
                     {
+                        bool allSucceeded = true;
                         foreach (var (tag, val) in values)
                         {
-                            if (_disposed || !bridge.IsConnected) break;
-                            await WriteBridgeTagValueAsync(bridge, tag, val, linkedCts.Token);
-                            _simulatedMemory[tag.Address] = val;
+                            if (_disposed || !bridge.IsConnected)
+                            {
+                                allSucceeded = false;
+                                break;
+                            }
+                            bool ok = await WriteBridgeTagValueAsync(bridge, tag, val, linkedCts.Token);
+                            if (ok)
+                            {
+                                _simulatedMemory[tag.Address] = val;
+                            }
+                            else
+                            {
+                                allSucceeded = false;
+                            }
                         }
-                        return true;
+                        return allSucceeded;
                     }
                     catch
                     {
@@ -415,7 +445,11 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
         }
         finally
         {
-            try { _lock.Release(); } catch { }
+            if (lockHeld)
+            {
+                try { _lock.Release(); } catch { }
+            }
+            Interlocked.Decrement(ref _pendingWriteCount);
         }
     }
 
@@ -631,9 +665,9 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
         }
     }
 
-    private static async Task WriteBridgeTagValueAsync(MxBridgeClient? bridge, PlcTag tag, object val, CancellationToken cancellationToken)
+    private static async Task<bool> WriteBridgeTagValueAsync(MxBridgeClient? bridge, PlcTag tag, object val, CancellationToken cancellationToken)
     {
-        if (bridge == null || !bridge.IsConnected || tag == null) return;
+        if (bridge == null || !bridge.IsConnected || tag == null) return false;
 
         try
         {
@@ -651,17 +685,26 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
 
                 int[] words = FloatToWords(fVal);
                 string nextDevice = IncrementDeviceAddress(device, 1);
-                await bridge.SetDevice2Async(device, (short)words[0], cancellationToken);
-                await bridge.SetDevice2Async(nextDevice, (short)words[1], cancellationToken);
-                return;
+                int rc1 = await bridge.SetDevice2Async(device, (short)words[0], cancellationToken);
+                int rc2 = await bridge.SetDevice2Async(nextDevice, (short)words[1], cancellationToken);
+                return rc1 == 0 && rc2 == 0;
+            }
+
+            if (tag.DataType == PlcDataType.Int16 || tag.DataType == PlcDataType.UInt16)
+            {
+                short sVal = (short)ConvertToInt(val, tag.DataType);
+                int rc2 = await bridge.SetDevice2Async(device, sVal, cancellationToken);
+                return rc2 == 0;
             }
 
             int iVal = ConvertToInt(val, tag.DataType);
-            await bridge.SetDeviceAsync(device, iVal, cancellationToken);
+            int rc = await bridge.SetDeviceAsync(device, iVal, cancellationToken);
+            return rc == 0;
         }
         catch
         {
             // ignore during disconnect/shutdown
+            return false;
         }
     }
 

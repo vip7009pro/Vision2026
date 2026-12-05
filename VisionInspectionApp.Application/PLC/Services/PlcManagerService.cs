@@ -232,12 +232,12 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
         {
             if (string.IsNullOrWhiteSpace(addr)) continue;
             var trimmed = addr.Trim();
-            bool exists = Tags.Any(t =>
+            var existingTag = Tags.FirstOrDefault(t =>
                 string.Equals(t.PlcId, finalPlcId, StringComparison.OrdinalIgnoreCase) &&
                 (string.Equals(t.Name, trimmed, StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(t.Address, trimmed, StringComparison.OrdinalIgnoreCase)));
 
-            if (!exists)
+            if (existingTag == null)
             {
                 Tags.Add(new PlcTag
                 {
@@ -248,6 +248,13 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
                     Description = desc,
                     Category = "Handshake"
                 });
+                anyAdded = true;
+            }
+            else if (string.Equals(existingTag.Category, "Handshake", StringComparison.OrdinalIgnoreCase) &&
+                     defaultType == PlcDataType.Int16 &&
+                     existingTag.DataType != PlcDataType.Int16)
+            {
+                existingTag.DataType = PlcDataType.Int16;
                 anyAdded = true;
             }
         }
@@ -565,7 +572,7 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
                     PlcId = finalPlcId,
                     Name = addressOrName,
                     Address = addressOrName,
-                    DataType = InferDataTypeFromAddress(addressOrName, null)
+                    DataType = InferDataTypeFromAddress(addressOrName, defaultType)
                 });
             }
         }
@@ -783,6 +790,27 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
                 Name = tagName,
                 Address = tagName,
                 DataType = InferDataTypeFromAddress(tagName, value)
+            };
+        }
+        else if (value is short &&
+                 tag.DataType != PlcDataType.Int16 &&
+                 tag.DataType != PlcDataType.UInt16 &&
+                 InferDataTypeFromAddress(tag.Address, PlcDataType.Int16) == PlcDataType.Int16)
+        {
+            // Bảo vệ ghi đúng 1 Word 16-bit khi truyền short (D240, D500, D501...) ngay cả khi tag cũ trong danh bạ khai báo Int32/Bool
+            tag = new PlcTag
+            {
+                Id = tag.Id,
+                PlcId = tag.PlcId,
+                Name = tag.Name,
+                Address = tag.Address,
+                DataType = PlcDataType.Int16,
+                ReadOnly = tag.ReadOnly,
+                DefaultValue = tag.DefaultValue,
+                Scale = tag.Scale,
+                Unit = tag.Unit,
+                Description = tag.Description,
+                Category = tag.Category
             };
         }
 

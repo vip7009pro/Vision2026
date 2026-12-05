@@ -5252,30 +5252,13 @@ namespace VisionInspectionApp.UI.ViewModels
                     _rollDefectManager.RecordDefectsFromInspectionResult(inspectionResult, inspectionResult.Metadata);
                     _shiftRegisterTracker.ProcessMotionUpdate(_motionSyncService.CurrentWebPositionMm);
 
-                    // 2. Gửi tín hiệu bắt tay PLC (PASS/NG/DONE/M200) bất đồng bộ ngầm ngoài background (Non-blocking):
-                    // Tuyệt đối KHÔNG await đồng bộ làm nghẽn Worker Task của hàng đợi 16 nấc.
-                    // Khi DelayTimeMs > 0: xếp lịch trực tiếp trên Worker thread (0 I/O, <1µs) để bảo toàn tuyệt đối thứ tự FIFO.
+                    // 2. Gửi tín hiệu bắt tay PLC (PASS/NG/D240/DONE) vào hàng đợi tuần tự Single-Reader FIFO (0 I/O, <1µs):
+                    // Tuyệt đối KHÔNG spawn Task.Run song song (tránh ghi đè thanh ghi hoặc dính xung Done),
+                    // và không await đồng bộ làm nghẽn Worker Task của hàng đợi 16 nấc.
                     if (_handshakeStateMachine != null && _handshakeStateMachine.IsEnabled)
                     {
                         var isPass = inspectionResult.Pass;
-                        if (_handshakeStateMachine.DelayTimeMs > 0)
-                        {
-                            _ = _handshakeStateMachine.CompleteHandshakeAsync(isPass, token);
-                        }
-                        else
-                        {
-                            _ = Task.Run(async () =>
-                            {
-                                try
-                                {
-                                    await _handshakeStateMachine.CompleteHandshakeAsync(isPass);
-                                }
-                                catch (Exception ex)
-                                {
-                                    System.Diagnostics.Debug.WriteLine($"[Continuous Handshake Worker] Error: {ex.Message}");
-                                }
-                            });
-                        }
+                        _ = _handshakeStateMachine.CompleteHandshakeAsync(isPass, token);
                     }
 
                     // ImageSource runtime chỉ đo thời gian chuẩn bị ảnh (< 1ms), không bị gộp thời gian Inspect và PLC handshake

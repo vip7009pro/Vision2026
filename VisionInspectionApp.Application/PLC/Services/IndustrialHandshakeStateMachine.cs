@@ -30,11 +30,28 @@ public enum HandshakeState
 /// </summary>
 public sealed class IndustrialHandshakeStateMachine : IDisposable
 {
+    private const int NonBlockingLevelDonePulseMs = 15;
+    private const int MinPulseOffGapMs = 12;
+
     private readonly IPlcManagerService? _plcManager;
     private readonly object _lock = new();
+    private readonly object _pulseStateLock = new();
     private readonly SemaphoreSlim _ioStateWriteLock = new(1, 1);
     private readonly ConcurrentDictionary<string, long> _tagSignalGenerations = new(StringComparer.OrdinalIgnoreCase);
     private readonly DelayedHandshakeDispatcher _delayedDispatcher;
+
+    private bool _isDonePulseActive;
+    private string? _activeDoneTagName;
+    private PlcSignalType _activeDoneSignalType;
+    private long _activeDonePulseGen;
+    private long _donePulseEndTicks;
+    private long _doneDeactivatedTicks;
+
+    private bool _isResultBitPulseActive;
+    private string? _activeResultBitTagName;
+    private long _activeResultBitPulseGen;
+    private long _resultBitPulseEndTicks;
+    private long _resultBitDeactivatedTicks;
 
     private long _globalSignalEpoch;
     private volatile bool _isInspecting;
@@ -209,7 +226,7 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
         _plcManager = plcManager;
         _plcId = plcId;
         _delayedDispatcher = new DelayedHandshakeDispatcher(
-            (isPass, token) => CompleteHandshakeCoreAsync(isPass, isDelayed: true, token),
+            (isPass, isDelayed, token) => CompleteHandshakeCoreAsync(isPass, isDelayed, token),
             pendingCount => OnDelayedQueueCountChanged?.Invoke(this, pendingCount));
 
         _resetQueueDetector.OnTriggered += (s, e) =>
@@ -498,7 +515,7 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
     /// </summary>
     public async Task EmitSignalAsync(string? tagName, PlcSignalType signalType, bool isActive, CancellationToken ct = default)
     {
-        await EmitSignalCoreAsync(tagName, signalType, isActive, durationOverrideMs: null, ignoreGlobalEpoch: false, onBeforeAutoReset: null, ct);
+        await EmitSignalCoreAsync(tagName, signalType, isActive, durationOverrideMs: null, ignoreGlobalEpoch: false, onBeforeAutoReset: null, onAfterAutoReset: null, ct);
     }
 
     private async Task<bool> EmitSignalCoreAsync(
@@ -508,6 +525,19 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
         int? durationOverrideMs,
         bool ignoreGlobalEpoch,
         Action? onBeforeAutoReset,
+        CancellationToken ct)
+    {
+        return await EmitSignalCoreAsync(tagName, signalType, isActive, durationOverrideMs, ignoreGlobalEpoch, onBeforeAutoReset, onAfterAutoReset: null, ct);
+    }
+
+    private async Task<bool> EmitSignalCoreAsync(
+        string? tagName,
+        PlcSignalType signalType,
+        bool isActive,
+        int? durationOverrideMs,
+        bool ignoreGlobalEpoch,
+        Action? onBeforeAutoReset,
+        Action<long>? onAfterAutoReset,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(tagName) || _plcManager == null || !_plcManager.IsPlcConnected(_plcId))
@@ -531,7 +561,7 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
                     writeOk = await _plcManager.WriteTagValueAsync(_plcId, tagName, true, ct);
                     if (writeOk)
                     {
-                        SchedulePulseReset(tagName, resetValue: false, duration, epoch, gen, ignoreGlobalEpoch, onBeforeAutoReset);
+                        SchedulePulseReset(tagName, resetValue: false, duration, epoch, gen, ignoreGlobalEpoch, onBeforeAutoReset, onAfterAutoReset);
                     }
                 }
                 else
@@ -548,7 +578,7 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
                     writeOk = await _plcManager.WriteTagValueAsync(_plcId, tagName, false, ct);
                     if (writeOk)
                     {
-                        SchedulePulseReset(tagName, resetValue: true, duration, epoch, gen, ignoreGlobalEpoch, onBeforeAutoReset);
+                        SchedulePulseReset(tagName, resetValue: true, duration, epoch, gen, ignoreGlobalEpoch, onBeforeAutoReset, onAfterAutoReset);
                     }
                 }
                 else
@@ -569,21 +599,290 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
         long epoch,
         long gen,
         bool ignoreGlobalEpoch,
-        Action? onBeforeAutoReset)
+        Action? onBeforeAutoReset,
+        Action<long>? onAfterAutoReset)
     {
         _ = Task.Run(async () =>
         {
             try
             {
                 await Task.Delay(durationMs);
-                if (IsTagGenerationValid(tagName, epoch, gen, ignoreGlobalEpoch) && _plcManager != null && _plcManager.IsPlcConnected(_plcId))
+                if (_disposed || _plcManager == null || !_plcManager.IsPlcConnected(_plcId))
                 {
-                    onBeforeAutoReset?.Invoke();
-                    await _plcManager.WriteTagValueAsync(_plcId, tagName, resetValue);
+                    return;
+                }
+
+                await _ioStateWriteLock.WaitAsync();
+                try
+                {
+                    if (IsTagGenerationValid(tagName, epoch, gen, ignoreGlobalEpoch) && _plcManager != null && _plcManager.IsPlcConnected(_plcId))
+                    {
+                        onBeforeAutoReset?.Invoke();
+                        bool ok = await _plcManager.WriteTagValueAsync(_plcId, tagName, resetValue);
+                        if (ok)
+                        {
+                            onAfterAutoReset?.Invoke(gen);
+                        }
+                    }
+                }
+                finally
+                {
+                    _ioStateWriteLock.Release();
                 }
             }
             catch { }
         });
+    }
+
+    private static long MsToStopwatchTicks(int ms)
+    {
+        if (ms <= 0) return 0;
+        return (long)Math.Round(ms * (Stopwatch.Frequency / 1000.0));
+    }
+
+    private static async Task WaitUntilStopwatchTicksAsync(long targetTicks, CancellationToken ct)
+    {
+        long remainingTicks = targetTicks - Stopwatch.GetTimestamp();
+        if (remainingTicks <= 0)
+        {
+            return;
+        }
+
+        bool acquiredTimer = false;
+        try
+        {
+            while (remainingTicks > 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!acquiredTimer)
+                {
+                    NativeTimerUtility.TimeBeginPeriod(1);
+                    acquiredTimer = true;
+                }
+
+                double remainingMs = remainingTicks * 1000.0 / Stopwatch.Frequency;
+                int sleepMs = remainingMs > 2.0 ? (int)Math.Floor(remainingMs - 1.0) : 1;
+                await Task.Delay(sleepMs, ct).ConfigureAwait(false);
+                remainingTicks = targetTicks - Stopwatch.GetTimestamp();
+            }
+        }
+        finally
+        {
+            if (acquiredTimer)
+            {
+                NativeTimerUtility.TimeEndPeriod(1);
+            }
+        }
+    }
+
+    private void ResetPulseTrackingState()
+    {
+        lock (_pulseStateLock)
+        {
+            _isDonePulseActive = false;
+            _activeDoneTagName = null;
+            _activeDonePulseGen = 0;
+            _donePulseEndTicks = 0;
+            _doneDeactivatedTicks = 0;
+
+            _isResultBitPulseActive = false;
+            _activeResultBitTagName = null;
+            _activeResultBitPulseGen = 0;
+            _resultBitPulseEndTicks = 0;
+            _resultBitDeactivatedTicks = 0;
+        }
+    }
+
+    private void MarkDonePulseActive(string tagName, PlcSignalType signalType, long gen, int holdMs)
+    {
+        long now = Stopwatch.GetTimestamp();
+        lock (_pulseStateLock)
+        {
+            _isDonePulseActive = true;
+            _activeDoneTagName = tagName;
+            _activeDoneSignalType = signalType;
+            _activeDonePulseGen = gen;
+            _donePulseEndTicks = now + MsToStopwatchTicks(holdMs);
+        }
+    }
+
+    private void MarkDonePulseDeactivated(string tagName, long gen)
+    {
+        long now = Stopwatch.GetTimestamp();
+        lock (_pulseStateLock)
+        {
+            if (_isDonePulseActive &&
+                _activeDonePulseGen == gen &&
+                string.Equals(_activeDoneTagName, tagName, StringComparison.OrdinalIgnoreCase))
+            {
+                _isDonePulseActive = false;
+                _doneDeactivatedTicks = now;
+            }
+        }
+    }
+
+    private void MarkResultBitPulseActive(string tagName, long gen, int holdMs)
+    {
+        long now = Stopwatch.GetTimestamp();
+        lock (_pulseStateLock)
+        {
+            _isResultBitPulseActive = true;
+            _activeResultBitTagName = tagName;
+            _activeResultBitPulseGen = gen;
+            _resultBitPulseEndTicks = now + MsToStopwatchTicks(holdMs);
+        }
+    }
+
+    private void MarkResultBitPulseDeactivated(string tagName, long gen)
+    {
+        long now = Stopwatch.GetTimestamp();
+        lock (_pulseStateLock)
+        {
+            if (_isResultBitPulseActive &&
+                _activeResultBitPulseGen == gen &&
+                string.Equals(_activeResultBitTagName, tagName, StringComparison.OrdinalIgnoreCase))
+            {
+                _isResultBitPulseActive = false;
+                _resultBitDeactivatedTicks = now;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Đảm bảo xung Done (M103) và xung bit kết quả (nếu là Edge trên cùng tag) của sản phẩm trước
+    /// đã kết thúc đủ độ rộng xung ON, hạ xuống mức OFF, và duy trì tối thiểu MinPulseOffGapMs (12ms)
+    /// trước khi ghi kết quả sản phẩm kế tiếp. Chống triệt để hiện tượng dính xung / miss cạnh lên trên PLC.
+    /// </summary>
+    private async Task EnsurePreviousPulseClearedWithOffGapAsync(
+        string? doneTag,
+        string? nextResultBitTag,
+        PlcSignalType nextResultBitSignalType,
+        CancellationToken ct)
+    {
+        bool needWaitDone;
+        string? prevDoneTag = null;
+        PlcSignalType prevDoneSignalType = PlcSignalType.Level;
+        long doneEndTicks = 0;
+        long doneOffTicks = 0;
+
+        bool needWaitResultBit;
+        string? prevResultBitTag = null;
+        long resultEndTicks = 0;
+        long resultOffTicks = 0;
+
+        lock (_pulseStateLock)
+        {
+            needWaitDone = !string.IsNullOrEmpty(doneTag) &&
+                           string.Equals(_activeDoneTagName, doneTag, StringComparison.OrdinalIgnoreCase) &&
+                           (_isDonePulseActive || _doneDeactivatedTicks > 0);
+            if (needWaitDone)
+            {
+                prevDoneTag = _activeDoneTagName;
+                prevDoneSignalType = _activeDoneSignalType;
+                doneEndTicks = _isDonePulseActive ? _donePulseEndTicks : 0;
+                doneOffTicks = _doneDeactivatedTicks;
+            }
+
+            bool isNextResultEdge = nextResultBitSignalType == PlcSignalType.RisingEdge || nextResultBitSignalType == PlcSignalType.FallingEdge;
+            needWaitResultBit = isNextResultEdge &&
+                                !string.IsNullOrEmpty(nextResultBitTag) &&
+                                string.Equals(_activeResultBitTagName, nextResultBitTag, StringComparison.OrdinalIgnoreCase) &&
+                                (_isResultBitPulseActive || _resultBitDeactivatedTicks > 0);
+            if (needWaitResultBit)
+            {
+                prevResultBitTag = _activeResultBitTagName;
+                resultEndTicks = _isResultBitPulseActive ? _resultBitPulseEndTicks : 0;
+                resultOffTicks = _resultBitDeactivatedTicks;
+            }
+        }
+
+        if (!needWaitDone && !needWaitResultBit)
+        {
+            return;
+        }
+
+        // 1. Chờ đủ thời gian giữ mức ON tối thiểu của xung trước
+        long maxOnEndTicks = Math.Max(doneEndTicks, resultEndTicks);
+        if (maxOnEndTicks > 0)
+        {
+            await WaitUntilStopwatchTicksAsync(maxOnEndTicks, ct);
+        }
+
+        // 2. Nếu xung trước vẫn chưa tự hạ xuống Inactive, chủ động hạ tường minh dưới _ioStateWriteLock
+        bool doneStillActive;
+        bool resultStillActive;
+        lock (_pulseStateLock)
+        {
+            doneStillActive = needWaitDone && _isDonePulseActive &&
+                              string.Equals(_activeDoneTagName, prevDoneTag, StringComparison.OrdinalIgnoreCase);
+            resultStillActive = needWaitResultBit && _isResultBitPulseActive &&
+                                string.Equals(_activeResultBitTagName, prevResultBitTag, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if ((doneStillActive || resultStillActive) && _plcManager != null && _plcManager.IsPlcConnected(_plcId))
+        {
+            await _ioStateWriteLock.WaitAsync(ct);
+            try
+            {
+                lock (_pulseStateLock)
+                {
+                    doneStillActive = needWaitDone && _isDonePulseActive &&
+                                      string.Equals(_activeDoneTagName, prevDoneTag, StringComparison.OrdinalIgnoreCase);
+                    resultStillActive = needWaitResultBit && _isResultBitPulseActive &&
+                                        string.Equals(_activeResultBitTagName, prevResultBitTag, StringComparison.OrdinalIgnoreCase);
+                }
+
+                if (resultStillActive && !string.IsNullOrEmpty(prevResultBitTag))
+                {
+                    var (_, resGen) = CaptureNextTagGeneration(prevResultBitTag);
+                    bool inactiveVal = nextResultBitSignalType == PlcSignalType.FallingEdge;
+                    await _plcManager.WriteTagValueAsync(_plcId, prevResultBitTag, inactiveVal, ct);
+                    lock (_pulseStateLock)
+                    {
+                        _isResultBitPulseActive = false;
+                        _activeResultBitPulseGen = resGen;
+                        _resultBitDeactivatedTicks = Stopwatch.GetTimestamp();
+                    }
+                }
+
+                if (doneStillActive && !string.IsNullOrEmpty(prevDoneTag))
+                {
+                    var (_, dGen) = CaptureNextTagGeneration(prevDoneTag);
+                    bool doneInactive = prevDoneSignalType == PlcSignalType.FallingEdge;
+                    await _plcManager.WriteTagValueAsync(_plcId, prevDoneTag, doneInactive, ct);
+                    lock (_pulseStateLock)
+                    {
+                        _isDonePulseActive = false;
+                        _activeDonePulseGen = dGen;
+                        _doneDeactivatedTicks = Stopwatch.GetTimestamp();
+                    }
+                }
+            }
+            finally
+            {
+                _ioStateWriteLock.Release();
+            }
+        }
+
+        // 3. Đảm bảo khoảng nghỉ mức OFF tối thiểu (MinPulseOffGapMs = 12ms) để PLC bắt chắc chắn sườn mới
+        long offGapTargetTicks = 0;
+        long gapTicks = MsToStopwatchTicks(MinPulseOffGapMs);
+        lock (_pulseStateLock)
+        {
+            if (needWaitDone && !_isDonePulseActive && _doneDeactivatedTicks > 0)
+            {
+                offGapTargetTicks = Math.Max(offGapTargetTicks, _doneDeactivatedTicks + gapTicks);
+            }
+            if (needWaitResultBit && !_isResultBitPulseActive && _resultBitDeactivatedTicks > 0)
+            {
+                offGapTargetTicks = Math.Max(offGapTargetTicks, _resultBitDeactivatedTicks + gapTicks);
+            }
+        }
+
+        if (offGapTargetTicks > 0)
+        {
+            await WaitUntilStopwatchTicksAsync(offGapTargetTicks, ct);
+        }
     }
 
     /// <summary>
@@ -609,6 +908,7 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
         await _ioStateWriteLock.WaitAsync(ct);
         try
         {
+            ResetPulseTrackingState();
             if (!string.IsNullOrEmpty(readyTag))
             {
                 await _plcManager.WriteTagValueAsync(_plcId, readyTag, true, ct);
@@ -784,12 +1084,12 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
         }
 
         int delayMs = Math.Max(0, DelayTimeMs);
-        if (delayMs > 0)
-        {
-            var ackTag = GetEffectivePlcAckTag();
-            bool isNonBlocking = NonBlockingMode || string.IsNullOrEmpty(ackTag);
+        var ackTag = GetEffectivePlcAckTag();
+        bool isNonBlocking = NonBlockingMode || string.IsNullOrEmpty(ackTag);
 
-            if (isNonBlocking)
+        if (isNonBlocking)
+        {
+            if (delayMs > 0)
             {
                 if (_isInspecting)
                 {
@@ -803,7 +1103,17 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
 
                 CurrentState = HandshakeState.Armed;
             }
+            else
+            {
+                _isInspecting = false;
+            }
 
+            // Luôn đi qua Single-Reader Channel để bảo toàn thứ tự FIFO tuyệt đối (cả khi DelayTimeMs == 0)
+            return await _delayedDispatcher.EnqueueAsync(isPass, delayMs, ct);
+        }
+
+        if (delayMs > 0)
+        {
             return await _delayedDispatcher.EnqueueAsync(isPass, delayMs, ct);
         }
 
@@ -833,15 +1143,70 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
         var ackTag = GetEffectivePlcAckTag();
         var readyTag = GetEffectiveReadyTag();
         var busyTag = GetEffectiveBusyTag();
+        bool isNonBlocking = NonBlockingMode || string.IsNullOrEmpty(ackTag);
 
         try
         {
-            // 1. Ghi kết quả theo phương thức xuất được chọn:
+            // 0. Ở chế độ Non-blocking, đảm bảo xung Done (M103) / Bit cạnh của sản phẩm trước đã hạ OFF
+            // và có tối thiểu MinPulseOffGapMs (12ms) trước khi ghi kết quả sản phẩm kế tiếp.
+            if (isNonBlocking)
+            {
+                string? nextResultBitTag = (ResultOutputMode == PlcResultOutputMode.Bit || ResultOutputMode == PlcResultOutputMode.Both)
+                    ? (isPass ? passTag : ngTag)
+                    : null;
+                PlcSignalType nextResultSignalType = isPass ? PassSignalType : NgSignalType;
+                await EnsurePreviousPulseClearedWithOffGapAsync(doneTag, nextResultBitTag, nextResultSignalType, ct);
+            }
+
+            // 1. Ghi kết quả theo phương thức xuất được chọn (Data-Before-Strobe: ghi dữ liệu xong mới dựng Done M103):
             // A. Ghi tín hiệu dạng Bit (Bool) nếu chọn chế độ Bit hoặc Song hành (Both)
             if (ResultOutputMode == PlcResultOutputMode.Bit || ResultOutputMode == PlcResultOutputMode.Both)
             {
-                await EmitSignalAsync(passTag, PassSignalType, isPass, ct);
-                await EmitSignalAsync(ngTag, NgSignalType, !isPass, ct);
+                if (isNonBlocking && (PassSignalType == PlcSignalType.RisingEdge || PassSignalType == PlcSignalType.FallingEdge) && isPass && !string.IsNullOrEmpty(passTag))
+                {
+                    int resHoldMs = Math.Max(20, PulseDurationMs);
+                    bool sent = await EmitSignalCoreAsync(
+                        passTag,
+                        PassSignalType,
+                        isActive: true,
+                        durationOverrideMs: null,
+                        ignoreGlobalEpoch: false,
+                        onBeforeAutoReset: null,
+                        onAfterAutoReset: gen => MarkResultBitPulseDeactivated(passTag, gen),
+                        ct: ct);
+                    if (sent)
+                    {
+                        var (_, activeResGen) = GetCurrentTagGeneration(passTag);
+                        MarkResultBitPulseActive(passTag, activeResGen, resHoldMs);
+                    }
+                }
+                else
+                {
+                    await EmitSignalAsync(passTag, PassSignalType, isPass, ct);
+                }
+
+                if (isNonBlocking && (NgSignalType == PlcSignalType.RisingEdge || NgSignalType == PlcSignalType.FallingEdge) && !isPass && !string.IsNullOrEmpty(ngTag))
+                {
+                    int resHoldMs = Math.Max(20, PulseDurationMs);
+                    bool sent = await EmitSignalCoreAsync(
+                        ngTag,
+                        NgSignalType,
+                        isActive: true,
+                        durationOverrideMs: null,
+                        ignoreGlobalEpoch: false,
+                        onBeforeAutoReset: null,
+                        onAfterAutoReset: gen => MarkResultBitPulseDeactivated(ngTag, gen),
+                        ct: ct);
+                    if (sent)
+                    {
+                        var (_, activeResGen) = GetCurrentTagGeneration(ngTag);
+                        MarkResultBitPulseActive(ngTag, activeResGen, resHoldMs);
+                    }
+                }
+                else
+                {
+                    await EmitSignalAsync(ngTag, NgSignalType, !isPass, ct);
+                }
             }
 
             // B. Ghi kết quả dạng Số (Int16) nếu chọn chế độ NumericInt16 hoặc Song hành (Both)
@@ -854,11 +1219,55 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
                 }
             }
 
-            // Ghi tín hiệu DONE theo kiểu tín hiệu cấu hình
-            await EmitSignalAsync(doneTag, DoneSignalType, true, ct);
+            // Ghi tín hiệu DONE (M103) sau khi D240/Pass/NG đã ghi xong xuống PLC
+            bool doneEmitted = false;
+            if (isNonBlocking && !string.IsNullOrEmpty(doneTag))
+            {
+                if (DoneSignalType == PlcSignalType.RisingEdge || DoneSignalType == PlcSignalType.FallingEdge)
+                {
+                    int doneHoldMs = Math.Max(20, PulseDurationMs);
+                    doneEmitted = await EmitSignalCoreAsync(
+                        doneTag,
+                        DoneSignalType,
+                        isActive: true,
+                        durationOverrideMs: null,
+                        ignoreGlobalEpoch: false,
+                        onBeforeAutoReset: null,
+                        onAfterAutoReset: gen => MarkDonePulseDeactivated(doneTag, gen),
+                        ct: ct);
+                    if (doneEmitted)
+                    {
+                        var (_, activeDoneGen) = GetCurrentTagGeneration(doneTag);
+                        MarkDonePulseActive(doneTag, DoneSignalType, activeDoneGen, doneHoldMs);
+                    }
+                }
+                else
+                {
+                    doneEmitted = await EmitSignalCoreAsync(
+                        doneTag,
+                        DoneSignalType,
+                        isActive: true,
+                        durationOverrideMs: null,
+                        ignoreGlobalEpoch: false,
+                        onBeforeAutoReset: null,
+                        onAfterAutoReset: null,
+                        ct: ct);
+                    if (doneEmitted)
+                    {
+                        var (_, activeDoneGen) = GetCurrentTagGeneration(doneTag);
+                        MarkDonePulseActive(doneTag, DoneSignalType, activeDoneGen, NonBlockingLevelDonePulseMs);
+                    }
+                }
+            }
+            else
+            {
+                await EmitSignalAsync(doneTag, DoneSignalType, true, ct);
+            }
 
-            // Ghi trực tiếp kết quả vào nấc buồng chụp của hàng đợi PLC (M200): NG = true (1), Pass = false (0)
-            if (!string.IsNullOrEmpty(QueueRegisterStart) && _plcManager != null)
+            // Chỉ ghi nấc buồng chụp hàng đợi (M200) khi không ở chế độ thuần Thanh ghi số nguyên
+            if (ResultOutputMode != PlcResultOutputMode.NumericInt16 &&
+                !string.IsNullOrEmpty(QueueRegisterStart) &&
+                _plcManager != null)
             {
                 try
                 {
@@ -869,7 +1278,7 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
 
             // 2. Chế độ Bắt tay Bất Đồng Bộ Non-Blocking (Pipelined Continuous Conveyor):
             // Vision trả kết quả trực tiếp vào hàng đợi PLC và giải phóng ngay để không làm chậm chuyền.
-            if (NonBlockingMode || string.IsNullOrEmpty(ackTag))
+            if (isNonBlocking)
             {
                 (long epoch, long tagGen)? doneResetGen = (DoneSignalType == PlcSignalType.Level && !string.IsNullOrEmpty(doneTag))
                     ? GetCurrentTagGeneration(doneTag)
@@ -885,19 +1294,31 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
                     {
                         try
                         {
-                            await Task.Delay(15);
-                            if (_plcManager == null || !_plcManager.IsPlcConnected(_plcId)) return;
+                            await Task.Delay(NonBlockingLevelDonePulseMs);
+                            if (_disposed || _plcManager == null || !_plcManager.IsPlcConnected(_plcId)) return;
 
-                            if (doneResetGen.HasValue && !string.IsNullOrEmpty(doneTag) &&
-                                IsTagGenerationValid(doneTag, doneResetGen.Value.epoch, doneResetGen.Value.tagGen))
+                            await _ioStateWriteLock.WaitAsync();
+                            try
                             {
-                                await _plcManager.WriteTagValueAsync(_plcId, doneTag, false);
+                                if (doneResetGen.HasValue && !string.IsNullOrEmpty(doneTag) &&
+                                    IsTagGenerationValid(doneTag, doneResetGen.Value.epoch, doneResetGen.Value.tagGen))
+                                {
+                                    bool ok = await _plcManager.WriteTagValueAsync(_plcId, doneTag, false);
+                                    if (ok)
+                                    {
+                                        MarkDonePulseDeactivated(doneTag, doneResetGen.Value.tagGen);
+                                    }
+                                }
+
+                                if (busyResetGen.HasValue && !string.IsNullOrEmpty(busyTag) &&
+                                    IsTagGenerationValid(busyTag, busyResetGen.Value.epoch, busyResetGen.Value.tagGen))
+                                {
+                                    await _plcManager.WriteTagValueAsync(_plcId, busyTag, false);
+                                }
                             }
-
-                            if (busyResetGen.HasValue && !string.IsNullOrEmpty(busyTag) &&
-                                IsTagGenerationValid(busyTag, busyResetGen.Value.epoch, busyResetGen.Value.tagGen))
+                            finally
                             {
-                                await _plcManager.WriteTagValueAsync(_plcId, busyTag, false);
+                                _ioStateWriteLock.Release();
                             }
                         }
                         catch { }
@@ -1038,6 +1459,7 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
             await _ioStateWriteLock.WaitAsync(ct);
             try
             {
+                ResetPulseTrackingState();
                 if (!string.IsNullOrEmpty(readyTag)) await _plcManager.WriteTagValueAsync(_plcId, readyTag, false, ct);
                 if (!string.IsNullOrEmpty(busyTag)) await _plcManager.WriteTagValueAsync(_plcId, busyTag, false, ct);
                 if (!string.IsNullOrEmpty(doneTag))

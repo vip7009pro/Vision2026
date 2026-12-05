@@ -20,6 +20,7 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
 
         public DelayedHandshakeItem(
             bool isPass,
+            bool isDelayed,
             long dueTimestampTicks,
             long batchEpoch,
             CancellationToken batchResetToken,
@@ -27,6 +28,7 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
             TaskCompletionSource<bool> completion)
         {
             IsPass = isPass;
+            IsDelayed = isDelayed;
             DueTimestampTicks = dueTimestampTicks;
             BatchEpoch = batchEpoch;
             BatchResetToken = batchResetToken;
@@ -35,6 +37,7 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
         }
 
         public bool IsPass { get; }
+        public bool IsDelayed { get; }
         public long DueTimestampTicks { get; }
         public long BatchEpoch { get; }
         public CancellationToken BatchResetToken { get; }
@@ -44,7 +47,7 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
         public bool TryMarkCompleted() => Interlocked.Exchange(ref _completed, 1) == 0;
     }
 
-    private readonly Func<bool, CancellationToken, Task<bool>> _executeAsync;
+    private readonly Func<bool, bool, CancellationToken, Task<bool>> _executeAsync;
     private readonly Action<int>? _onPendingCountChanged;
     private readonly Channel<DelayedHandshakeItem> _channel;
     private readonly object _syncLock = new();
@@ -58,7 +61,7 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
     private bool _disposed;
 
     public DelayedHandshakeDispatcher(
-        Func<bool, CancellationToken, Task<bool>> executeAsync,
+        Func<bool, bool, CancellationToken, Task<bool>> executeAsync,
         Action<int>? onPendingCountChanged = null)
     {
         _executeAsync = executeAsync ?? throw new ArgumentNullException(nameof(executeAsync));
@@ -79,10 +82,13 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
             return Task.FromResult(false);
         }
 
-        long dueTicks = Stopwatch.GetTimestamp() + MsToStopwatchTicks(Math.Max(0, delayMs));
+        bool isDelayed = delayMs > 0;
+        long dueTicks = isDelayed
+            ? Stopwatch.GetTimestamp() + MsToStopwatchTicks(delayMs)
+            : Stopwatch.GetTimestamp();
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        int currentPending;
+        int? currentPending = null;
         lock (_syncLock)
         {
             if (_disposed)
@@ -98,6 +104,7 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
 
             var item = new DelayedHandshakeItem(
                 isPass,
+                isDelayed,
                 dueTicks,
                 _currentEpoch,
                 _batchResetCts.Token,
@@ -109,10 +116,16 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
                 return Task.FromResult(false);
             }
 
-            currentPending = Interlocked.Increment(ref _pendingCount);
+            if (isDelayed)
+            {
+                currentPending = Interlocked.Increment(ref _pendingCount);
+            }
         }
 
-        _onPendingCountChanged?.Invoke(currentPending);
+        if (currentPending.HasValue)
+        {
+            _onPendingCountChanged?.Invoke(currentPending.Value);
+        }
         return tcs.Task;
     }
 
@@ -188,10 +201,10 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
                             item.CallerToken,
                             _disposeCts.Token);
 
-                        bool ready = await WaitUntilDueAsync(item.DueTimestampTicks, linkedCts.Token).ConfigureAwait(false);
+                        bool ready = !item.IsDelayed || await WaitUntilDueAsync(item.DueTimestampTicks, linkedCts.Token).ConfigureAwait(false);
                         if (ready && IsItemValid(item))
                         {
-                            result = await _executeAsync(item.IsPass, linkedCts.Token).ConfigureAwait(false);
+                            result = await _executeAsync(item.IsPass, item.IsDelayed, linkedCts.Token).ConfigureAwait(false);
                         }
                     }
                     catch (OperationCanceledException)
@@ -277,6 +290,12 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
     {
         if (!item.TryMarkCompleted())
         {
+            return null;
+        }
+
+        if (!item.IsDelayed)
+        {
+            item.Completion.TrySetResult(result);
             return null;
         }
 
