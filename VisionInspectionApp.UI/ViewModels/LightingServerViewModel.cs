@@ -88,6 +88,13 @@ public sealed partial class LightingServerViewModel : ObservableObject
     private readonly GlobalAppSettingsService _settingsService;
     private readonly LightingControlServer _server;
     private readonly DispatcherTimer _debounceTimer;
+    private readonly EventHandler<bool> _serverRunningChangedHandler;
+    private readonly EventHandler<LightingConnectedClientInfo> _clientConnectedHandler;
+    private readonly EventHandler<LightingConnectedClientInfo> _clientDisconnectedHandler;
+    private readonly EventHandler<LightingTrafficLogEntry> _trafficLoggedHandler;
+    private readonly EventHandler<LightingControllerState> _stateChangedHandler;
+    private readonly EventHandler<LightingConnectionState> _hwConnectionStateChangedHandler;
+    private readonly EventHandler<LightingControllerType> _hwControllerTypeChangedHandler;
     private int _pendingBrightnessChannel = -1;
     private int _pendingBrightnessValue;
 
@@ -131,13 +138,46 @@ public sealed partial class LightingServerViewModel : ObservableObject
     public bool IsHardwareDisconnected => !IsHardwareConnected;
 
     public string HardwareStatusText => IsHardwareConnected
-        ? $"🟢 Đã kết nối ({SelectedComPort} @ {SelectedBaudRate}bps)"
-        : "🔴 Đèn chưa kết nối (Chế độ mô phỏng)";
+        ? $"🟢 Đã kết nối [{Capabilities.ShortName}] ({SelectedComPort} @ {SelectedBaudRate}bps)"
+        : $"🔴 Đèn chưa kết nối [{Capabilities.ShortName}] (Chế độ mô phỏng)";
+
+    public System.Collections.Generic.IReadOnlyList<LightingControllerCapabilities> AvailableControllerTypes
+        => LightingControllerProfile.AllOptions;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Capabilities))]
+    [NotifyPropertyChangedFor(nameof(SupportsLightingTime))]
+    [NotifyPropertyChangedFor(nameof(HardwareStatusText))]
+    private LightingControllerType _selectedControllerType = LightingControllerType.StandardAscii8Ch;
+
+    public LightingControllerCapabilities Capabilities => LightingControllerProfile.GetCapabilities(SelectedControllerType);
+    public bool SupportsLightingTime => Capabilities.SupportsLightingTime;
 
     [ObservableProperty]
     private int _selectedChannelCount = 4;
 
-    public int[] AvailableChannelCounts { get; } = { 4, 8 };
+    public ObservableCollection<int> AvailableChannelCounts { get; } = new() { 4, 8 };
+
+    partial void OnSelectedControllerTypeChanged(LightingControllerType value)
+    {
+        var caps = LightingControllerProfile.GetCapabilities(value);
+        _server.HardwareService.ControllerType = value;
+        RefreshAvailableChannelCounts(caps);
+        if (SelectedChannelCount > caps.MaxChannels)
+        {
+            SelectedChannelCount = 4;
+        }
+        SaveSettings();
+    }
+
+    private void RefreshAvailableChannelCounts(LightingControllerCapabilities caps)
+    {
+        AvailableChannelCounts.Clear();
+        foreach (int ch in caps.AvailableChannelCounts)
+        {
+            AvailableChannelCounts.Add(ch);
+        }
+    }
 
     public ObservableCollection<ServerChannelItemViewModel> Channels { get; } = new();
 
@@ -171,6 +211,15 @@ public sealed partial class LightingServerViewModel : ObservableObject
 
         var config = settingsService.Settings.LightingServer;
         _autoStartServer = config.AutoStartServer;
+        _selectedControllerType = _server.HardwareService.IsConnected
+            ? _server.HardwareService.ControllerType
+            : LightingControllerProfile.ParseOrDefault(config.ControllerType != 0
+                ? config.ControllerType
+                : settingsService.Settings.Lighting.ControllerType);
+        _server.HardwareService.ControllerType = _selectedControllerType;
+        var caps = LightingControllerProfile.GetCapabilities(_selectedControllerType);
+        RefreshAvailableChannelCounts(caps);
+
         _serverPort = _server.IsRunning ? _server.ListeningPort : (config.Port > 0 ? config.Port : 5050);
         _selectedComPort = !string.IsNullOrWhiteSpace(_server.HardwareService.ActivePortName)
             ? _server.HardwareService.ActivePortName
@@ -178,7 +227,7 @@ public sealed partial class LightingServerViewModel : ObservableObject
         _selectedBaudRate = _server.HardwareService.ActiveBaudRate > 0
             ? _server.HardwareService.ActiveBaudRate
             : (config.BaudRate > 0 ? config.BaudRate : settingsService.Settings.Lighting.BaudRate);
-        _selectedChannelCount = config.ChannelCount == 8 ? 8 : 4;
+        _selectedChannelCount = config.ChannelCount == 8 && caps.MaxChannels >= 8 ? 8 : 4;
         _isHardwareConnected = _server.HardwareService.IsConnected;
         _isServerRunning = _server.IsRunning;
 
@@ -245,7 +294,7 @@ public sealed partial class LightingServerViewModel : ObservableObject
         };
 
         // Wire server events
-        _server.OnServerRunningChanged += (_, running) =>
+        _serverRunningChangedHandler = (_, running) =>
         {
             RunOnUI(() =>
             {
@@ -257,8 +306,9 @@ public sealed partial class LightingServerViewModel : ObservableObject
                 StopServerCommand.NotifyCanExecuteChanged();
             });
         };
+        _server.OnServerRunningChanged += _serverRunningChangedHandler;
 
-        _server.OnClientConnected += (_, info) =>
+        _clientConnectedHandler = (_, info) =>
         {
             RunOnUI(() =>
             {
@@ -267,8 +317,9 @@ public sealed partial class LightingServerViewModel : ObservableObject
                 UpdateClientCountText();
             });
         };
+        _server.OnClientConnected += _clientConnectedHandler;
 
-        _server.OnClientDisconnected += (_, info) =>
+        _clientDisconnectedHandler = (_, info) =>
         {
             RunOnUI(() =>
             {
@@ -278,8 +329,9 @@ public sealed partial class LightingServerViewModel : ObservableObject
                 UpdateClientCountText();
             });
         };
+        _server.OnClientDisconnected += _clientDisconnectedHandler;
 
-        _server.OnTrafficLogged += (_, entry) =>
+        _trafficLoggedHandler = (_, entry) =>
         {
             RunOnUI(() =>
             {
@@ -289,8 +341,9 @@ public sealed partial class LightingServerViewModel : ObservableObject
                     LogText = LogText.Substring(LogText.Length - 30000);
             });
         };
+        _server.OnTrafficLogged += _trafficLoggedHandler;
 
-        _server.OnStateChanged += (_, state) =>
+        _stateChangedHandler = (_, state) =>
         {
             RunOnUI(() =>
             {
@@ -300,8 +353,9 @@ public sealed partial class LightingServerViewModel : ObservableObject
                 }
             });
         };
+        _server.OnStateChanged += _stateChangedHandler;
 
-        _server.HardwareService.OnConnectionStateChanged += (_, state) =>
+        _hwConnectionStateChangedHandler = (_, state) =>
         {
             RunOnUI(() =>
             {
@@ -310,6 +364,19 @@ public sealed partial class LightingServerViewModel : ObservableObject
                 DisconnectHardwareCommand.NotifyCanExecuteChanged();
             });
         };
+        _server.HardwareService.OnConnectionStateChanged += _hwConnectionStateChangedHandler;
+
+        _hwControllerTypeChangedHandler = (_, type) =>
+        {
+            RunOnUI(() =>
+            {
+                if (SelectedControllerType != type)
+                {
+                    SelectedControllerType = type;
+                }
+            });
+        };
+        _server.HardwareService.OnControllerTypeChanged += _hwControllerTypeChangedHandler;
 
         // Đồng bộ trạng thái phần cứng ban đầu nếu đã kết nối sẵn
         IsHardwareConnected = _server.HardwareService.IsConnected;
@@ -417,6 +484,7 @@ public sealed partial class LightingServerViewModel : ObservableObject
     public async Task StartServerAsync()
     {
         SaveSettings();
+        _server.HardwareService.ControllerType = SelectedControllerType;
         try
         {
             // 1. Tự động kết nối phần cứng đèn nếu chưa kết nối
@@ -480,6 +548,7 @@ public sealed partial class LightingServerViewModel : ObservableObject
     public async Task ConnectHardwareAsync()
     {
         SaveSettings();
+        _server.HardwareService.ControllerType = SelectedControllerType;
         try
         {
             StatusMessage = $"Đang kết nối cổng {SelectedComPort} ({SelectedBaudRate}bps)...";
@@ -614,6 +683,8 @@ public sealed partial class LightingServerViewModel : ObservableObject
     private void SaveSettings()
     {
         var config = _settingsService.Settings.LightingServer;
+        config.ControllerType = (int)SelectedControllerType;
+        _settingsService.Settings.Lighting.ControllerType = (int)SelectedControllerType;
         config.Port = ServerPort;
         config.ComPort = SelectedComPort;
         config.BaudRate = SelectedBaudRate;
@@ -624,5 +695,12 @@ public sealed partial class LightingServerViewModel : ObservableObject
     public void Cleanup()
     {
         _debounceTimer.Stop();
+        _server.OnServerRunningChanged -= _serverRunningChangedHandler;
+        _server.OnClientConnected -= _clientConnectedHandler;
+        _server.OnClientDisconnected -= _clientDisconnectedHandler;
+        _server.OnTrafficLogged -= _trafficLoggedHandler;
+        _server.OnStateChanged -= _stateChangedHandler;
+        _server.HardwareService.OnConnectionStateChanged -= _hwConnectionStateChangedHandler;
+        _server.HardwareService.OnControllerTypeChanged -= _hwControllerTypeChangedHandler;
     }
 }

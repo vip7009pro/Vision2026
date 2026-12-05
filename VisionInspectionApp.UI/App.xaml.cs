@@ -94,7 +94,15 @@ public partial class App : System.Windows.Application
                 services.AddTransient<ViewModels.PLC.PlcOscilloscopeViewModel>();
 
                 // Lighting Controller, Server & Pattern Service
-                services.AddSingleton<LightingControllerService>();
+                services.AddSingleton<LightingControllerService>(sp =>
+                {
+                    var settingsService = sp.GetRequiredService<GlobalAppSettingsService>();
+                    var svc = new LightingControllerService
+                    {
+                        ControllerType = VisionInspectionApp.Models.LightingControllerProfile.ParseOrDefault(settingsService.Settings.Lighting.ControllerType)
+                    };
+                    return svc;
+                });
                 services.AddSingleton<LightingControlServer>(sp =>
                 {
                     var hw = sp.GetRequiredService<LightingControllerService>();
@@ -242,6 +250,7 @@ public partial class App : System.Windows.Application
             try
             {
                 var lightingSettings = settingsService.Settings.Lighting;
+                lightingService.ControllerType = VisionInspectionApp.Models.LightingControllerProfile.ParseOrDefault(lightingSettings.ControllerType);
                 if (lightingSettings.AutoConnect)
                 {
                     if (lightingSettings.InterfaceType == (int)VisionInspectionApp.Models.LightingInterfaceType.SerialCom)
@@ -301,16 +310,7 @@ public partial class App : System.Windows.Application
                                 : VisionInspectionApp.Models.LightingStartupChannelSettings.CreateDefaults(lightingSettings.ChannelCount);
 
                             int chCount = lightingSettings.ChannelCount == 8 ? 8 : 4;
-                            for (int i = 0; i < chCount && i < channels.Count; i++)
-                            {
-                                var ch = channels[i];
-                                await lightingService.SetChannelPowerAsync(ch.ChannelIndex, ch.IsEnabled).ConfigureAwait(false);
-                                if (ch.IsEnabled)
-                                {
-                                    int br = Math.Clamp(ch.Brightness, 0, 255);
-                                    await lightingService.SetBrightnessAsync(ch.ChannelIndex, br).ConfigureAwait(false);
-                                }
-                            }
+                            await lightingService.ApplyStartupChannelsAsync(channels, chCount).ConfigureAwait(false);
                         }
                     }
 
@@ -451,7 +451,7 @@ public partial class App : System.Windows.Application
                         // 2. Tự động tắt toàn bộ các kênh đèn khi đóng app
                         if (lSettings.AutoTurnOffOnExit)
                         {
-                            await lightingService.TurnOffAllChannelsAsync().ConfigureAwait(false);
+                            await lightingService.TurnOffAllChannelsAsync(lSettings.ChannelCount).ConfigureAwait(false);
                             await Task.Delay(100).ConfigureAwait(false);
                         }
                     }

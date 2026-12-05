@@ -731,16 +731,7 @@ public sealed partial class InspectionViewModel : ObservableObject
                 {
                     try
                     {
-                        int count = imgSourceDef.LightingParams.ChannelCount == 8 ? 8 : 4;
-                        for (int i = 0; i < count && i < imgSourceDef.LightingParams.Channels.Count; i++)
-                        {
-                            var ch = imgSourceDef.LightingParams.Channels[i];
-                            await _lightingService.SetChannelPowerAsync(ch.ChannelIndex, ch.IsEnabled);
-                            if (ch.IsEnabled)
-                            {
-                                await _lightingService.SetBrightnessAsync(ch.ChannelIndex, ch.Brightness);
-                            }
-                        }
+                        await _lightingService.ApplyJobLightingAsync(imgSourceDef.LightingParams);
                     }
                     catch { }
                 });

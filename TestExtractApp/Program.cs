@@ -278,6 +278,15 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && (args[0].Equals("lighting", StringComparison.OrdinalIgnoreCase) || args[0].Equals("vilsz", StringComparison.OrdinalIgnoreCase)))
+        {
+            LightingControllerTests.RunAllTests();
+            LightingServerClientTests.RunTests();
+            LightingPatternTests.RunTests();
+            VilSzLightingControllerTests.RunAllTests();
+            return;
+        }
+
         HikApiTest.PrintApi();
         CameraTest.TestCameraParametersJobSerialization();
         CameraTest.TestNativeMatPoolAndMetadata();
@@ -302,6 +311,7 @@ class Program
         LightingControllerTests.RunAllTests();
         LightingServerClientTests.RunTests();
         LightingPatternTests.RunTests();
+        VilSzLightingControllerTests.RunAllTests();
         PreprocessRoiMaskingTest.RunTests();
         OriginTemplateJobTest.RunTests();
         ProductAssignAndCodeSyncTest.RunTests();

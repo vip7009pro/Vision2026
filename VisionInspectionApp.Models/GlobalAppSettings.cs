@@ -121,6 +121,7 @@ public sealed class OtaSettings
 
 public sealed class LightingServerConfig
 {
+    public int ControllerType { get; set; } = (int)LightingControllerType.StandardAscii8Ch;
     public int Port { get; set; } = 5050;
     public string ComPort { get; set; } = "COM3";
     public int BaudRate { get; set; } = 19200;
@@ -139,6 +140,7 @@ public sealed class LightingClientConfig
 
 public sealed class LightingControllerSettings
 {
+    public int ControllerType { get; set; } = (int)LightingControllerType.StandardAscii8Ch;
     public int InterfaceType { get; set; } = 0; // 0=Ethernet, 1=Serial COM
 
     // Ethernet settings

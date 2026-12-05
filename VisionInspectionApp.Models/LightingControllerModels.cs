@@ -4,6 +4,114 @@ namespace VisionInspectionApp.Models;
 // Lighting Controller 8-Channel ASCII Protocol — Data Models
 // =====================================================================
 
+/// <summary>Loại bộ điều khiển đèn chiếu sáng được hỗ trợ.</summary>
+public enum LightingControllerType
+{
+    /// <summary>Bộ điều khiển chuẩn 4/8 kênh giao thức $CMD=VALUE# (F/L/T/TR/RD/SA/RS/LC).</summary>
+    StandardAscii8Ch = 0,
+
+    /// <summary>Bộ điều khiển VILIGHT VIL-SZ Series (4 kênh giao thức SW/SR, phản hồi RIGHT/WRONG).</summary>
+    VilSz4Ch = 1
+}
+
+/// <summary>Mẫu lệnh gửi nhanh trên giao diện điều khiển đèn.</summary>
+public sealed record LightingQuickCommandItem(string Label, string Command, string ToolTip);
+
+/// <summary>Mô tả năng lực và nhãn giao diện của từng loại bộ điều khiển đèn.</summary>
+public sealed class LightingControllerCapabilities
+{
+    public LightingControllerType ControllerType { get; init; }
+    public string DisplayName { get; init; } = string.Empty;
+    public string ShortName { get; init; } = string.Empty;
+    public int MaxChannels { get; init; } = 8;
+    public IReadOnlyList<int> AvailableChannelCounts { get; init; } = Array.Empty<int>();
+    public bool SupportsLightingTime { get; init; }
+    public bool SupportsTriggerModeCommand { get; init; }
+    public bool SupportsSaveRomCommand { get; init; }
+    public bool SupportsLockCommand { get; init; }
+    public bool SupportsFactoryResetCommand { get; init; }
+    public string DefaultManualCommand { get; init; } = string.Empty;
+    public string AutoReadLabel { get; init; } = string.Empty;
+    public string ReadAllButtonText { get; init; } = string.Empty;
+    public string ApplyAllButtonText { get; init; } = string.Empty;
+    public IReadOnlyList<LightingQuickCommandItem> QuickCommands { get; init; } = Array.Empty<LightingQuickCommandItem>();
+}
+
+/// <summary>Danh sách hồ sơ bộ điều khiển đèn được hỗ trợ.</summary>
+public static class LightingControllerProfile
+{
+    public static LightingControllerCapabilities StandardAsciiCapabilities { get; } = new()
+    {
+        ControllerType = LightingControllerType.StandardAscii8Ch,
+        DisplayName = "Chuẩn 4/8 Kênh ASCII ($F/$L/$T)",
+        ShortName = "ASCII",
+        MaxChannels = 8,
+        AvailableChannelCounts = new[] { 4, 8 },
+        SupportsLightingTime = true,
+        SupportsTriggerModeCommand = true,
+        SupportsSaveRomCommand = true,
+        SupportsLockCommand = true,
+        SupportsFactoryResetCommand = true,
+        DefaultManualCommand = "$F0=1#",
+        AutoReadLabel = "Auto-read ($RD)",
+        ReadAllButtonText = "📖 Read ($RD)",
+        ApplyAllButtonText = "📤 Apply ($AP)",
+        QuickCommands = new LightingQuickCommandItem[]
+        {
+            new("$F0=1#", "$F0=1#", "Bật Kênh 1"),
+            new("$F0=0#", "$F0=0#", "Tắt Kênh 1"),
+            new("$L0=255#", "$L0=255#", "Sáng Max Kênh 1"),
+            new("$TR=0#", "$TR=0#", "Trigger 0 (Low level)"),
+            new("$RD=0#", "$RD=0#", "Đọc Kênh 1"),
+            new("$RD=9999#", "$RD=9999#", "Đọc Toàn Bộ")
+        }
+    };
+
+    public static LightingControllerCapabilities VilSzCapabilities { get; } = new()
+    {
+        ControllerType = LightingControllerType.VilSz4Ch,
+        DisplayName = "VILIGHT VIL-SZ (4 Kênh — SW/SR)",
+        ShortName = "VIL-SZ",
+        MaxChannels = 4,
+        AvailableChannelCounts = new[] { 4 },
+        SupportsLightingTime = false,
+        SupportsTriggerModeCommand = false,
+        SupportsSaveRomCommand = false,
+        SupportsLockCommand = false,
+        SupportsFactoryResetCommand = false,
+        DefaultManualCommand = "SW1100HE",
+        AutoReadLabel = "Auto-read (SRAE)",
+        ReadAllButtonText = "📖 Read (SRAE)",
+        ApplyAllButtonText = "📤 Apply (SW)",
+        QuickCommands = new LightingQuickCommandItem[]
+        {
+            new("SW1100HE", "SW1100HE", "CH1 độ sáng 100, Bật (ON)"),
+            new("SW1000LE", "SW1000LE", "CH1 độ sáng 000, Tắt (OFF)"),
+            new("SW1255HE", "SW1255HE", "CH1 sáng Max 255, Bật (ON)"),
+            new("SW1080H2120LE", "SW1080H2120LE", "CH1=80 ON, CH2=120 OFF"),
+            new("SR1E", "SR1E", "Đọc trạng thái Kênh 1"),
+            new("SRAE", "SRAE", "Đọc tất cả 4 Kênh")
+        }
+    };
+
+    public static IReadOnlyList<LightingControllerCapabilities> AllOptions { get; } = new[]
+    {
+        StandardAsciiCapabilities,
+        VilSzCapabilities
+    };
+
+    public static LightingControllerCapabilities GetCapabilities(LightingControllerType type) => type switch
+    {
+        LightingControllerType.VilSz4Ch => VilSzCapabilities,
+        _ => StandardAsciiCapabilities
+    };
+
+    public static LightingControllerType ParseOrDefault(int rawValue)
+        => Enum.IsDefined(typeof(LightingControllerType), rawValue)
+            ? (LightingControllerType)rawValue
+            : LightingControllerType.StandardAscii8Ch;
+}
+
 /// <summary>Connection state of the Lighting Controller.</summary>
 public enum LightingConnectionState
 {
@@ -127,6 +235,9 @@ public sealed class LightingCommandResult
     /// <summary>Parsed data if the response contains parameter data.</summary>
     public LightingControllerState? Data { get; set; }
 
+    /// <summary>Channel indices (0-based) updated by partial read responses (e.g. SR2E).</summary>
+    public HashSet<int>? UpdatedChannels { get; set; }
+
     /// <summary>Create a success result.</summary>
     public static LightingCommandResult Ok(string raw = "+OK") => new()
     {
@@ -143,11 +254,12 @@ public sealed class LightingCommandResult
         RawResponse = raw
     };
 
-    /// <summary>Create a data result (from RD response).</summary>
-    public static LightingCommandResult WithData(LightingControllerState data, string raw) => new()
+    /// <summary>Create a data result (from RD/SR response).</summary>
+    public static LightingCommandResult WithData(LightingControllerState data, string raw, HashSet<int>? updatedChannels = null) => new()
     {
         IsSuccess = true,
         Data = data,
+        UpdatedChannels = updatedChannels,
         RawResponse = raw
     };
 
@@ -162,6 +274,8 @@ public sealed class LightingCommandResult
         "E6" => "Data length error",
         "E7" => "Channel name length error",
         "ER" => "Other command error",
+        "WRONG" => "Controller rejected command frame (WRONG)",
+        "UNSUPPORTED" => "Command not supported by selected lighting controller",
         _ => $"Unknown error: {code}"
     };
 }

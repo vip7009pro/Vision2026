@@ -1929,6 +1929,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 ? $"{_config.ProductName} ({_config.ProductCode})"
                 : (!string.IsNullOrWhiteSpace(_config?.ProductCode) ? _config.ProductCode : "Job Hiện Tại");
 
+            var settingsService = _serviceProvider?.GetService(typeof(GlobalAppSettingsService)) as GlobalAppSettingsService;
+
             var vm = new JobCameraSettingsViewModel(
                 _cameraService,
                 def.CameraParams,
@@ -1948,7 +1950,8 @@ namespace VisionInspectionApp.UI.ViewModels
                     def.CameraParams = updatedParams.Clone();
                     _ = _cameraService.ApplyParametersAsync(def.CameraParams);
                     RequestAutoSave();
-                });
+                },
+                settingsService: settingsService);
 
             var win = new Views.JobCameraSettingsWindow(vm)
             {
@@ -2118,38 +2121,19 @@ namespace VisionInspectionApp.UI.ViewModels
                 var def = SelectedImageSourceDef();
                 if (def?.LightingParams?.Channels == null) return;
 
-                int count = def.LightingParams.ChannelCount == 8 ? 8 : 4;
-                for (int i = 0; i < count && i < def.LightingParams.Channels.Count; i++)
+                var jobSnapshot = def.LightingParams.Clone();
+                jobSnapshot.Enabled = true;
+                int count = Math.Min(def.LightingParams.ChannelCount == 8 ? 8 : 4, _lightingControllerService.MaxChannels);
+                var applyRes = await _lightingControllerService.ApplyJobLightingAsync(
+                    jobSnapshot,
+                    includeLightingTime: _lightingControllerService.Capabilities.SupportsLightingTime).ConfigureAwait(false);
+                if (!applyRes.IsSuccess)
                 {
-                    var ch = def.LightingParams.Channels[i];
-                    var pwrRes = await _lightingControllerService.SetChannelPowerAsync(ch.ChannelIndex, ch.IsEnabled).ConfigureAwait(false);
-                    if (!pwrRes.IsSuccess)
-                    {
-                        var err = !string.IsNullOrWhiteSpace(pwrRes.ErrorMessage) ? pwrRes.ErrorMessage : (pwrRes.ErrorCode ?? "Lỗi gửi lệnh");
-                        MessageBox.Show($"❌ Lỗi gửi lệnh bật/tắt kênh CH{ch.ChannelIndex + 1}: {err}", "Lỗi Áp Dụng Đèn", MessageBoxButton.OK, MessageBoxImage.Error);
-                        return;
-                    }
-
-                    if (ch.IsEnabled)
-                    {
-                        var brRes = await _lightingControllerService.SetBrightnessAsync(ch.ChannelIndex, ch.Brightness).ConfigureAwait(false);
-                        if (!brRes.IsSuccess)
-                        {
-                            var err = !string.IsNullOrWhiteSpace(brRes.ErrorMessage) ? brRes.ErrorMessage : (brRes.ErrorCode ?? "Lỗi gửi độ sáng");
-                            MessageBox.Show($"❌ Lỗi gửi độ sáng kênh CH{ch.ChannelIndex + 1}: {err}", "Lỗi Áp Dụng Đèn", MessageBoxButton.OK, MessageBoxImage.Error);
-                            return;
-                        }
-
-                        var tmRes = await _lightingControllerService.SetLightingTimeAsync(ch.ChannelIndex, ch.LightingTimeMs).ConfigureAwait(false);
-                        if (!tmRes.IsSuccess)
-                        {
-                            var err = !string.IsNullOrWhiteSpace(tmRes.ErrorMessage) ? tmRes.ErrorMessage : (tmRes.ErrorCode ?? "Lỗi gửi thời gian sáng");
-                            MessageBox.Show($"❌ Lỗi gửi thời gian sáng kênh CH{ch.ChannelIndex + 1}: {err}", "Lỗi Áp Dụng Đèn", MessageBoxButton.OK, MessageBoxImage.Error);
-                            return;
-                        }
-                    }
+                    var err = !string.IsNullOrWhiteSpace(applyRes.ErrorMessage) ? applyRes.ErrorMessage : (applyRes.ErrorCode ?? "Lỗi gửi lệnh");
+                    MessageBox.Show($"❌ Lỗi gửi cấu hình đèn ({_lightingControllerService.Capabilities.ShortName}): {err}", "Lỗi Áp Dụng Đèn", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
                 }
-                MessageBox.Show($"✅ Đã áp dụng thành công mức sáng của {count} kênh đèn xuống thiết bị!", "Áp Dụng Thành Công", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show($"✅ Đã áp dụng thành công mức sáng của {count} kênh đèn ({_lightingControllerService.Capabilities.ShortName}) xuống thiết bị!", "Áp Dụng Thành Công", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
@@ -2178,22 +2162,31 @@ namespace VisionInspectionApp.UI.ViewModels
                 var def = SelectedImageSourceDef();
                 if (def is null) return;
 
-                int count = def.LightingParams?.ChannelCount == 8 ? 8 : 4;
+                int count = Math.Min(def.LightingParams?.ChannelCount == 8 ? 8 : 4, _lightingControllerService.MaxChannels);
                 var result = await _lightingControllerService.ReadAllParametersAsync(count);
                 if (result.IsSuccess && result.Data?.Channels != null)
                 {
                     def.LightingParams ??= new JobLightingParameters();
-                    def.LightingParams.Channels.Clear();
                     for (int i = 0; i < count && i < result.Data.Channels.Length; i++)
                     {
                         var chState = result.Data.Channels[i];
-                        def.LightingParams.Channels.Add(new JobLightingChannelParams
+                        if (i < def.LightingParams.Channels.Count)
                         {
-                            ChannelIndex = i,
-                            IsEnabled = chState.IsEnabled,
-                            Brightness = chState.Brightness,
-                            LightingTimeMs = chState.LightingTimeMs
-                        });
+                            def.LightingParams.Channels[i].ChannelIndex = i;
+                            def.LightingParams.Channels[i].IsEnabled = chState.IsEnabled;
+                            def.LightingParams.Channels[i].Brightness = chState.Brightness;
+                            def.LightingParams.Channels[i].LightingTimeMs = chState.LightingTimeMs;
+                        }
+                        else
+                        {
+                            def.LightingParams.Channels.Add(new JobLightingChannelParams
+                            {
+                                ChannelIndex = i,
+                                IsEnabled = chState.IsEnabled,
+                                Brightness = chState.Brightness,
+                                LightingTimeMs = chState.LightingTimeMs
+                            });
+                        }
                     }
 
                     SyncLightingChannelViewModels(def);

@@ -260,6 +260,23 @@
                             <!-- Group 0: Cấu Hình Đèn Chiếu Sáng Theo Job (Lighting Controller) -->
                             <GroupBox Header="💡 Đèn Chiếu Sáng Theo Job (Lighting Controller)" Margin="0,0,0,8" Padding="6" FontWeight="SemiBold">
                                 <StackPanel>
+                                    <!-- Controller Type selector -->
+                                    <Grid Margin="0,0,0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="Bộ điều khiển:" VerticalAlignment="Center" FontSize="11" Margin="0,0,6,0" Foreground="{DynamicResource TextBrush}"/>
+                                        <ComboBox x:Name="CmbJobLightingControllerType" Grid.Column="1"
+                                                  ItemsSource="{Binding AvailableLightingControllerTypes}"
+                                                  DisplayMemberPath="DisplayName"
+                                                  SelectedValuePath="ControllerType"
+                                                  SelectedValue="{Binding SelectedLightingControllerType, Mode=TwoWay}"
+                                                  IsEnabled="{Binding CanChangeLightingControllerType}"
+                                                  FontSize="11" Padding="4,2" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding LightingControllerHintText}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,6" />
+
                                     <!-- Header controls: Enable check & Channel count -->
                                     <Grid Margin="0,0,0,6">
                                         <Grid.ColumnDefinitions>

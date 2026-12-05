@@ -123,6 +123,21 @@
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Bộ điều khiển:" VerticalAlignment="Center" Margin="0,0,6,0" Style="{StaticResource SmallLabel}" />
+                                            <ComboBox x:Name="CmbStandaloneControllerType" Grid.Column="1"
+                                                      ItemsSource="{Binding AvailableControllerTypes}"
+                                                      DisplayMemberPath="DisplayName"
+                                                      SelectedValuePath="ControllerType"
+                                                      SelectedValue="{Binding SelectedControllerType, Mode=TwoWay}"
+                                                      VerticalAlignment="Center" FontSize="11"
+                                                      IsEnabled="{Binding IsHardwareDisconnected}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="70" />
@@ -226,7 +241,7 @@
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="80" />
                                                             <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="135" />
+                                                            <ColumnDefinition Width="Auto" />
                                                         </Grid.ColumnDefinitions>
                                                         <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                                             <TextBlock Text="{Binding ChannelLabel}" FontWeight="Bold" FontSize="13.5" Foreground="{StaticResource AccentBrush}" Margin="0,0,0,2" />
@@ -252,7 +267,8 @@
                                                             </Grid>
                                                         </Grid>
 
-                                                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Width="135"
+                                                                    Visibility="{Binding DataContext.SupportsLightingTime, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
                                                             <TextBlock Style="{StaticResource SmallLabel}" Text="Thời gian sáng (ms):" />
                                                             <TextBox Text="{Binding LightingTimeMs, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" Padding="3,1" FontSize="11" HorizontalContentAlignment="Center" />
                                                         </StackPanel>

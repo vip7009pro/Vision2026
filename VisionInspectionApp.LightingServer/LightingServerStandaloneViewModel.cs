@@ -139,13 +139,40 @@ public sealed partial class LightingServerStandaloneViewModel : ObservableObject
     public bool IsHardwareDisconnected => !IsHardwareConnected;
 
     public string HardwareStatusText => IsHardwareConnected
-        ? $"🟢 Đã kết nối ({SelectedComPort} @ {SelectedBaudRate}bps)"
-        : "🔴 Đèn chưa kết nối (Mô phỏng)";
+        ? $"🟢 Đã kết nối [{Capabilities.ShortName}] ({SelectedComPort} @ {SelectedBaudRate}bps)"
+        : $"🔴 Đèn chưa kết nối [{Capabilities.ShortName}] (Mô phỏng)";
+
+    public System.Collections.Generic.IReadOnlyList<LightingControllerCapabilities> AvailableControllerTypes
+        => LightingControllerProfile.AllOptions;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Capabilities))]
+    [NotifyPropertyChangedFor(nameof(SupportsLightingTime))]
+    [NotifyPropertyChangedFor(nameof(HardwareStatusText))]
+    private LightingControllerType _selectedControllerType = LightingControllerType.StandardAscii8Ch;
+
+    public LightingControllerCapabilities Capabilities => LightingControllerProfile.GetCapabilities(SelectedControllerType);
+    public bool SupportsLightingTime => Capabilities.SupportsLightingTime;
 
     [ObservableProperty]
     private int _selectedChannelCount = 4;
 
-    public int[] AvailableChannelCounts { get; } = { 4, 8 };
+    public ObservableCollection<int> AvailableChannelCounts { get; } = new() { 4, 8 };
+
+    partial void OnSelectedControllerTypeChanged(LightingControllerType value)
+    {
+        var caps = LightingControllerProfile.GetCapabilities(value);
+        _server.HardwareService.ControllerType = value;
+        AvailableChannelCounts.Clear();
+        foreach (int ch in caps.AvailableChannelCounts)
+        {
+            AvailableChannelCounts.Add(ch);
+        }
+        if (SelectedChannelCount > caps.MaxChannels)
+        {
+            SelectedChannelCount = 4;
+        }
+    }
 
     public ObservableCollection<StandaloneChannelViewModel> ServerChannels { get; } = new();
     public ObservableCollection<LightingConnectedClientInfo> ConnectedClients { get; } = new();
@@ -458,6 +485,7 @@ public sealed partial class LightingServerStandaloneViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(IsServerStopped))]
     public async Task StartServerAsync()
     {
+        _server.HardwareService.ControllerType = SelectedControllerType;
         try
         {
             // 1. Tự động kết nối phần cứng đèn nếu chưa kết nối
@@ -517,6 +545,7 @@ public sealed partial class LightingServerStandaloneViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(IsHardwareDisconnected))]
     public async Task ConnectHardwareAsync()
     {
+        _server.HardwareService.ControllerType = SelectedControllerType;
         try
         {
             ServerStatusMessage = $"Đang kết nối {SelectedComPort} ({SelectedBaudRate}bps)...";

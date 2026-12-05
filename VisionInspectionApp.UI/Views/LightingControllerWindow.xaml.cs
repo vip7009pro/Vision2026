@@ -12,7 +12,7 @@ public partial class LightingControllerWindow : Window
 
         Closed += (_, _) =>
         {
-            viewModel.StopDebounceTimer();
+            viewModel.Cleanup();
         };
     }
 }

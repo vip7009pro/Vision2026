@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using VisionInspectionApp.Models;
 
 namespace VisionInspectionApp.Application.LightingController;
 
@@ -24,8 +25,17 @@ public interface ILightingTransport : IDisposable
     Task<string> SendAndReceiveAsync(string command, CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// Optional transport extension that tracks the active lighting controller protocol
+/// for complete-frame detection during chunked reads.
+/// </summary>
+public interface IProtocolAwareLightingTransport : ILightingTransport
+{
+    LightingControllerType ControllerType { get; set; }
+}
+
 /// <summary>TCP transport for Lighting Controller.</summary>
-public sealed class TcpLightingTransport : ILightingTransport
+public sealed class TcpLightingTransport : IProtocolAwareLightingTransport
 {
     private TcpClient? _client;
     private NetworkStream? _stream;
@@ -35,17 +45,25 @@ public sealed class TcpLightingTransport : ILightingTransport
     private readonly string? _lineEnding;
     private volatile bool _disposed;
 
+    public LightingControllerType ControllerType { get; set; }
+
     /// <summary>
     /// Create a TCP transport.
     /// </summary>
     /// <param name="connectTimeoutMs">Connection timeout in ms (default 3000).</param>
     /// <param name="receiveTimeoutMs">Receive timeout in ms (default 3000).</param>
     /// <param name="lineEnding">Optional line ending to append (null = none, "\r\n" for CR/LF).</param>
-    public TcpLightingTransport(int connectTimeoutMs = 3000, int receiveTimeoutMs = 3000, string? lineEnding = null)
+    /// <param name="controllerType">Active lighting controller protocol type.</param>
+    public TcpLightingTransport(
+        int connectTimeoutMs = 3000,
+        int receiveTimeoutMs = 3000,
+        string? lineEnding = null,
+        LightingControllerType controllerType = LightingControllerType.StandardAscii8Ch)
     {
         _connectTimeoutMs = connectTimeoutMs;
         _receiveTimeoutMs = receiveTimeoutMs;
         _lineEnding = lineEnding;
+        ControllerType = controllerType;
     }
 
     public bool IsConnected => _client?.Connected == true && _stream != null && !_disposed;
@@ -135,12 +153,8 @@ public sealed class TcpLightingTransport : ILightingTransport
 
                 sb.Append(Encoding.ASCII.GetString(buffer, 0, bytesRead));
 
-                var current = sb.ToString().Trim();
-
-                // Check if we have a complete response
-                if (current.Equals("+OK", StringComparison.OrdinalIgnoreCase) ||
-                    (current.StartsWith("E", StringComparison.OrdinalIgnoreCase) && current.Length <= 3) ||
-                    (current.StartsWith("$") && current.EndsWith("#")))
+                // Check if we have a complete response for the active controller protocol
+                if (LightingProtocolRouter.TryExtractResponse(ControllerType, sb.ToString()) != null)
                 {
                     break;
                 }
@@ -169,7 +183,7 @@ public sealed class TcpLightingTransport : ILightingTransport
 }
 
 /// <summary>UDP transport for Lighting Controller.</summary>
-public sealed class UdpLightingTransport : ILightingTransport
+public sealed class UdpLightingTransport : IProtocolAwareLightingTransport
 {
     private UdpClient? _client;
     private IPEndPoint? _remoteEndpoint;
@@ -179,10 +193,16 @@ public sealed class UdpLightingTransport : ILightingTransport
     private volatile bool _connected;
     private volatile bool _disposed;
 
-    public UdpLightingTransport(int receiveTimeoutMs = 3000, string? lineEnding = null)
+    public LightingControllerType ControllerType { get; set; }
+
+    public UdpLightingTransport(
+        int receiveTimeoutMs = 3000,
+        string? lineEnding = null,
+        LightingControllerType controllerType = LightingControllerType.StandardAscii8Ch)
     {
         _receiveTimeoutMs = receiveTimeoutMs;
         _lineEnding = lineEnding;
+        ControllerType = controllerType;
     }
 
     public bool IsConnected => _connected && _client != null && !_disposed;
@@ -255,7 +275,7 @@ public sealed class UdpLightingTransport : ILightingTransport
 }
 
 /// <summary>Serial RS-232 / COM Port transport for Lighting Controller.</summary>
-public sealed class SerialLightingTransport : ILightingTransport
+public sealed class SerialLightingTransport : IProtocolAwareLightingTransport
 {
     private System.IO.Ports.SerialPort? _serialPort;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
@@ -266,6 +286,8 @@ public sealed class SerialLightingTransport : ILightingTransport
     private readonly bool _rtsEnable;
     private volatile bool _disposed;
 
+    public LightingControllerType ControllerType { get; set; }
+
     /// <summary>
     /// Create a Serial RS-232 transport.
     /// Default config: 19200bps, 8 DataBits, 1 StopBit, No Parity (Half-duplex), DTR/RTS false.
@@ -275,13 +297,15 @@ public sealed class SerialLightingTransport : ILightingTransport
         int writeTimeoutMs = 3000,
         string? lineEnding = null,
         bool dtrEnable = false,
-        bool rtsEnable = false)
+        bool rtsEnable = false,
+        LightingControllerType controllerType = LightingControllerType.StandardAscii8Ch)
     {
         _readTimeoutMs = readTimeoutMs;
         _writeTimeoutMs = writeTimeoutMs;
         _lineEnding = lineEnding;
         _dtrEnable = dtrEnable;
         _rtsEnable = rtsEnable;
+        ControllerType = controllerType;
     }
 
     public bool IsConnected => _serialPort?.IsOpen == true && !_disposed;
@@ -388,7 +412,7 @@ public sealed class SerialLightingTransport : ILightingTransport
                             {
                                 sb.Append(Encoding.ASCII.GetString(buffer, 0, bytesRead));
 
-                                var extracted = LightingProtocol.TryExtractResponse(sb.ToString());
+                                var extracted = LightingProtocolRouter.TryExtractResponse(ControllerType, sb.ToString());
                                 if (extracted != null)
                                 {
                                     return extracted;
@@ -408,7 +432,7 @@ public sealed class SerialLightingTransport : ILightingTransport
 
                 if (sb.Length > 0)
                 {
-                    var fallback = LightingProtocol.TryExtractResponse(sb.ToString()) ?? sb.ToString().Trim();
+                    var fallback = LightingProtocolRouter.TryExtractResponse(ControllerType, sb.ToString()) ?? sb.ToString().Trim();
                     return fallback;
                 }
 

@@ -4,7 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
-        Title="💡 Lighting Controller — 8 Channel ASCII &amp; Blink Patterns"
+        Title="💡 Lighting Controller — Điều Khiển Đèn &amp; Kịch Bản Nháy Đèn"
         Width="1080" Height="730"
         MinWidth="960" MinHeight="640"
         WindowStartupLocation="CenterScreen"
@@ -94,6 +94,22 @@
                                                               VerticalAlignment="Center" Width="48" FontSize="11" IsEnabled="{Binding IsNotConnected}" />
                                                 </StackPanel>
                                             </Border>
+                                        </Grid>
+
+                                        <!-- Controller Protocol Type Selector -->
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Bộ điều khiển:" VerticalAlignment="Center" Margin="0,0,6,0" Style="{StaticResource SmallLabel}" />
+                                            <ComboBox x:Name="CmbControllerType" Grid.Column="1"
+                                                      ItemsSource="{Binding AvailableControllerTypes}"
+                                                      DisplayMemberPath="DisplayName"
+                                                      SelectedValuePath="ControllerType"
+                                                      SelectedValue="{Binding SelectedControllerType, Mode=TwoWay}"
+                                                      VerticalAlignment="Center" FontSize="11"
+                                                      IsEnabled="{Binding IsNotConnected}" />
                                         </Grid>
 
                                         <!-- Connect / Disconnect Buttons + Status -->
@@ -219,7 +235,7 @@
                                                           VerticalAlignment="Center" Margin="0,0,6,0" ToolTip="Request To Send" FontSize="11"
                                                           IsEnabled="{Binding IsNotConnected}" />
 
-                                                <CheckBox Grid.Column="4" Content="Auto-read ($RD)" IsChecked="{Binding AutoReadOnConnect}"
+                                                <CheckBox Grid.Column="4" Content="{Binding AutoReadCheckboxLabel}" IsChecked="{Binding AutoReadOnConnect}"
                                                           VerticalAlignment="Center" ToolTip="Tự động đồng bộ trạng thái thiết bị sau khi kết nối" FontSize="11"
                                                           IsEnabled="{Binding IsNotConnected}" />
                                             </Grid>
@@ -252,8 +268,8 @@
                                 <!-- 3. Trigger Mode & Global Actions Card -->
                                 <Border Style="{StaticResource CardBorder}" Margin="0,0,0,2">
                                     <StackPanel>
-                                        <!-- Trigger Mode -->
-                                        <Grid Margin="0,0,0,6">
+                                        <!-- Trigger Mode (Standard ASCII only) -->
+                                        <Grid Margin="0,0,0,6" Visibility="{Binding SupportsTriggerModeCommand, Converter={StaticResource BoolToVis}}">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="*" />
@@ -267,15 +283,23 @@
                                                     Padding="6,2" MinWidth="75" VerticalAlignment="Center" FontSize="11" />
                                         </Grid>
 
+                                        <!-- VIL-SZ Hardware Notice -->
+                                        <TextBlock Visibility="{Binding IsVilSzController, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}"
+                                                   Text="ℹ️ VIL-SZ: Chế độ H/L dùng công tắc gạt vật lý; lưu ROM/khóa giữ +/- 2s; reset giữ CH 5s."
+                                                   FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,6" />
+
                                         <!-- Actions -->
                                         <TextBlock Style="{StaticResource SmallLabel}" Text="Tác vụ toàn cục (Global Actions):" Margin="0,0,0,4" />
                                         <WrapPanel VerticalAlignment="Center">
-                                            <Button Content="📖 Read ($RD)" Command="{Binding ReadAllCommand}" Margin="0,0,4,4" Padding="6,3" FontSize="11" />
-                                            <Button Content="📤 Apply ($AP)" Command="{Binding ApplyAllChannelsCommand}" Margin="0,0,4,4" Padding="6,3" FontSize="11" />
-                                            <Button Content="💾 Save ROM ($SA)" Command="{Binding SaveToControllerCommand}" Margin="0,0,4,4" Padding="6,3" FontSize="11" />
-                                            <Button Content="🔒 Lock ($LC)" Command="{Binding ToggleLockCommand}" Margin="0,0,4,4" Padding="6,3" FontSize="11" />
+                                            <Button Content="{Binding ReadAllButtonText}" Command="{Binding ReadAllCommand}" Margin="0,0,4,4" Padding="6,3" FontSize="11" />
+                                            <Button Content="{Binding ApplyAllButtonText}" Command="{Binding ApplyAllChannelsCommand}" Margin="0,0,4,4" Padding="6,3" FontSize="11" />
+                                            <Button Content="💾 Save ROM ($SA)" Command="{Binding SaveToControllerCommand}" Margin="0,0,4,4" Padding="6,3" FontSize="11"
+                                                    Visibility="{Binding SupportsSaveRomCommand, Converter={StaticResource BoolToVis}}" />
+                                            <Button Content="🔒 Lock ($LC)" Command="{Binding ToggleLockCommand}" Margin="0,0,4,4" Padding="6,3" FontSize="11"
+                                                    Visibility="{Binding SupportsLockCommand, Converter={StaticResource BoolToVis}}" />
                                             <Button Content="⚠️ Reset ($RS)" Command="{Binding FactoryResetCommand}" Padding="6,3" FontSize="11"
-                                                    Background="#C0392B" Foreground="White" Margin="0,0,0,4" />
+                                                    Background="#C0392B" Foreground="White" Margin="0,0,0,4"
+                                                    Visibility="{Binding SupportsFactoryResetCommand, Converter={StaticResource BoolToVis}}" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </Border>
@@ -316,7 +340,7 @@
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="80" />
                                                             <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="135" />
+                                                            <ColumnDefinition Width="Auto" />
                                                         </Grid.ColumnDefinitions>
 
                                                         <!-- Column 1: Channel Label + ON/OFF Switch -->
@@ -356,8 +380,9 @@
                                                             </Grid>
                                                         </Grid>
 
-                                                        <!-- Column 3: Lighting Time ms + Set Button -->
-                                                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                        <!-- Column 3: Lighting Time ms + Set Button (Standard ASCII only) -->
+                                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Width="135"
+                                                                    Visibility="{Binding DataContext.SupportsLightingTime, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
                                                             <TextBlock Style="{StaticResource SmallLabel}" Text="Thời gian sáng (ms):" />
                                                             <Grid>
                                                                 <Grid.ColumnDefinitions>
@@ -425,12 +450,22 @@
                                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Style="{StaticResource SectionHeader}" Text="📋 Protocol Log" VerticalAlignment="Center" Margin="0,0,8,0" />
                                     <TextBlock Text="Nhanh:" VerticalAlignment="Center" Margin="0,0,4,0" Style="{StaticResource SmallLabel}" />
-                                    <Button Content="$F0=1#" Command="{Binding SetTestCommandCommand}" CommandParameter="$F0=1#" Padding="3,1" Margin="0,0,2,0" ToolTip="Bật Kênh 1" FontSize="10.5" />
-                                    <Button Content="$F0=0#" Command="{Binding SetTestCommandCommand}" CommandParameter="$F0=0#" Padding="3,1" Margin="0,0,2,0" ToolTip="Tắt Kênh 1" FontSize="10.5" />
-                                    <Button Content="$L0=255#" Command="{Binding SetTestCommandCommand}" CommandParameter="$L0=255#" Padding="3,1" Margin="0,0,2,0" ToolTip="Sáng Max Kênh 1" FontSize="10.5" />
-                                    <Button Content="$TR=0#" Command="{Binding SetTestCommandCommand}" CommandParameter="$TR=0#" Padding="3,1" Margin="0,0,2,0" ToolTip="Trigger 0 (Low level)" FontSize="10.5" />
-                                    <Button Content="$RD=0#" Command="{Binding SetTestCommandCommand}" CommandParameter="$RD=0#" Padding="3,1" Margin="0,0,2,0" ToolTip="Đọc Kênh 1" FontSize="10.5" />
-                                    <Button Content="$RD=9999#" Command="{Binding SetTestCommandCommand}" CommandParameter="$RD=9999#" Padding="3,1" Margin="0,0,2,0" ToolTip="Đọc Toàn Bộ" FontSize="10.5" />
+                                    <ItemsControl ItemsSource="{Binding QuickTestCommands}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Content="{Binding Label}"
+                                                        Command="{Binding DataContext.SetTestCommandCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding Command}"
+                                                        ToolTip="{Binding ToolTip}"
+                                                        Padding="4,1" Margin="0,0,2,0" FontSize="10.5" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                 </StackPanel>
 
                                 <TextBlock Grid.Column="2" Text="Lệnh test:" VerticalAlignment="Center" Margin="8,0,4,0" Style="{StaticResource SmallLabel}" />

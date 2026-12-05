@@ -394,8 +394,32 @@ public sealed class LightingControlServer : IDisposable
         string response;
         if (_hardwareService.IsConnected)
         {
-            var result = await _hardwareService.SendCommandAsync(trimmed, ct).ConfigureAwait(false);
-            response = string.IsNullOrWhiteSpace(result.RawResponse) ? (result.IsSuccess ? "+OK" : "ER") : result.RawResponse;
+            if (_hardwareService.ControllerType == LightingControllerType.VilSz4Ch)
+            {
+                var touchedChannels = UpdateCacheFromCommand(trimmed);
+                var batchChannels = touchedChannels
+                    .Where(ch => ch >= 0 && ch < VilSzLightingProtocol.MaxChannels)
+                    .OrderBy(ch => ch)
+                    .Select(ch => _cachedState.Channels[ch])
+                    .ToList();
+
+                if (batchChannels.Count > 0)
+                {
+                    var result = await _hardwareService.ApplyChannelsBatchAsync(batchChannels, includeLightingTime: false, ct).ConfigureAwait(false);
+                    response = result.IsSuccess ? "+OK" : "ER";
+                }
+                else
+                {
+                    // Các lệnh không có trên VIL-SZ (T*, TR, SA, LC, RS hoặc kênh 4-7) bỏ qua an toàn
+                    response = "+OK";
+                }
+
+                OnStateChanged?.Invoke(this, _cachedState);
+                return response;
+            }
+
+            var stdResult = await _hardwareService.SendCommandAsync(trimmed, ct).ConfigureAwait(false);
+            response = string.IsNullOrWhiteSpace(stdResult.RawResponse) ? (stdResult.IsSuccess ? "+OK" : "ER") : stdResult.RawResponse;
         }
         else
         {
@@ -410,8 +434,9 @@ public sealed class LightingControlServer : IDisposable
         return response;
     }
 
-    private void UpdateCacheFromCommand(string command)
+    private HashSet<int> UpdateCacheFromCommand(string command)
     {
+        var touchedPowerOrBrightnessChannels = new HashSet<int>();
         var content = command.Trim().TrimStart('$').TrimEnd('#');
         var pairs = content.Split(',', StringSplitOptions.RemoveEmptyEntries);
 
@@ -427,14 +452,20 @@ public sealed class LightingControlServer : IDisposable
             {
                 int ch = key[1] - '0';
                 if (ch >= 0 && ch < LightingControllerState.MaxChannels)
+                {
                     _cachedState.Channels[ch].IsEnabled = val != "0";
+                    touchedPowerOrBrightnessChannels.Add(ch);
+                }
             }
             // L0-L7 (Brightness)
             else if (key.Length == 2 && key[0] == 'L' && char.IsDigit(key[1]))
             {
                 int ch = key[1] - '0';
                 if (ch >= 0 && ch < LightingControllerState.MaxChannels && int.TryParse(val, out var br))
+                {
                     _cachedState.Channels[ch].Brightness = Math.Clamp(br, 0, 255);
+                    touchedPowerOrBrightnessChannels.Add(ch);
+                }
             }
             // T0-T7 (Time)
             else if (key.Length == 2 && key[0] == 'T' && char.IsDigit(key[1]))
@@ -449,6 +480,8 @@ public sealed class LightingControlServer : IDisposable
                 _cachedState.TriggerMode = (LightingTriggerMode)tr;
             }
         }
+
+        return touchedPowerOrBrightnessChannels;
     }
 
     private void SyncStateFromHardware(LightingControllerState state)
@@ -553,27 +586,17 @@ public sealed class LightingControlServer : IDisposable
         {
             LogTraffic("HARDWARE", "POLL", "Đang đọc trạng thái thực tế từ bộ điều khiển đèn qua COM...", 0, true);
 
-            // 1. Thử đọc toàn bộ 8 kênh bằng lệnh chuẩn $RD=9999#
-            var res = await _hardwareService.ReadAllParametersAsync(ct).ConfigureAwait(false);
+            // Đọc toàn bộ kênh theo giao thức của bộ điều khiển đang chọn (đã tích hợp sẵn fallback từng kênh)
+            var res = await _hardwareService.ReadAllParametersAsync(_hardwareService.MaxChannels, ct).ConfigureAwait(false);
             if (res.IsSuccess && res.Data != null)
             {
                 SyncStateFromHardware(res.Data);
-                LogTraffic("HARDWARE", "RX_STATE", $"Đã đồng bộ trạng thái {res.Data.Channels.Length} kênh từ $RD=9999#.", 0, true);
+                LogTraffic("HARDWARE", "RX_STATE", $"Đã đồng bộ trạng thái {_hardwareService.MaxChannels} kênh ({_hardwareService.Capabilities.ShortName}).", 0, true);
                 return res;
             }
 
-            // 2. Nếu $RD=9999# không thành công, thử đọc từng kênh riêng biệt $RD=0#, $RD=1#...
-            for (int ch = 0; ch < LightingControllerState.MaxChannels; ch++)
-            {
-                var chRes = await _hardwareService.SendCommandAsync(LightingProtocol.BuildReadChannel(ch), ct).ConfigureAwait(false);
-                if (chRes.IsSuccess && chRes.Data != null)
-                {
-                    SyncStateFromHardware(chRes.Data);
-                }
-            }
-
-            LogTraffic("HARDWARE", "RX_STATE", "Đã đồng bộ trạng thái từng kênh từ phần cứng.", 0, true);
-            return LightingCommandResult.Ok("+OK");
+            LogTraffic("HARDWARE", "WARN", $"Không đọc được đầy đủ trạng thái từ phần cứng: {res.ErrorCode}", 0, false);
+            return res;
         }
         catch (Exception ex)
         {

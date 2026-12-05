@@ -21,8 +21,11 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
 {
     private readonly CameraService _cameraService;
     private readonly LightingControllerService? _lightingService;
+    private readonly GlobalAppSettingsService? _settingsService;
     private readonly Action<CameraParameters, JobLightingParameters>? _onSaveCallbackWithLighting;
     private readonly Action<CameraParameters>? _onSaveCallback;
+    private readonly EventHandler<LightingControllerType>? _lightingControllerTypeChangedHandler;
+    private readonly EventHandler<LightingConnectionState>? _lightingConnectionStateChangedHandler;
     private ImageSource? _liveImage;
     private string _statusMessage = "Cấu hình thông số Camera & Đèn chiếu sáng riêng biệt cho Job hiện tại.";
     private int _fps;
@@ -34,11 +37,57 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
     private CameraParameters _cameraParams;
     private JobLightingParameters _lightingParams;
     private readonly JobLightingParameters _originalLightingParams;
+    private LightingControllerType _selectedLightingControllerType = LightingControllerType.StandardAscii8Ch;
 
     public string JobName { get; }
     public Action? RequestClose { get; set; }
 
     public JobLightingParameters LightingParams => _lightingParams;
+
+    public System.Collections.Generic.IReadOnlyList<LightingControllerCapabilities> AvailableLightingControllerTypes
+        => LightingControllerProfile.AllOptions;
+
+    public LightingControllerType SelectedLightingControllerType
+    {
+        get => _selectedLightingControllerType;
+        set
+        {
+            if (_selectedLightingControllerType == value) return;
+            _selectedLightingControllerType = value;
+
+            if (_lightingService != null)
+            {
+                _lightingService.ControllerType = value;
+            }
+            if (_settingsService != null)
+            {
+                _settingsService.Settings.Lighting.ControllerType = (int)value;
+                _settingsService.Settings.LightingServer.ControllerType = (int)value;
+                _settingsService.Save();
+            }
+
+            RefreshAvailableLightingChannelCounts();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(LightingChannelCount));
+            OnPropertyChanged(nameof(LightingControllerHintText));
+            SyncLightingChannels();
+        }
+    }
+
+    public bool CanChangeLightingControllerType => _lightingService == null || !_lightingService.IsConnected;
+
+    public string LightingControllerHintText
+    {
+        get
+        {
+            var baseText = _selectedLightingControllerType == LightingControllerType.VilSz4Ch
+                ? "ℹ️ VIL-SZ (4 kênh): dùng tập lệnh SW/SR; tự bỏ qua CH5-8 nếu Job cũ có 8 kênh."
+                : "ℹ️ Chuẩn ASCII 4/8 kênh: hỗ trợ tập lệnh $F/$L/$T/$RD.";
+            return CanChangeLightingControllerType
+                ? baseText
+                : $"{baseText} (Ngắt kết nối đèn để đổi loại bộ điều khiển)";
+        }
+    }
 
     public bool EnableLighting
     {
@@ -55,14 +104,29 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
 
     public int LightingChannelCount
     {
-        get => (_lightingParams?.ChannelCount == 8) ? 8 : 4;
+        get
+        {
+            int maxCh = LightingControllerProfile.GetCapabilities(_selectedLightingControllerType).MaxChannels;
+            return (_lightingParams?.ChannelCount == 8 && maxCh >= 8) ? 8 : 4;
+        }
         set
         {
-            int count = value == 8 ? 8 : 4;
+            int maxCh = LightingControllerProfile.GetCapabilities(_selectedLightingControllerType).MaxChannels;
+            int count = (value == 8 && maxCh >= 8) ? 8 : 4;
             if (_lightingParams == null || _lightingParams.ChannelCount == count) return;
             _lightingParams.ChannelCount = count;
             OnPropertyChanged();
             SyncLightingChannels();
+        }
+    }
+
+    private void RefreshAvailableLightingChannelCounts()
+    {
+        var caps = LightingControllerProfile.GetCapabilities(_selectedLightingControllerType);
+        AvailableLightingChannelCounts.Clear();
+        foreach (int ch in caps.AvailableChannelCounts)
+        {
+            AvailableLightingChannelCounts.Add(ch);
         }
     }
 
@@ -691,15 +755,24 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
         LightingControllerService? lightingService = null,
         string jobName = "",
         Action<CameraParameters, JobLightingParameters>? onSaveCallbackWithLighting = null,
-        Action<CameraParameters>? onSaveCallback = null)
+        Action<CameraParameters>? onSaveCallback = null,
+        GlobalAppSettingsService? settingsService = null)
     {
         _cameraService = cameraService;
         _lightingService = lightingService;
+        _settingsService = settingsService;
         _originalParams = initialParams != null ? initialParams.Clone() : new CameraParameters();
         _cameraParams = initialParams != null ? initialParams.Clone() : new CameraParameters();
         
         _originalLightingParams = initialLightingParams != null ? initialLightingParams.Clone() : new JobLightingParameters();
         _lightingParams = initialLightingParams != null ? initialLightingParams.Clone() : new JobLightingParameters();
+
+        _selectedLightingControllerType = _lightingService != null
+            ? _lightingService.ControllerType
+            : (_settingsService != null
+                ? LightingControllerProfile.ParseOrDefault(_settingsService.Settings.Lighting.ControllerType)
+                : LightingControllerType.StandardAscii8Ch);
+        RefreshAvailableLightingChannelCounts();
 
         JobName = string.IsNullOrWhiteSpace(jobName) ? "Job Hiện Tại" : jobName;
         _onSaveCallbackWithLighting = onSaveCallbackWithLighting;
@@ -713,6 +786,36 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
 
         _cameraService.FrameCaptured += OnFrameCaptured;
         _cameraService.ErrorOccurred += OnCameraError;
+
+        if (_lightingService != null)
+        {
+            _lightingControllerTypeChangedHandler = (_, type) =>
+            {
+                System.Windows.Application.Current?.Dispatcher?.BeginInvoke(() =>
+                {
+                    if (_selectedLightingControllerType != type)
+                    {
+                        _selectedLightingControllerType = type;
+                        RefreshAvailableLightingChannelCounts();
+                        OnPropertyChanged(nameof(SelectedLightingControllerType));
+                        OnPropertyChanged(nameof(LightingChannelCount));
+                        OnPropertyChanged(nameof(LightingControllerHintText));
+                        SyncLightingChannels();
+                    }
+                });
+            };
+            _lightingService.OnControllerTypeChanged += _lightingControllerTypeChangedHandler;
+
+            _lightingConnectionStateChangedHandler = (_, _) =>
+            {
+                System.Windows.Application.Current?.Dispatcher?.BeginInvoke(() =>
+                {
+                    OnPropertyChanged(nameof(CanChangeLightingControllerType));
+                    OnPropertyChanged(nameof(LightingControllerHintText));
+                });
+            };
+            _lightingService.OnConnectionStateChanged += _lightingConnectionStateChangedHandler;
+        }
 
         StartCameraCommand = new AsyncRelayCommand(StartCameraAsync);
         StopCameraCommand = new AsyncRelayCommand(StopCameraAsync);
@@ -1222,7 +1325,9 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
         _lightingParams ??= new JobLightingParameters();
         _lightingParams.Channels ??= new System.Collections.Generic.List<JobLightingChannelParams>();
 
-        int targetCount = _lightingParams.ChannelCount == 8 ? 8 : 4;
+        int maxSupported = LightingControllerProfile.GetCapabilities(_selectedLightingControllerType).MaxChannels;
+        int requestedCount = _lightingParams.ChannelCount == 8 ? 8 : 4;
+        int targetCount = Math.Min(requestedCount, maxSupported);
         while (_lightingParams.Channels.Count < targetCount)
         {
             int i = _lightingParams.Channels.Count;
@@ -1267,38 +1372,22 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
         try
         {
             StatusMessage = "⚡ Đang gửi thông số độ sáng xuống bộ điều khiển đèn...";
-            int count = _lightingParams.ChannelCount == 8 ? 8 : 4;
-            for (int i = 0; i < count && i < _lightingParams.Channels.Count; i++)
+            int count = Math.Min(_lightingParams.ChannelCount == 8 ? 8 : 4, _lightingService.MaxChannels);
+            var jobSnapshot = _lightingParams.Clone();
+            jobSnapshot.Enabled = true;
+
+            var res = await _lightingService.ApplyJobLightingAsync(
+                jobSnapshot,
+                includeLightingTime: _lightingService.Capabilities.SupportsLightingTime).ConfigureAwait(false);
+
+            if (!res.IsSuccess)
             {
-                var ch = _lightingParams.Channels[i];
-                var pwrRes = await _lightingService.SetChannelPowerAsync(ch.ChannelIndex, ch.IsEnabled).ConfigureAwait(false);
-                if (!pwrRes.IsSuccess)
-                {
-                    var errMsg = !string.IsNullOrWhiteSpace(pwrRes.ErrorMessage) ? pwrRes.ErrorMessage : (pwrRes.ErrorCode ?? "Timeout/Lỗi giao tiếp");
-                    StatusMessage = $"❌ Lỗi gửi trạng thái kênh CH{ch.ChannelIndex + 1}: {errMsg}";
-                    return;
-                }
-
-                if (ch.IsEnabled)
-                {
-                    var brRes = await _lightingService.SetBrightnessAsync(ch.ChannelIndex, ch.Brightness).ConfigureAwait(false);
-                    if (!brRes.IsSuccess)
-                    {
-                        var errMsg = !string.IsNullOrWhiteSpace(brRes.ErrorMessage) ? brRes.ErrorMessage : (brRes.ErrorCode ?? "Timeout/Lỗi gửi độ sáng");
-                        StatusMessage = $"❌ Lỗi gửi độ sáng kênh CH{ch.ChannelIndex + 1}: {errMsg}";
-                        return;
-                    }
-
-                    var tmRes = await _lightingService.SetLightingTimeAsync(ch.ChannelIndex, ch.LightingTimeMs).ConfigureAwait(false);
-                    if (!tmRes.IsSuccess)
-                    {
-                        var errMsg = !string.IsNullOrWhiteSpace(tmRes.ErrorMessage) ? tmRes.ErrorMessage : (tmRes.ErrorCode ?? "Timeout/Lỗi gửi thời gian sáng");
-                        StatusMessage = $"❌ Lỗi gửi thời gian sáng kênh CH{ch.ChannelIndex + 1}: {errMsg}";
-                        return;
-                    }
-                }
+                var errMsg = !string.IsNullOrWhiteSpace(res.ErrorMessage) ? res.ErrorMessage : (res.ErrorCode ?? "Timeout/Lỗi giao tiếp");
+                StatusMessage = $"❌ Lỗi gửi cấu hình đèn ({_lightingService.Capabilities.ShortName}): {errMsg}";
+                return;
             }
-            StatusMessage = $"✅ Đã áp dụng thông số {count} kênh đèn xuống thiết bị thành công!";
+
+            StatusMessage = $"✅ Đã áp dụng thông số {count} kênh đèn ({_lightingService.Capabilities.ShortName}) xuống thiết bị thành công!";
         }
         catch (Exception ex)
         {
@@ -1322,21 +1411,30 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
         try
         {
             StatusMessage = "📥 Đang đọc thông số các kênh đèn từ thiết bị...";
-            int count = _lightingParams.ChannelCount == 8 ? 8 : 4;
+            int count = Math.Min(_lightingParams.ChannelCount == 8 ? 8 : 4, _lightingService.MaxChannels);
             var result = await _lightingService.ReadAllParametersAsync(count).ConfigureAwait(false);
             if (result.IsSuccess && result.Data?.Channels != null)
             {
-                _lightingParams.Channels.Clear();
                 for (int i = 0; i < count && i < result.Data.Channels.Length; i++)
                 {
                     var ch = result.Data.Channels[i];
-                    _lightingParams.Channels.Add(new JobLightingChannelParams
+                    if (i < _lightingParams.Channels.Count)
                     {
-                        ChannelIndex = i,
-                        IsEnabled = ch.IsEnabled,
-                        Brightness = ch.Brightness,
-                        LightingTimeMs = ch.LightingTimeMs
-                    });
+                        _lightingParams.Channels[i].ChannelIndex = i;
+                        _lightingParams.Channels[i].IsEnabled = ch.IsEnabled;
+                        _lightingParams.Channels[i].Brightness = ch.Brightness;
+                        _lightingParams.Channels[i].LightingTimeMs = ch.LightingTimeMs;
+                    }
+                    else
+                    {
+                        _lightingParams.Channels.Add(new JobLightingChannelParams
+                        {
+                            ChannelIndex = i,
+                            IsEnabled = ch.IsEnabled,
+                            Brightness = ch.Brightness,
+                            LightingTimeMs = ch.LightingTimeMs
+                        });
+                    }
                 }
 
                 System.Windows.Application.Current?.Dispatcher?.Invoke(() =>
@@ -1362,6 +1460,13 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
         _debounceTimer.Stop();
         _cameraService.FrameCaptured -= OnFrameCaptured;
         _cameraService.ErrorOccurred -= OnCameraError;
+        if (_lightingService != null)
+        {
+            if (_lightingControllerTypeChangedHandler != null)
+                _lightingService.OnControllerTypeChanged -= _lightingControllerTypeChangedHandler;
+            if (_lightingConnectionStateChangedHandler != null)
+                _lightingService.OnConnectionStateChanged -= _lightingConnectionStateChangedHandler;
+        }
         _liveRenderer.Dispose();
         if (!_hasSaved)
         {

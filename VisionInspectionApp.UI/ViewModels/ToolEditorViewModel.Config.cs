@@ -416,16 +416,7 @@ namespace VisionInspectionApp.UI.ViewModels
                     {
                         try
                         {
-                            int count = imgSourceDef.LightingParams.ChannelCount == 8 ? 8 : 4;
-                            for (int i = 0; i < count && i < imgSourceDef.LightingParams.Channels.Count; i++)
-                            {
-                                var ch = imgSourceDef.LightingParams.Channels[i];
-                                await _lightingControllerService.SetChannelPowerAsync(ch.ChannelIndex, ch.IsEnabled);
-                                if (ch.IsEnabled)
-                                {
-                                    await _lightingControllerService.SetBrightnessAsync(ch.ChannelIndex, ch.Brightness);
-                                }
-                            }
+                            await _lightingControllerService.ApplyJobLightingAsync(imgSourceDef.LightingParams);
                         }
                         catch { }
                     }

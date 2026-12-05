@@ -148,6 +148,11 @@ public sealed partial class LightingControllerViewModel : ObservableObject
     private int _pendingBrightnessChannel = -1;
     private int _pendingBrightnessValue;
     private readonly LightingPatternService _patternService;
+    private readonly EventHandler<LightingConnectionState> _connectionStateChangedHandler;
+    private readonly EventHandler<LightingControllerType> _controllerTypeChangedHandler;
+    private readonly EventHandler<LightingControllerState> _stateUpdatedHandler;
+    private readonly EventHandler<LightingLogEntry> _logAddedHandler;
+    private readonly EventHandler<string> _errorHandler;
 
     public LightingControllerViewModel(
         LightingControllerService service,
@@ -160,7 +165,14 @@ public sealed partial class LightingControllerViewModel : ObservableObject
 
         // Load saved settings
         var settings = settingsService.Settings.Lighting;
-        _selectedChannelCount = settings.ChannelCount == 8 ? 8 : 4;
+        _selectedControllerType = LightingControllerProfile.ParseOrDefault(settings.ControllerType);
+        _service.ControllerType = _selectedControllerType;
+
+        var caps = LightingControllerProfile.GetCapabilities(_selectedControllerType);
+        RefreshAvailableChannelCounts(caps);
+        RefreshQuickTestCommands(caps);
+
+        _selectedChannelCount = settings.ChannelCount == 8 && caps.MaxChannels >= 8 ? 8 : 4;
         UpdateChannels(_selectedChannelCount);
 
         _autoConnect = settings.AutoConnect;
@@ -190,6 +202,7 @@ public sealed partial class LightingControllerViewModel : ObservableObject
         _dtrEnable = settings.DtrEnable;
         _rtsEnable = settings.RtsEnable;
         _autoReadOnConnect = settings.AutoReadOnConnect;
+        _manualCommandText = caps.DefaultManualCommand;
 
         RefreshComPorts();
 
@@ -208,7 +221,7 @@ public sealed partial class LightingControllerViewModel : ObservableObject
         };
 
         // Subscribe to service events
-        _service.OnConnectionStateChanged += (_, state) =>
+        _connectionStateChangedHandler = (_, state) =>
         {
             RunOnUI(() =>
             {
@@ -220,13 +233,27 @@ public sealed partial class LightingControllerViewModel : ObservableObject
                 DisconnectCommand.NotifyCanExecuteChanged();
             });
         };
+        _service.OnConnectionStateChanged += _connectionStateChangedHandler;
 
-        _service.OnStateUpdated += (_, state) =>
+        _controllerTypeChangedHandler = (_, type) =>
+        {
+            RunOnUI(() =>
+            {
+                if (SelectedControllerType != type)
+                {
+                    SelectedControllerType = type;
+                }
+            });
+        };
+        _service.OnControllerTypeChanged += _controllerTypeChangedHandler;
+
+        _stateUpdatedHandler = (_, state) =>
         {
             RunOnUI(() => SyncFromDeviceState(state));
         };
+        _service.OnStateUpdated += _stateUpdatedHandler;
 
-        _service.OnLogAdded += (_, entry) =>
+        _logAddedHandler = (_, entry) =>
         {
             RunOnUI(() =>
             {
@@ -237,11 +264,13 @@ public sealed partial class LightingControllerViewModel : ObservableObject
                     LogText = LogText.Substring(LogText.Length - 30000);
             });
         };
+        _service.OnLogAdded += _logAddedHandler;
 
-        _service.OnError += (_, msg) =>
+        _errorHandler = (_, msg) =>
         {
             RunOnUI(() => LastError = msg);
         };
+        _service.OnError += _errorHandler;
 
         // Đồng bộ trạng thái kết nối và tham số hiện tại từ service (nếu đã kết nối sẵn từ khi mở app)
         _connectionState = _service.ConnectionState;
@@ -270,8 +299,69 @@ public sealed partial class LightingControllerViewModel : ObservableObject
 
     public ObservableCollection<LightingChannelViewModel> Channels { get; } = new();
     public ObservableCollection<LightingStartupChannelViewModel> StartupChannels { get; } = new();
+    public ObservableCollection<int> AvailableChannelCounts { get; } = new();
+    public ObservableCollection<LightingQuickCommandItem> QuickTestCommands { get; } = new();
 
-    public int[] AvailableChannelCounts { get; } = { 4, 8 };
+    public IReadOnlyList<LightingControllerCapabilities> AvailableControllerTypes => LightingControllerProfile.AllOptions;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Capabilities))]
+    [NotifyPropertyChangedFor(nameof(IsVilSzController))]
+    [NotifyPropertyChangedFor(nameof(SupportsLightingTime))]
+    [NotifyPropertyChangedFor(nameof(SupportsTriggerModeCommand))]
+    [NotifyPropertyChangedFor(nameof(SupportsSaveRomCommand))]
+    [NotifyPropertyChangedFor(nameof(SupportsLockCommand))]
+    [NotifyPropertyChangedFor(nameof(SupportsFactoryResetCommand))]
+    [NotifyPropertyChangedFor(nameof(AutoReadCheckboxLabel))]
+    [NotifyPropertyChangedFor(nameof(ReadAllButtonText))]
+    [NotifyPropertyChangedFor(nameof(ApplyAllButtonText))]
+    private LightingControllerType _selectedControllerType = LightingControllerType.StandardAscii8Ch;
+
+    public LightingControllerCapabilities Capabilities => LightingControllerProfile.GetCapabilities(SelectedControllerType);
+    public bool IsVilSzController => SelectedControllerType == LightingControllerType.VilSz4Ch;
+    public bool SupportsLightingTime => Capabilities.SupportsLightingTime;
+    public bool SupportsTriggerModeCommand => Capabilities.SupportsTriggerModeCommand;
+    public bool SupportsSaveRomCommand => Capabilities.SupportsSaveRomCommand;
+    public bool SupportsLockCommand => Capabilities.SupportsLockCommand;
+    public bool SupportsFactoryResetCommand => Capabilities.SupportsFactoryResetCommand;
+    public string AutoReadCheckboxLabel => Capabilities.AutoReadLabel;
+    public string ReadAllButtonText => Capabilities.ReadAllButtonText;
+    public string ApplyAllButtonText => Capabilities.ApplyAllButtonText;
+
+    partial void OnSelectedControllerTypeChanged(LightingControllerType value)
+    {
+        var caps = LightingControllerProfile.GetCapabilities(value);
+        _service.ControllerType = value;
+
+        RefreshAvailableChannelCounts(caps);
+        if (SelectedChannelCount > caps.MaxChannels)
+        {
+            SelectedChannelCount = 4;
+        }
+
+        RefreshQuickTestCommands(caps);
+        ManualCommandText = caps.DefaultManualCommand;
+        ValidateCurrentScript();
+        SaveSettings();
+    }
+
+    private void RefreshAvailableChannelCounts(LightingControllerCapabilities caps)
+    {
+        AvailableChannelCounts.Clear();
+        foreach (int ch in caps.AvailableChannelCounts)
+        {
+            AvailableChannelCounts.Add(ch);
+        }
+    }
+
+    private void RefreshQuickTestCommands(LightingControllerCapabilities caps)
+    {
+        QuickTestCommands.Clear();
+        foreach (var item in caps.QuickCommands)
+        {
+            QuickTestCommands.Add(item);
+        }
+    }
 
     [ObservableProperty]
     private bool _autoConnect = true;
@@ -523,6 +613,7 @@ public sealed partial class LightingControllerViewModel : ObservableObject
     {
         SaveSettings();
         LastError = string.Empty;
+        _service.ControllerType = SelectedControllerType;
         try
         {
             if (SelectedInterfaceType == LightingInterfaceType.SerialCom)
@@ -669,42 +760,28 @@ public sealed partial class LightingControllerViewModel : ObservableObject
         if (!IsConnected) return;
         LastError = string.Empty;
 
-        // Apply channel settings using standard individual commands ($Fx, $Lx, $Tx)
-        // only for existing hardware channels (e.g. 4 or 8 channels)
-        for (int i = 0; i < Channels.Count; i++)
+        var states = Channels.Select(ch => new LightingChannelState
         {
-            var ch = Channels[i];
+            ChannelIndex = ch.ChannelIndex,
+            IsEnabled = ch.IsEnabled,
+            Brightness = Math.Clamp(ch.Brightness, 0, 255),
+            LightingTimeMs = Math.Clamp(ch.LightingTimeMs, 1, 999)
+        }).ToList();
 
-            // 1. Power (F0-F3 or F0-F7)
-            var pwrResult = await _service.SetChannelPowerAsync(ch.ChannelIndex, ch.IsEnabled);
-            if (!pwrResult.IsSuccess)
-            {
-                LastError = $"Apply All CH{ch.ChannelNumber} power failed: {pwrResult.ErrorCode} - {pwrResult.ErrorMessage}";
-                return;
-            }
-
-            // 2. Brightness (L0-L3 or L0-L7)
-            var brResult = await _service.SetBrightnessAsync(ch.ChannelIndex, ch.Brightness);
-            if (!brResult.IsSuccess)
-            {
-                LastError = $"Apply All CH{ch.ChannelNumber} brightness failed: {brResult.ErrorCode} - {brResult.ErrorMessage}";
-                return;
-            }
-
-            // 3. Lighting Time (T0-T3 or T0-T7)
-            var timeResult = await _service.SetLightingTimeAsync(ch.ChannelIndex, ch.LightingTimeMs);
-            if (!timeResult.IsSuccess)
-            {
-                LastError = $"Apply All CH{ch.ChannelNumber} time failed: {timeResult.ErrorCode} - {timeResult.ErrorMessage}";
-                return;
-            }
+        var batchResult = await _service.ApplyChannelsBatchAsync(states, includeLightingTime: SupportsLightingTime);
+        if (!batchResult.IsSuccess)
+        {
+            LastError = $"Apply All failed: {batchResult.ErrorCode} - {batchResult.ErrorMessage}";
+            return;
         }
 
-        // 4. Trigger Mode (TR)
-        var trResult = await _service.SetTriggerModeAsync(SelectedTriggerMode);
-        if (!trResult.IsSuccess)
+        if (SupportsTriggerModeCommand)
         {
-            LastError = $"Apply All Trigger failed: {trResult.ErrorCode} - {trResult.ErrorMessage}";
+            var trResult = await _service.SetTriggerModeAsync(SelectedTriggerMode);
+            if (!trResult.IsSuccess)
+            {
+                LastError = $"Apply All Trigger failed: {trResult.ErrorCode} - {trResult.ErrorMessage}";
+            }
         }
     }
 
@@ -793,6 +870,8 @@ public sealed partial class LightingControllerViewModel : ObservableObject
     internal void SaveSettings()
     {
         var settings = _settingsService.Settings.Lighting;
+        settings.ControllerType = (int)SelectedControllerType;
+        _settingsService.Settings.LightingServer.ControllerType = (int)SelectedControllerType;
         settings.ChannelCount = SelectedChannelCount;
         settings.AutoConnect = AutoConnect;
         settings.EnableStartupLighting = EnableStartupLighting;
@@ -835,5 +914,15 @@ public sealed partial class LightingControllerViewModel : ObservableObject
     public void StopDebounceTimer()
     {
         _brightnessDebounceTimer.Stop();
+    }
+
+    public void Cleanup()
+    {
+        _brightnessDebounceTimer.Stop();
+        _service.OnConnectionStateChanged -= _connectionStateChangedHandler;
+        _service.OnControllerTypeChanged -= _controllerTypeChangedHandler;
+        _service.OnStateUpdated -= _stateUpdatedHandler;
+        _service.OnLogAdded -= _logAddedHandler;
+        _service.OnError -= _errorHandler;
     }
 }

@@ -251,9 +251,17 @@ public sealed class LightingPatternService : IDisposable
             if (step.StepType == LightingPatternStepType.Command)
             {
                 // Thực thi trên từng kênh chỉ định
+                int maxCh = _lightingService.MaxChannels;
                 foreach (var ch in step.Channels)
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (ch < 0 || ch >= maxCh) continue;
+
+                    if (_lightingService.ControllerType == LightingControllerType.VilSz4Ch)
+                    {
+                        await _lightingService.ApplyChannelSettingsAsync(ch, step.PowerOn, step.Brightness, ct: ct).ConfigureAwait(false);
+                        continue;
+                    }
 
                     // Đặt độ sáng trước (nếu có và nếu Bật)
                     if (step.Brightness.HasValue && step.PowerOn != false)
@@ -303,15 +311,33 @@ public sealed class LightingPatternService : IDisposable
 
         try
         {
-            foreach (var kvp in _savedChannelStates)
+            if (_lightingService.ControllerType == LightingControllerType.VilSz4Ch)
             {
-                int ch = kvp.Key;
-                var (enabled, brightness) = kvp.Value;
+                var restoreList = _savedChannelStates
+                    .Where(kvp => kvp.Key >= 0 && kvp.Key < _lightingService.MaxChannels)
+                    .OrderBy(kvp => kvp.Key)
+                    .Select(kvp => new LightingChannelState
+                    {
+                        ChannelIndex = kvp.Key,
+                        IsEnabled = kvp.Value.IsEnabled,
+                        Brightness = Math.Clamp(kvp.Value.Brightness, 0, 255)
+                    })
+                    .ToList();
 
-                await _lightingService.SetChannelPowerAsync(ch, enabled).ConfigureAwait(false);
-                if (enabled)
+                await _lightingService.ApplyChannelsBatchAsync(restoreList).ConfigureAwait(false);
+            }
+            else
+            {
+                foreach (var kvp in _savedChannelStates)
                 {
-                    await _lightingService.SetBrightnessAsync(ch, brightness).ConfigureAwait(false);
+                    int ch = kvp.Key;
+                    var (enabled, brightness) = kvp.Value;
+
+                    await _lightingService.SetChannelPowerAsync(ch, enabled).ConfigureAwait(false);
+                    if (enabled)
+                    {
+                        await _lightingService.SetBrightnessAsync(ch, brightness).ConfigureAwait(false);
+                    }
                 }
             }
             Log("[Lighting Pattern] Đã phục hồi lại trạng thái đèn chiếu sáng ban đầu.");
