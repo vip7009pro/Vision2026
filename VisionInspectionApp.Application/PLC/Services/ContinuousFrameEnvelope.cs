@@ -11,6 +11,8 @@ public sealed class ContinuousFrameEnvelope : IDisposable
 {
     public required Mat Frame { get; init; }
     public required FrameMetadata Metadata { get; init; }
+    public long SequenceId { get; set; }
+    public long Epoch { get; set; }
 
     public void Dispose()
     {

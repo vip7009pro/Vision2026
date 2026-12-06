@@ -31,43 +31,100 @@ public partial class InspectionService
     private static int TicksToMs(long ticks)
         => (int)Math.Max(0, ticks * 1000L / Stopwatch.Frequency);
 
-    private static readonly ConcurrentDictionary<string, (DateTime LastModified, Mat Mat)> _surfaceCompareTemplateCache = new();
+    private static readonly ConcurrentDictionary<string, (DateTime LastModified, Mat Mat)> _surfaceCompareTemplateCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ReaderWriterLockSlim _surfaceCompareTemplateCacheLock = new();
+    private static readonly ConcurrentDictionary<string, (DateTime LastModified, Mat Mat)> _templateGrayCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ReaderWriterLockSlim _templateGrayCacheLock = new();
 
     public static void ClearSurfaceCompareTemplateCache(string? filePath = null)
+        => ClearGrayscaleMatCache(_surfaceCompareTemplateCache, _surfaceCompareTemplateCacheLock, filePath);
+
+    public static void ClearTemplateGrayCache(string? filePath = null)
+        => ClearGrayscaleMatCache(_templateGrayCache, _templateGrayCacheLock, filePath);
+
+    private static void ClearGrayscaleMatCache(
+        ConcurrentDictionary<string, (DateTime LastModified, Mat Mat)> cache,
+        ReaderWriterLockSlim cacheLock,
+        string? filePath)
     {
-        if (string.IsNullOrWhiteSpace(filePath))
+        cacheLock.EnterWriteLock();
+        try
         {
-            foreach (var kvp in _surfaceCompareTemplateCache)
+            if (string.IsNullOrWhiteSpace(filePath))
             {
-                try { kvp.Value.Mat?.Dispose(); } catch { }
+                foreach (var kvp in cache)
+                {
+                    try { kvp.Value.Mat?.Dispose(); } catch { }
+                }
+                cache.Clear();
             }
-            _surfaceCompareTemplateCache.Clear();
+            else if (cache.TryRemove(filePath, out var cached))
+            {
+                try { cached.Mat?.Dispose(); } catch { }
+            }
         }
-        else if (_surfaceCompareTemplateCache.TryRemove(filePath, out var cached))
+        finally
         {
-            try { cached.Mat?.Dispose(); } catch { }
+            cacheLock.ExitWriteLock();
         }
     }
 
-    private static Mat? GetCachedSurfaceCompareTemplate(string filePath)
+    private static Mat? GetCachedGrayscaleMat(
+        ConcurrentDictionary<string, (DateTime LastModified, Mat Mat)> cache,
+        ReaderWriterLockSlim cacheLock,
+        string filePath)
     {
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath)) return null;
         try
         {
             var lastWrite = File.GetLastWriteTimeUtc(filePath);
-            if (_surfaceCompareTemplateCache.TryGetValue(filePath, out var cached))
+            cacheLock.EnterReadLock();
+            try
             {
-                if (cached.LastModified == lastWrite && cached.Mat != null && !cached.Mat.IsDisposed && !cached.Mat.Empty())
+                if (cache.TryGetValue(filePath, out var cached) &&
+                    cached.LastModified == lastWrite &&
+                    cached.Mat != null &&
+                    !cached.Mat.IsDisposed &&
+                    !cached.Mat.Empty())
                 {
                     return cached.Mat.Clone();
                 }
-                try { cached.Mat?.Dispose(); } catch { }
+            }
+            finally
+            {
+                cacheLock.ExitReadLock();
             }
 
+            // Đọc giải mã PNG ngoài lock để các luồng khác không bị chặn I/O
             var loaded = Cv2.ImRead(filePath, ImreadModes.Grayscale);
-            if (loaded.Empty()) { loaded.Dispose(); return null; }
-            _surfaceCompareTemplateCache[filePath] = (lastWrite, loaded.Clone());
-            return loaded;
+            if (loaded.Empty())
+            {
+                loaded.Dispose();
+                return null;
+            }
+
+            Mat? staleMat = null;
+            cacheLock.EnterWriteLock();
+            try
+            {
+                if (cache.TryGetValue(filePath, out var existing))
+                {
+                    if (existing.LastModified == lastWrite && existing.Mat != null && !existing.Mat.IsDisposed && !existing.Mat.Empty())
+                    {
+                        loaded.Dispose();
+                        return existing.Mat.Clone();
+                    }
+                    staleMat = existing.Mat;
+                }
+
+                cache[filePath] = (lastWrite, loaded.Clone());
+                return loaded;
+            }
+            finally
+            {
+                cacheLock.ExitWriteLock();
+                try { staleMat?.Dispose(); } catch { }
+            }
         }
         catch
         {
@@ -75,8 +132,16 @@ public partial class InspectionService
         }
     }
 
-    public InspectionResult Inspect(Mat image, VisionConfig config, DB.Services.IDbManagerService? dbManagerOverride = null)
+    private static Mat? GetCachedSurfaceCompareTemplate(string filePath)
+        => GetCachedGrayscaleMat(_surfaceCompareTemplateCache, _surfaceCompareTemplateCacheLock, filePath);
+
+    public InspectionResult Inspect(
+        Mat image,
+        VisionConfig config,
+        DB.Services.IDbManagerService? dbManagerOverride,
+        InspectionExecutionOptions? options)
     {
+        var effectiveOptions = options ?? InspectionExecutionOptions.Default;
         var effectiveDbManager = dbManagerOverride ?? _dbManager;
         if (image is null)
         {
@@ -97,7 +162,9 @@ public partial class InspectionService
 
         var matsToDispose = new List<Mat>();
         var matsLock = new object();
-        var maxConcurrentHeavyTools = Math.Clamp(config.MaxConcurrentHeavyTools, 1, Math.Max(1, Environment.ProcessorCount));
+        int maxConcurrentHeavyTools = effectiveOptions.MaxConcurrentHeavyToolsOverride is int heavyOverride && heavyOverride > 0
+            ? Math.Clamp(heavyOverride, 1, Math.Max(1, Environment.ProcessorCount))
+            : PerformanceSettings.Default.ResolveEffectiveMaxConcurrentHeavyTools(Environment.ProcessorCount, activeWorkers: 1, config.MaxConcurrentHeavyTools);
         using var heavyToolGate = new SemaphoreSlim(maxConcurrentHeavyTools, maxConcurrentHeavyTools);
         var flowDiagnostics = VisionDiagnostics.Begin("Inspection");
         // Bộ đếm thời gian chờ slot của các heavy tool (tường minh phần "chờ tool").
@@ -250,7 +317,9 @@ public partial class InspectionService
 
                 return templateCache.GetOrAdd(templatePath, p =>
                 {
-                    var t = Cv2.ImRead(p, ImreadModes.Grayscale);
+                    var t = effectiveOptions.EnableStaticTemplateCache
+                        ? (GetCachedGrayscaleMat(_templateGrayCache, _templateGrayCacheLock, p) ?? new Mat())
+                        : Cv2.ImRead(p, ImreadModes.Grayscale);
                     lock (matsLock) matsToDispose.Add(t);
                     return t;
                 });
@@ -760,7 +829,8 @@ public partial class InspectionService
                 double angleDeg, 
                 SurfaceCompareDefinition def,
                 ImagePreprocessor preprocessor,
-                PreprocessSettings settings)
+                PreprocessSettings settings,
+                bool captureDebugImages = true)
             {
                 if (matBgrOrGray is null)
                 {
@@ -1193,9 +1263,12 @@ public partial class InspectionService
                     Cv2.BitwiseAnd(bw, mask, bw);
                 }
 
-                // Capture debug previews (Raw Diff)
+                // Capture debug previews (Raw Diff) — bỏ qua khi chạy liên tục để tiết kiệm chi phí encode PNG
                 byte[]? imgBin = null;
-                try { Cv2.ImEncode(".png", bw, out imgBin); } catch { }
+                if (captureDebugImages)
+                {
+                    try { Cv2.ImEncode(".png", bw, out imgBin); } catch { }
+                }
 
                 var k = Math.Max(1, def.MorphKernel);
                 if (k % 2 == 0) k += 1;
@@ -1266,13 +1339,16 @@ public partial class InspectionService
                 byte[]? imgTpl = null;
                 byte[]? imgCur = null;
                 byte[]? imgDif = null;
-                try
+                if (captureDebugImages)
                 {
-                    Cv2.ImEncode(".png", tplCrop, out imgTpl);
-                    Cv2.ImEncode(".png", testCrop, out imgCur);
-                    Cv2.ImEncode(".png", bw, out imgDif);      // Resulting diff after morphology
+                    try
+                    {
+                        Cv2.ImEncode(".png", tplCrop, out imgTpl);
+                        Cv2.ImEncode(".png", testCrop, out imgCur);
+                        Cv2.ImEncode(".png", bw, out imgDif);      // Resulting diff after morphology
+                    }
+                    catch { /* Ignore encoding errors */ }
                 }
-                catch { /* Ignore encoding errors */ }
 
                 return new SurfaceCompareResult(def.Name, defects.Count, maxFoundArea, defects, pass, imgTpl, imgCur, imgBin, imgDif);
             }
@@ -1771,7 +1847,7 @@ public partial class InspectionService
                 var originDefBase = config.Origin!;
                 var originDef = originDefBase;
                 var usedGuidedOrigin = false;
-                if (track.LastOriginPos is not null)
+                if (effectiveOptions.EnableTracking && track.LastOriginPos is not null)
                 {
                     var guide = ClampRoiToImage(WindowRoi(track.LastOriginPos.Value, guidedRadiusPx, originTempl.Width, originTempl.Height), originMat);
                     var shrunk = IntersectRoi(originDefBase.SearchRoi, guide);
@@ -1837,12 +1913,10 @@ public partial class InspectionService
                     originMatch.FeaturePoints);
                 
                 System.Diagnostics.Debug.WriteLine($"[ORIGIN INSPECT] Tool='{config.Origin.Name ?? "Origin"}', Pass={originPass}, Score={originMatch.Score:F4} (Thr={config.Origin.MatchScoreThreshold:F4}) | Pos_px=({originMatch.Position.X:F2}, {originMatch.Position.Y:F2}), PoseAngle={poseAngleDeg:F2}°, MatchAngle={templateAngleDeg:F2}°");
-                Console.WriteLine($"[ORIGIN INSPECT] Tool='{config.Origin.Name ?? "Origin"}', Pass={originPass}, Score={originMatch.Score:F4} (Thr={config.Origin.MatchScoreThreshold:F4}) | Pos_px=({originMatch.Position.X:F2}, {originMatch.Position.Y:F2}), PoseAngle={poseAngleDeg:F2}°, MatchAngle={templateAngleDeg:F2}°");
                 if (config.PixelsPerMm > 0 && Math.Abs(config.PixelsPerMm - 1.0) > 1e-6)
                 {
                     double pxMm = config.PixelsPerMm;
                     System.Diagnostics.Debug.WriteLine($"[ORIGIN INSPECT] Calibrated Pos_mm=({originMatch.Position.X / pxMm:F3}, {originMatch.Position.Y / pxMm:F3}) (Scale={pxMm:F4} px/mm)");
-                    Console.WriteLine($"[ORIGIN INSPECT] Calibrated Pos_mm=({originMatch.Position.X / pxMm:F3}, {originMatch.Position.Y / pxMm:F3}) (Scale={pxMm:F4} px/mm)");
                 }
 
                 result.Timings.OriginMs = (int)Math.Max(0, swTotal.ElapsedMilliseconds - tOrigin0);
@@ -1854,8 +1928,11 @@ public partial class InspectionService
                     PopulateOriginFailedResults(config, result);
                     result.Pass = false;
 
-                    ExecutePlcNodes(config, result, _plcManager);
-                    ExecuteDbNodes(config, result, effectiveDbManager, DbExecutionTiming.AfterFlow);
+                    if (!effectiveOptions.DeferPostFlowSideEffects)
+                    {
+                        ExecutePlcNodes(config, result, _plcManager);
+                        ExecuteDbNodes(config, result, effectiveDbManager, DbExecutionTiming.AfterFlow);
+                    }
                     ExecuteImageOutputs(config, result, image, GetNodeOutputImage, nodesById, edges);
 
                     result.Timings.ToolQueueWaitMs = TicksToMs(Interlocked.Read(ref toolWait.Ticks));
@@ -1913,7 +1990,7 @@ public partial class InspectionService
 
                     // Guided ROI (B): prioritize last known point position; otherwise use expected center from transformed SearchRoi.
                     Point2d center;
-                    if (track.LastPointPos.TryGetValue(p.Name, out var lastP))
+                    if (effectiveOptions.EnableTracking && track.LastPointPos.TryGetValue(p.Name, out var lastP))
                     {
                         center = lastP;
                     }
@@ -2180,8 +2257,6 @@ public partial class InspectionService
                 }))
                 .ToArray();
 
-            var tPointsQueued = swTotal.ElapsedMilliseconds;
-
             var lineTasks = (config.Lines ?? new List<LineToolDefinition>())
                 .Where(l => l is not null && !string.IsNullOrWhiteSpace(l.Name) && l.SearchRoi.Width > 0 && l.SearchRoi.Height > 0)
                 .Select(l => RunHeavyTool($"Line:{l.Name}", () =>
@@ -2192,8 +2267,6 @@ public partial class InspectionService
                     __sw.Stop(); result.Timings.NodeTimings[l.Name] = (int)__sw.ElapsedMilliseconds; return det with { Name = l.Name };
                 }))
                 .ToArray();
-
-            var tLinesQueued = swTotal.ElapsedMilliseconds;
 
             var blobTasks = (config.BlobDetections ?? new List<BlobDetectionDefinition>())
                 .Where(b => b is not null && !string.IsNullOrWhiteSpace(b.Name) && b.InspectRoi.Width > 0 && b.InspectRoi.Height > 0)
@@ -2311,15 +2384,13 @@ public partial class InspectionService
                 }))
                 .ToArray();
 
-            var tBlobsQueued = swTotal.ElapsedMilliseconds;
-
                 var surfaceCompareTasks = (config.SurfaceCompares ?? new List<SurfaceCompareDefinition>())
                     .Where(sc => sc is not null && !string.IsNullOrWhiteSpace(sc.Name) && sc.InspectRoi.Width > 0 && sc.InspectRoi.Height > 0)
                     .Select(sc => RunHeavyTool($"SurfaceCompare:{sc.Name}", () =>
                     {
                         var __sw = System.Diagnostics.Stopwatch.StartNew();
                         var (matForSc, scSettings) = ResolveToolPreprocess("SurfaceCompare", sc.Name);
-                        var res = RunSurfaceCompare(matForSc, originTeach, originFound, angleDeg, sc, _preprocessor, scSettings ?? new PreprocessSettings());
+                        var res = RunSurfaceCompare(matForSc, originTeach, originFound, angleDeg, sc, _preprocessor, scSettings ?? new PreprocessSettings(), effectiveOptions.CaptureDebugImages);
                         __sw.Stop(); result.Timings.NodeTimings[sc.Name] = (int)__sw.ElapsedMilliseconds; return res;
                     }))
                     .ToArray();
@@ -2397,8 +2468,6 @@ public partial class InspectionService
                 }))
                 .ToArray();
 
-            var tScQueued = swTotal.ElapsedMilliseconds;
-
             var lpdTasks = (config.LinePairDetections ?? new List<LinePairDetectionDefinition>())
                 .Where(lpd => lpd is not null && !string.IsNullOrWhiteSpace(lpd.Name) && lpd.SearchRoi.Width > 0 && lpd.SearchRoi.Height > 0)
                 .Select(lpd => RunHeavyTool($"LinePair:{lpd.Name}", () =>
@@ -2442,8 +2511,6 @@ public partial class InspectionService
                 }))
                 .ToArray();
 
-            var tLpdQueued = swTotal.ElapsedMilliseconds;
-
             var caliperTasks = (config.Calipers ?? new List<CaliperDefinition>())
                 .Where(c => c is not null && !string.IsNullOrWhiteSpace(c.Name) && c.SearchRoi.Width > 0 && c.SearchRoi.Height > 0)
                 .Select(c => RunHeavyTool($"Caliper:{c.Name}", () =>
@@ -2456,20 +2523,6 @@ public partial class InspectionService
                 }))
                 .ToArray();
 
-            var tCalQueued = swTotal.ElapsedMilliseconds;
-
-            Task.WaitAll(pointTasks);
-            var tPointsDone = swTotal.ElapsedMilliseconds;
-
-            Task.WaitAll(lineTasks);
-            var tLinesDone = swTotal.ElapsedMilliseconds;
-
-            Task.WaitAll(blobTasks);
-            var tBlobsDone = swTotal.ElapsedMilliseconds;
-
-            Task.WaitAll(surfaceCompareTasks);
-            Task.WaitAll(contourCompareTasks);
-            var tScDone = swTotal.ElapsedMilliseconds;
             static EdgePairDetectResult DetectEdgePair(Mat matBgrOrGray, Roi roiTeach, EdgePairDetectDefinition def, double pixelsPerMm, Point2d originTeach, Point2d originFound, double angleDeg, double pixelsPerMmX = 0, double pixelsPerMmY = 0)
             {
                 if (matBgrOrGray is null || roiTeach.Width <= 0 || roiTeach.Height <= 0)
@@ -3558,7 +3611,7 @@ public partial class InspectionService
             && result.Conditions.All(x => x.Pass)
             && (result.Defects?.Defects?.Count ?? 0) == 0;
 
-            if (originPass)
+            if (effectiveOptions.EnableTracking && originPass)
             {
                 track.LastOriginPos = originMatch.Position;
                 track.LastAngleDeg = poseAngleDeg;
@@ -3572,9 +3625,11 @@ public partial class InspectionService
                 }
             }
 
-            ExecutePlcNodes(config, result, _plcManager);
-
-            ExecuteDbNodes(config, result, effectiveDbManager, DbExecutionTiming.AfterFlow);
+            if (!effectiveOptions.DeferPostFlowSideEffects)
+            {
+                ExecutePlcNodes(config, result, _plcManager);
+                ExecuteDbNodes(config, result, effectiveDbManager, DbExecutionTiming.AfterFlow);
+            }
 
             ExecuteImageOutputs(config, result, image, GetNodeOutputImage, nodesById, edges);
 

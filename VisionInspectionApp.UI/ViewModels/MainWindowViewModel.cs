@@ -185,6 +185,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OpenLicenseDialogCommand = new RelayCommand(ExecuteOpenLicenseDialog);
         OpenSystemConfigBackupCommand = new RelayCommand(OpenSystemConfigBackup);
         OpenDefaultJobTemplateSettingsCommand = new RelayCommand(OpenDefaultJobTemplateSettings);
+        OpenPerformanceSettingsCommand = new RelayCommand(OpenPerformanceSettings);
 
         if (_selectedTabIndex == 1)
         {
@@ -217,6 +218,24 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public ICommand OpenLicenseDialogCommand { get; }
     public ICommand OpenSystemConfigBackupCommand { get; }
     public ICommand OpenDefaultJobTemplateSettingsCommand { get; }
+    public ICommand OpenPerformanceSettingsCommand { get; }
+
+    private void OpenPerformanceSettings()
+    {
+        var settingsService = _settingsService ?? (_serviceProvider?.GetService(typeof(GlobalAppSettingsService)) as GlobalAppSettingsService);
+        if (settingsService == null)
+        {
+            MessageBox.Show("Dịch vụ cài đặt ứng dụng chưa được khởi tạo.", "Lỗi", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        var viewModel = new PerformanceSettingsViewModel(settingsService);
+        var dialog = new Views.PerformanceSettingsWindow(viewModel)
+        {
+            Owner = System.Windows.Application.Current?.MainWindow
+        };
+        dialog.ShowDialog();
+    }
 
     private void OpenDefaultJobTemplateSettings()
     {

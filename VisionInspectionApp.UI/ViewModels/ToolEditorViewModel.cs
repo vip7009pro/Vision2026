@@ -28,28 +28,21 @@ namespace VisionInspectionApp.UI.ViewModels
     {
         [ObservableProperty]
         private bool _isDirty;
-
         [ObservableProperty]
         private bool _isToolboxColumnVisible = true;
-
         [ObservableProperty]
         private bool _isCanvasColumnVisible = true;
-
         [ObservableProperty]
         private bool _isDebugColumnVisible = true;
-
         public GridLength ToolboxColumnWidth => IsToolboxColumnVisible ? new GridLength(2.0, GridUnitType.Star) : new GridLength(0);
         public GridLength ToolboxSplitterWidth => IsToolboxColumnVisible ? new GridLength(4) : new GridLength(0);
         public double ToolboxColumnMinWidth => IsToolboxColumnVisible ? 220 : 0;
-
         public GridLength CanvasColumnWidth => IsCanvasColumnVisible ? new GridLength(3.5, GridUnitType.Star) : new GridLength(0);
         public GridLength CanvasSplitterWidth => IsCanvasColumnVisible ? new GridLength(4) : new GridLength(0);
         public double CanvasColumnMinWidth => IsCanvasColumnVisible ? 200 : 0;
-
         public GridLength PreviewColumnWidth => (IsRunningContinuous && !IsToolboxColumnVisible && !IsCanvasColumnVisible && IsDebugColumnVisible)
             ? new GridLength(1.0, GridUnitType.Star)
             : new GridLength(4.5, GridUnitType.Star);
-
         public GridLength DebugColumnWidth => IsDebugColumnVisible
             ? ((IsRunningContinuous && !IsToolboxColumnVisible && !IsCanvasColumnVisible)
                 ? new GridLength(1.0, GridUnitType.Star)
@@ -57,7 +50,6 @@ namespace VisionInspectionApp.UI.ViewModels
             : new GridLength(0);
         public GridLength DebugSplitterWidth => IsDebugColumnVisible ? new GridLength(4) : new GridLength(0);
         public double DebugColumnMinWidth => IsDebugColumnVisible ? 220 : 0;
-
         partial void OnIsToolboxColumnVisibleChanged(bool value)
         {
             OnPropertyChanged(nameof(ToolboxColumnWidth));
@@ -66,7 +58,6 @@ namespace VisionInspectionApp.UI.ViewModels
             OnPropertyChanged(nameof(PreviewColumnWidth));
             OnPropertyChanged(nameof(DebugColumnWidth));
         }
-
         partial void OnIsCanvasColumnVisibleChanged(bool value)
         {
             OnPropertyChanged(nameof(CanvasColumnWidth));
@@ -75,7 +66,6 @@ namespace VisionInspectionApp.UI.ViewModels
             OnPropertyChanged(nameof(PreviewColumnWidth));
             OnPropertyChanged(nameof(DebugColumnWidth));
         }
-
         partial void OnIsDebugColumnVisibleChanged(bool value)
         {
             OnPropertyChanged(nameof(DebugColumnWidth));
@@ -83,7 +73,6 @@ namespace VisionInspectionApp.UI.ViewModels
             OnPropertyChanged(nameof(DebugColumnMinWidth));
             OnPropertyChanged(nameof(PreviewColumnWidth));
         }
-
         // ==================== CACHE DỰNG LẠI PREVIEW ====================
         // Preview "Final" (toàn bộ Flow: ảnh + overlay tất cả tool) rất tốn kém trên ảnh 20MP
         // (clone ảnh + Global Preprocess + chạy nhận diện overlay cho mọi tool). Nó KHÔNG phụ thuộc
@@ -92,14 +81,12 @@ namespace VisionInspectionApp.UI.ViewModels
         private long _finalPreviewBuiltImageVersion = -1;
         private long _finalPreviewBuiltContentRevision = -1;
         private object? _finalPreviewBuiltRun;
-
         private void InvalidateFinalPreviewCache()
         {
             _finalPreviewBuiltImageVersion = -1;
             _finalPreviewBuiltContentRevision = -1;
             _finalPreviewBuiltRun = null;
         }
-
         [ObservableProperty]
         private string _statusBarText = "Ready.";
         public void ShowPortValueDialog(ToolGraphNodeViewModel node, string portName)
@@ -271,7 +258,6 @@ namespace VisionInspectionApp.UI.ViewModels
         public Application.Services.IInspectionLogService InspectionLogService => _inspectionLogService;
         public LightingControllerService? LightingControllerService => _lightingControllerService;
         public SharedImageContext SharedImageContext => _sharedImage;
-
         public ToolEditorViewModel()
         {
             UndoManager = new UndoRedoManager();
@@ -321,7 +307,6 @@ namespace VisionInspectionApp.UI.ViewModels
             ManualTriggerCommand = new RelayCommand(OnManualTriggerClicked);
             InitializeObjectCountingCommands();
         }
-
         public ToolEditorViewModel(IConfigService configService, ConfigStoreOptions storeOptions, SharedImageContext sharedImage, ImagePreprocessor preprocessor, LineDetector lineDetector, IInspectionService inspectionService, CameraService cameraService, IJobService jobService, UndoRedoManager undoManager, Application.PLC.Services.IPlcManagerService plcManagerService, Application.DB.Services.IDbManagerService dbManagerService, IRecentJobsService? recentJobsService = null, LightingControllerService? lightingControllerService = null, IServiceProvider? serviceProvider = null)
         {
             _serviceProvider = serviceProvider;
@@ -346,7 +331,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 (UndoCommand as RelayCommand)?.NotifyCanExecuteChanged();
                 (RedoCommand as RelayCommand)?.NotifyCanExecuteChanged();
             };
-
             _jobService = jobService;
             _recentJobsService = recentJobsService;
             _configService = configService;
@@ -407,7 +391,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 new ToolboxItemModel { Name = "ImageSource", Shortcut = "Ctrl+0", Category = "📷 Nguồn & Định Vị", Icon = "📷" },
                 new ToolboxItemModel { Name = "Origin", Shortcut = "Ctrl+8", Category = "📷 Nguồn & Định Vị", Icon = "🎯" },
                 new ToolboxItemModel { Name = "Preprocess", Shortcut = "Ctrl+1", Category = "📷 Nguồn & Định Vị", Icon = "⚙️" },
-
                 new ToolboxItemModel { Name = "Point", Category = "🔍 Phát Hiện & Tìm Kiếm", Icon = "📍" },
                 new ToolboxItemModel { Name = "Line", Category = "🔍 Phát Hiện & Tìm Kiếm", Icon = "📏" },
                 new ToolboxItemModel { Name = "Caliper", Shortcut = "Ctrl+2", Category = "🔍 Phát Hiện & Tìm Kiếm", Icon = "📐" },
@@ -422,7 +405,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 new ToolboxItemModel { Name = "Crop", Category = "🔍 Phát Hiện & Tìm Kiếm", Icon = "✂️" },
                 new ToolboxItemModel { Name = "ColorDiff", Shortcut = "Ctrl+7", Category = "🔍 Phát Hiện & Tìm Kiếm", Icon = "🎨" },
                 new ToolboxItemModel { Name = "ImgArithmetic", Category = "🔍 Phát Hiện & Tìm Kiếm", Icon = "🧮" },
-
                 new ToolboxItemModel { Name = "Distance", Category = "📐 Đo Đạc & Kích Thước", Icon = "↔️" },
                 new ToolboxItemModel { Name = "LineLineDistance", Category = "📐 Đo Đạc & Kích Thước", Icon = "⏸️" },
                 new ToolboxItemModel { Name = "PointLineDistance", Category = "📐 Đo Đạc & Kích Thước", Icon = "⏯️" },
@@ -430,15 +412,12 @@ namespace VisionInspectionApp.UI.ViewModels
                 new ToolboxItemModel { Name = "Angle", Category = "📐 Đo Đạc & Kích Thước", Icon = "∠" },
                 new ToolboxItemModel { Name = "Diameter", Category = "📐 Đo Đạc & Kích Thước", Icon = "⭕" },
                 new ToolboxItemModel { Name = "EdgePair", Category = "📐 Đo Đạc & Kích Thước", Icon = "⏸️" },
-
                 new ToolboxItemModel { Name = "Condition", Category = "🔀 Điều Kiện & Hiển Thị", Icon = "❓" },
                 new ToolboxItemModel { Name = "Text", Category = "🔀 Điều Kiện & Hiển Thị", Icon = "🔤" },
                 new ToolboxItemModel { Name = "ImageOutput", Category = "🔀 Điều Kiện & Hiển Thị", Icon = "🖼️" },
                 new ToolboxItemModel { Name = "ResultView", Category = "🔀 Điều Kiện & Hiển Thị", Icon = "📊" },
-
                 new ToolboxItemModel { Name = "PlcRead", Category = "🔌 Kết Nối PLC & CSDL", Icon = "📥" },
                 new ToolboxItemModel { Name = "PlcWrite", Category = "🔌 Kết Nối PLC & CSDL", Icon = "📤" },
-
                 new ToolboxItemModel { Name = "CreatePoint", Category = "🛠️ Tool Creation", Icon = "📍" },
                 new ToolboxItemModel { Name = "CreateLine", Category = "🛠️ Tool Creation", Icon = "📏" },
                 new ToolboxItemModel { Name = "CreateRect", Category = "🛠️ Tool Creation", Icon = "▭" },
@@ -450,9 +429,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 new ToolboxItemModel { Name = "ResultTransfer", Category = "🔌 Kết Nối PLC & CSDL", Icon = "🔄" },
                 new ToolboxItemModel { Name = "DbNode", Category = "🔌 Kết Nối PLC & CSDL", Icon = "🗄️" }
             };
-
             ToolboxItems = new ObservableCollection<string>(AllToolboxItems.Select(x => x.Name));
-
             ToolboxCollectionView = System.Windows.Data.CollectionViewSource.GetDefaultView(AllToolboxItems);
             ToolboxCollectionView.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription("Category"));
             ToolboxCollectionView.Filter = item =>
@@ -877,33 +854,28 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 return;
             }
-
             using var rawSnap = _sharedImage.GetSnapshot();
             using var snap = rawSnap ?? new Mat();
             if (snap.Empty())
             {
                 return;
             }
-
             var sc = _config.SurfaceCompares.FirstOrDefault(x => string.Equals(x.Name, surfaceCompareName, StringComparison.OrdinalIgnoreCase));
             if (sc is null)
             {
                 return;
             }
-
             var targetRoi = cropRoi ?? roi;
             if (targetRoi.Width <= 0 || targetRoi.Height <= 0)
             {
                 return;
             }
-
             var toolNode = Nodes.FirstOrDefault(n => string.Equals(n.Type, "SurfaceCompare", StringComparison.OrdinalIgnoreCase) && string.Equals(n.RefName, surfaceCompareName, StringComparison.OrdinalIgnoreCase));
             using var processedMat = toolNode != null ? ResolveToolImageForPreview(snap, toolNode) : snap.Clone();
             if (processedMat.Empty())
             {
                 return;
             }
-
             GetOriginPose(out var originTeach, out var originFound, out var originAngleDeg);
             using var crop = cropRoi != null
                 ? Geometry2D.ExtractStraightRoi(processedMat, cropRoi, default, default, 0, out _)
@@ -912,49 +884,37 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 return;
             }
-
             using var gray = crop.Channels() == 1 ? crop.Clone() : crop.CvtColor(ColorConversionCodes.BGR2GRAY);
-
             var templateDir = Path.Combine(CurrentTempWorkingDir ?? Path.Combine(Path.GetFullPath(_storeOptions.ConfigRootDirectory), ProductCode), "templates");
             Directory.CreateDirectory(templateDir);
             var fileName = Path.Combine(templateDir, $"{surfaceCompareName.ToLowerInvariant()}_sc.png");
-
             Cv2.ImWrite(fileName, gray);
             sc.TemplateImageFile = fileName;
             InspectionService.ClearSurfaceCompareTemplateCache(fileName);
             RequestAutoSave();
         }
-
         private void TrySaveContourCompareTemplateImage(string contourCompareName, Roi roi, Roi? cropRoi = null)
         {
             if (_config is null) return;
-
             using var rawSnap = _sharedImage.GetSnapshot();
             using var snap = rawSnap ?? new Mat();
             if (snap.Empty()) return;
-
             var cc = _config.ContourCompares.FirstOrDefault(x => string.Equals(x.Name, contourCompareName, StringComparison.OrdinalIgnoreCase));
             if (cc is null) return;
-
             var targetRoi = cropRoi ?? roi;
             if (targetRoi.Width <= 0 || targetRoi.Height <= 0) return;
-
             var toolNode = Nodes.FirstOrDefault(n => string.Equals(n.Type, "ContourCompare", StringComparison.OrdinalIgnoreCase) && string.Equals(n.RefName, contourCompareName, StringComparison.OrdinalIgnoreCase));
             using var processedMat = toolNode != null ? ResolveToolImageForPreview(snap, toolNode) : snap.Clone();
             if (processedMat.Empty()) return;
-
             GetOriginPose(out var originTeach, out var originFound, out var originAngleDeg);
             using var crop = cropRoi != null
                 ? Geometry2D.ExtractStraightRoi(processedMat, cropRoi, default, default, 0, out _)
                 : Geometry2D.ExtractStraightRoi(processedMat, targetRoi, originTeach, originFound, originAngleDeg, out _);
             if (crop.Empty() || crop.Width <= 0 || crop.Height <= 0) return;
-
             using var gray = crop.Channels() == 1 ? crop.Clone() : crop.CvtColor(ColorConversionCodes.BGR2GRAY);
-
             var templateDir = Path.Combine(CurrentTempWorkingDir ?? Path.Combine(Path.GetFullPath(_storeOptions.ConfigRootDirectory), ProductCode), "templates");
             Directory.CreateDirectory(templateDir);
             var fileName = Path.Combine(templateDir, $"{contourCompareName.ToLowerInvariant()}_contour.png");
-
             Cv2.ImWrite(fileName, gray);
             cc.TemplateImageFile = fileName;
             RequestAutoSave();
@@ -972,31 +932,25 @@ namespace VisionInspectionApp.UI.ViewModels
                 // 0. Nếu currentPath là đường dẫn file hợp lệ và tồn tại trên đĩa -> trả về ngay
                 if (!string.IsNullOrWhiteSpace(currentPath) && File.Exists(currentPath))
                     return Path.GetFullPath(currentPath);
-
                 // Tự động đảm bảo CurrentTempWorkingDir luôn tồn tại
                 EnsureCurrentTempWorkingDir();
-
                 if (!string.IsNullOrWhiteSpace(CurrentTempWorkingDir) && Directory.Exists(CurrentTempWorkingDir))
                 {
                     var templatesSubdir = Path.Combine(CurrentTempWorkingDir, "templates");
-
                     // Trích xuất tên file sạch (bỏ mọi đường dẫn tuyệt đối cũ nếu có trong json)
                     var cleanFileName = !string.IsNullOrWhiteSpace(currentPath) ? Path.GetFileName(currentPath) : fallbackName;
-
                     // 1. Tìm trong CurrentTempWorkingDir/templates/{cleanFileName}
                     if (!string.IsNullOrWhiteSpace(cleanFileName) && Directory.Exists(templatesSubdir))
                     {
                         var p1 = Path.Combine(templatesSubdir, cleanFileName);
                         if (File.Exists(p1)) return Path.GetFullPath(p1);
                     }
-
                     // 2. Tìm trong CurrentTempWorkingDir/{cleanFileName} (gốc zip)
                     if (!string.IsNullOrWhiteSpace(cleanFileName))
                     {
                         var p2 = Path.Combine(CurrentTempWorkingDir, cleanFileName);
                         if (File.Exists(p2)) return Path.GetFullPath(p2);
                     }
-
                     // 3. Nếu cleanFileName khác fallbackName, thử tìm fallbackName
                     if (!string.IsNullOrWhiteSpace(fallbackName))
                     {
@@ -1009,14 +963,12 @@ namespace VisionInspectionApp.UI.ViewModels
                         var p4 = Path.Combine(CurrentTempWorkingDir, fbClean);
                         if (File.Exists(p4)) return Path.GetFullPath(p4);
                     }
-
                     // 4. Tìm kiếm theo wildcard pattern trong CurrentTempWorkingDir/templates
                     if (!string.IsNullOrWhiteSpace(fallbackPattern) && Directory.Exists(templatesSubdir))
                     {
                         var matches = Directory.GetFiles(templatesSubdir, fallbackPattern);
                         if (matches.Length > 0) return Path.GetFullPath(matches[0]);
                     }
-
                     // 5. Tìm kiếm theo wildcard pattern trong CurrentTempWorkingDir
                     if (!string.IsNullOrWhiteSpace(fallbackPattern))
                     {
@@ -1024,14 +976,12 @@ namespace VisionInspectionApp.UI.ViewModels
                         if (matches.Length > 0) return Path.GetFullPath(matches[0]);
                     }
                 }
-
                 // 6. Fallback tìm kiếm trong thư mục ConfigRootDirectory / ProductCode (khi chưa đóng gói job)
                 if (!string.IsNullOrWhiteSpace(_storeOptions?.ConfigRootDirectory))
                 {
                     var cfgDir = Path.Combine(Path.GetFullPath(_storeOptions.ConfigRootDirectory), ProductCode ?? "");
                     var cfgTemplates = Path.Combine(cfgDir, "templates");
                     var cleanFileName = !string.IsNullOrWhiteSpace(currentPath) ? Path.GetFileName(currentPath) : fallbackName;
-
                     if (!string.IsNullOrWhiteSpace(cleanFileName) && Directory.Exists(cfgTemplates))
                     {
                         var pCfg1 = Path.Combine(cfgTemplates, cleanFileName);
@@ -1048,17 +998,14 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 System.Diagnostics.Debug.WriteLine($"[ResolveTemplatePath] Error resolving path: {ex.Message}");
             }
-
             return null;
         }
-
         private void EnsureTemplatePathsAbsolute(VisionConfig config)
         {
             if (config is null)
             {
                 return;
             }
-
             // Origin
             if (config.Origin != null)
             {
@@ -1068,7 +1015,6 @@ namespace VisionInspectionApp.UI.ViewModels
                     config.Origin.TemplateImageFile = resolved;
                 }
             }
-
             // Points
             if (config.Points != null)
             {
@@ -1084,7 +1030,6 @@ namespace VisionInspectionApp.UI.ViewModels
                     }
                 }
             }
-
             // SurfaceCompares
             if (config.SurfaceCompares != null)
             {
@@ -1100,7 +1045,6 @@ namespace VisionInspectionApp.UI.ViewModels
                     }
                 }
             }
-
             // ContourCompares
             if (config.ContourCompares != null)
             {
@@ -1124,22 +1068,18 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 return new OpenCvSharp.Mat();
             }
-
             var cx = roi.X + roi.Width / 2.0;
             var cy = roi.Y + roi.Height / 2.0;
-
             if (Math.Abs(roi.Angle) < 0.001)
             {
                 var rect = new OpenCvSharp.Rect(roi.X, roi.Y, roi.Width, roi.Height).Intersect(new OpenCvSharp.Rect(0, 0, source.Width, source.Height));
                 if (rect.Width <= 0 || rect.Height <= 0) return new OpenCvSharp.Mat();
                 return new OpenCvSharp.Mat(source, rect).Clone();
             }
-
             int diag = (int)Math.Ceiling(Math.Sqrt(roi.Width * roi.Width + roi.Height * roi.Height));
             var bbox = new OpenCvSharp.Rect((int)(cx - diag / 2.0), (int)(cy - diag / 2.0), diag, diag);
             var safeBbox = bbox.Intersect(new OpenCvSharp.Rect(0, 0, source.Width, source.Height));
             if (safeBbox.Width <= 0 || safeBbox.Height <= 0) return new OpenCvSharp.Mat();
-
             using var subSource = new OpenCvSharp.Mat(source, safeBbox);
             var centerInBbox = new OpenCvSharp.Point2f((float)(cx - safeBbox.X), (float)(cy - safeBbox.Y));
             
@@ -1150,13 +1090,11 @@ namespace VisionInspectionApp.UI.ViewModels
             M.Set(1, 2, M.Get<double>(1, 2) + ty);
             using var rotatedBbox = new OpenCvSharp.Mat();
             OpenCvSharp.Cv2.WarpAffine(subSource, rotatedBbox, M, new OpenCvSharp.Size(diag, diag), OpenCvSharp.InterpolationFlags.Linear, OpenCvSharp.BorderTypes.Replicate);
-
             var patch = new OpenCvSharp.Mat();
             var centerInDst = new OpenCvSharp.Point2f((float)(diag / 2.0), (float)(diag / 2.0));
             OpenCvSharp.Cv2.GetRectSubPix(rotatedBbox, new OpenCvSharp.Size(roi.Width, roi.Height), centerInDst, patch);
             return patch;
         }
-
         private void TrySaveTemplateImage(string name, Roi roi, bool isOrigin, string? pointName)
         {
             using var rawSnap = _sharedImage.GetSnapshot();
@@ -1178,20 +1116,17 @@ namespace VisionInspectionApp.UI.ViewModels
             }
             rawMat = toolNode != null ? ResolveToolImageForPreview(snap, toolNode) : _preprocessor.Run(snap, _config?.Preprocess ?? new PreprocessSettings());
             using var tempDisposeMat = rawMat;
-
             var workingDir = EnsureCurrentTempWorkingDir();
             var templateDir = Path.Combine(workingDir, "templates");
             Directory.CreateDirectory(templateDir);
             var safeName = name.Trim();
             var fileName = $"{safeName}.png";
             var fullPath = Path.Combine(templateDir, fileName);
-
             using var cropped = ExtractRoiPatch(rawMat, roi);
             if (cropped.Empty() || cropped.Width <= 0 || cropped.Height <= 0)
             {
                 return;
             }
-
             using var gray = cropped.Channels() == 1 ? cropped.Clone() : cropped.CvtColor(OpenCvSharp.ColorConversionCodes.BGR2GRAY);
             OpenCvSharp.Cv2.ImWrite(fullPath, gray);
             if (_config is null)
@@ -1225,14 +1160,13 @@ namespace VisionInspectionApp.UI.ViewModels
                     p.ShapeModel = ShapeModelTrainer.Train(gray);
                 }
             }
-
             VisionEngine.OriginMatcher.ClearCache();
+            Application.InspectionService.ClearTemplateGrayCache();
             VisionEngine.MvpShapeMatch2Engine.ClearCache();
         }
     
         [ObservableProperty]
         private string _productCode = "";
-
         private int _jobStopPoint = VisionConfig.DefaultStopPoint;
         public int JobStopPoint
         {
@@ -1250,7 +1184,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
             }
         }
-
         private int _jobStepSize = VisionConfig.DefaultStepSize;
         public int JobStepSize
         {
@@ -1272,28 +1205,21 @@ namespace VisionInspectionApp.UI.ViewModels
         private int _totalExecutionTimeMs = 0;
         [ObservableProperty]
         private string _captureButtonText = "Capture Camera";
-
         [ObservableProperty]
         private double _canvasPanX = 0.0;
-
         [ObservableProperty]
         private double _canvasPanY = 0.0;
-
         public event Action? RequestAutoFitGraph;
-
         public void TriggerAutoFitGraph()
         {
             RequestAutoFitGraph?.Invoke();
         }
-
         [ObservableProperty]
         private string _toolboxSearchText = string.Empty;
-
         partial void OnToolboxSearchTextChanged(string value)
         {
             ToolboxCollectionView?.Refresh();
         }
-
         public List<ToolboxItemModel> AllToolboxItems { get; }
         public System.ComponentModel.ICollectionView ToolboxCollectionView { get; }
         public ObservableCollection<string> ToolboxItems { get; }
@@ -1338,7 +1264,6 @@ namespace VisionInspectionApp.UI.ViewModels
         {
             SyncSelectedDbNode(SelectedNode);
             RefreshAutoTunePanelState();
-
             // 1. Cập nhật cờ hiển thị các Card công cụ trên ToolEditorView (để WPF ẩn/hiện đúng panel)
             OnPropertyChanged(nameof(IsPreprocessNode));
             OnPropertyChanged(nameof(IsLineNode));
@@ -1386,7 +1311,6 @@ namespace VisionInspectionApp.UI.ViewModels
             OnPropertyChanged(nameof(SelectedRunText));
             OnPropertyChanged(nameof(ShowRoisInSelectedPreview));
             OnPropertyChanged(nameof(ShowRoisInFinalPreview));
-
             // 2. Targeted Invalidation: Chỉ phát sự kiện thuộc tính chi tiết cho đúng công cụ đang được chọn,
             // triệt tiêu bão DataBinding và cách ly hoàn toàn Disk I/O UI Thread khỏi các công cụ khác.
             if (IsPreprocessNode)
@@ -1445,7 +1369,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(AutoEdgeMinConfidence));
                 OnPropertyChanged(nameof(AutoEdgeInvert));
             }
-
             if (IsOriginNode)
             {
                 RefreshOriginTemplatePreview();
@@ -1459,7 +1382,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(Origin_EdgeThresholdMax));
                 OnPropertyChanged(nameof(IsOriginShapePyramid));
             }
-
             if (IsPointNode)
             {
                 OnPropertyChanged(nameof(AvailablePointFindAlgorithms));
@@ -1479,7 +1401,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 SyncAvailablePointNames();
                 OnPropertyChanged(nameof(AvailablePointNames));
             }
-
             if (IsLineNode)
             {
                 SyncAvailableLineNames();
@@ -1490,7 +1411,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(Line_MinLineLength));
                 OnPropertyChanged(nameof(Line_MaxLineGap));
             }
-
             if (IsCaliperNode)
             {
                 if (SyncAvailableLineNames())
@@ -1506,7 +1426,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(Caliper_LastRunFound));
                 OnPropertyChanged(nameof(Caliper_LastRunAvgStrength));
             }
-
             if (IsLinePairDetectionNode)
             {
                 if (SyncAvailableLineNames())
@@ -1517,7 +1436,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(Lpd_MinLineLength));
                 OnPropertyChanged(nameof(Lpd_MaxLineGap));
             }
-
             if (IsEdgePairNode || IsEdgePairDetectNode)
             {
                 SyncAvailableLineNames();
@@ -1532,7 +1450,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(Epd_MinEdgeStrength));
                 OnPropertyChanged(nameof(Epd_MinEdgeSeparationPx));
             }
-
             if (IsCircleFinderNode || IsDiameterNode)
             {
                 OnPropertyChanged(nameof(AvailableCircleFindAlgorithms));
@@ -1557,7 +1474,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(AvailableCircleFinderNames));
                 OnPropertyChanged(nameof(Cf_NominalDiameter));
             }
-
             if (IsAnyDistanceNode)
             {
                 SyncAvailableDistanceRefNames();
@@ -1588,13 +1504,11 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(Distance_TolPlus));
                 OnPropertyChanged(nameof(Distance_TolMinus));
             }
-
             if (IsConditionNode)
             {
                 OnPropertyChanged(nameof(Condition_InputCount));
                 OnPropertyChanged(nameof(Condition_Expression));
             }
-
             if (IsTextNode)
             {
                 OnPropertyChanged(nameof(TextNode_Text));
@@ -1602,7 +1516,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(TextNode_Y));
                 OnPropertyChanged(nameof(TextNode_DefaultColor));
             }
-
             if (IsImageSourceNode)
             {
                 var curDef = SelectedImageSourceDef();
@@ -1643,7 +1556,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(ImageSource_PlcTriggerEdge));
                 OnPropertyChanged(nameof(ImageSource_EnableUndistort));
             }
-
             if (IsImageOutputNode)
             {
                 OnPropertyChanged(nameof(AvailableImageNodes));
@@ -1659,7 +1571,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(ImageOutput_OverlayScale));
                 OnPropertyChanged(nameof(ImageOutput_SaveCondition));
             }
-
             if (IsBlobDetectionNode)
             {
                 OnPropertyChanged(nameof(AvailableBlobPolarities));
@@ -1688,7 +1599,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(Blob_PassStatus));
                 OnPropertyChanged(nameof(Blob_PassColor));
             }
-
             if (IsSurfaceCompareNode)
             {
                 OnPropertyChanged(nameof(SurfaceCompare_DiffThreshold));
@@ -1712,7 +1622,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(SurfaceCompare_AutoAlignMaxShiftPx));
                 OnPropertyChanged(nameof(SurfaceCompare_AutoAlignMaxAngleDeg));
             }
-
             if (IsContourCompareNode)
             {
                 OnPropertyChanged(nameof(AvailableContourMatchMethods));
@@ -1731,17 +1640,14 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(ContourCompare_TemplateInfoText));
                 RefreshContourCompareTemplatePreview();
             }
-
             if (IsCodeDetectionNode)
             {
                 OnPropertyChanged(nameof(ShowCodeDetectionSection));
             }
-
             if (IsOcrNode)
             {
                 RaiseOcrPropertiesChanged();
             }
-
             if (IsCropNode)
             {
                 OnPropertyChanged(nameof(SelectedCrop));
@@ -1750,7 +1656,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(Crop_Width));
                 OnPropertyChanged(nameof(Crop_Height));
             }
-
             if (IsColorDiffNode)
             {
                 OnPropertyChanged(nameof(SelectedColorDiff));
@@ -1760,7 +1665,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(ColorDiff_RefB));
                 OnPropertyChanged(nameof(ColorDiff_MaxDeltaE));
             }
-
             if (IsImgArithmeticNode)
             {
                 OnPropertyChanged(nameof(AvailableImageNodes));
@@ -1770,7 +1674,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(ImgArithmetic_WeightB));
                 OnPropertyChanged(nameof(ImgArithmetic_Offset));
             }
-
             if (IsCreatePointNode)
             {
                 SyncAvailablePointNames();
@@ -1780,7 +1683,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(CreatePoint_Y));
                 OnPropertyChanged(nameof(CreatePoint_PointRef));
             }
-
             if (IsCreateLineNode)
             {
                 SyncAvailablePointNames();
@@ -1803,7 +1705,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(CreateLine_Angle));
                 OnPropertyChanged(nameof(CreateLine_Length));
             }
-
             if (IsCreateRectNode)
             {
                 SyncAvailablePointNames();
@@ -1817,7 +1718,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(CreateRect_Angle));
                 OnPropertyChanged(nameof(CreateRect_Anchor));
             }
-
             if (IsCreateCircleNode)
             {
                 SyncAvailablePointNames();
@@ -1834,7 +1734,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(CreateCircle_BoundaryX));
                 OnPropertyChanged(nameof(CreateCircle_BoundaryY));
             }
-
             if (IsAnyPlcNode)
             {
                 if (IsResultTransferNode)
@@ -1853,7 +1752,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(PlcNode_BatchTagListString));
                 OnPropertyChanged(nameof(PlcNode_BatchWriteValuesString));
             }
-
             if (IsObjectCountingNode)
             {
                 OnPropertyChanged(nameof(AvailableObjectCountingAlgorithms));
@@ -1881,20 +1779,16 @@ namespace VisionInspectionApp.UI.ViewModels
         public bool IsOriginNode => SelectedNode != null && string.Equals(SelectedNode.Type, "Origin", StringComparison.OrdinalIgnoreCase);
         public bool IsPointNode => string.Equals(SelectedNode?.Type, "Point", StringComparison.OrdinalIgnoreCase);
         public bool IsPointEdgePointAlgorithm => Point_Algorithm == PointFindAlgorithm.EdgePoint;
-
         public bool IsCropNode => string.Equals(SelectedNode?.Type, "Crop", StringComparison.OrdinalIgnoreCase);
         public bool IsColorDiffNode => string.Equals(SelectedNode?.Type, "ColorDiff", StringComparison.OrdinalIgnoreCase);
         public bool IsImgArithmeticNode => string.Equals(SelectedNode?.Type, "ImgArithmetic", StringComparison.OrdinalIgnoreCase);
-
         public ICommand OpenCalibrationDialogCommand { get; }
-
         private static VisionInspectionApp.UI.Views.CalibrationDialog? _calibrationDialogInstance;
         private static VisionInspectionApp.UI.Views.ChessboardCalibrationDialog? _chessboardCalibrationDialogInstance;
         private static Views.OQC.ProductAssignDialog? _productAssignDialogInstance;
         private static Views.InspectionLogWindow? _inspectionLogWindowInstance;
         private static InspectionLogViewModel? _inspectionLogWindowVm;
         private static Views.RollDefectMapWindow? _rollDefectMapWindowInstance;
-
         private void OpenCalibrationDialog()
         {
             if (_calibrationDialogInstance != null && _calibrationDialogInstance.IsLoaded)
@@ -1904,7 +1798,6 @@ namespace VisionInspectionApp.UI.ViewModels
                     _calibrationDialogInstance.WindowState = WindowState.Normal;
                 return;
             }
-
             var calibVm = new CalibrationViewModel(_configService, _storeOptions, _cameraService, _jobService);
             if (_config is not null)
             {
@@ -1914,14 +1807,12 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 calibVm.InitializeWithConfig(null, null, null);
             }
-
             var mainWin = System.Windows.Application.Current?.MainWindow;
             _calibrationDialogInstance = new VisionInspectionApp.UI.Views.CalibrationDialog
             {
                 DataContext = calibVm,
                 Owner = mainWin
             };
-
             _calibrationDialogInstance.Closed += async (s, e) =>
             {
                 _calibrationDialogInstance = null;
@@ -1930,7 +1821,6 @@ namespace VisionInspectionApp.UI.ViewModels
                     await calibVm.StopLiveStreamAsync();
                 }
                 catch { }
-
                 if (calibVm.IsDirty && _config is not null)
                 {
                     OnPropertyChanged(nameof(PixelsPerMm));
@@ -1938,12 +1828,9 @@ namespace VisionInspectionApp.UI.ViewModels
                     RefreshPreviews();
                 }
             };
-
             _calibrationDialogInstance.Show();
         }
-
         public ICommand OpenChessboardCalibrationDialogCommand { get; }
-
         private void OpenChessboardCalibrationDialog()
         {
             if (_chessboardCalibrationDialogInstance != null && _chessboardCalibrationDialogInstance.IsLoaded)
@@ -1953,17 +1840,14 @@ namespace VisionInspectionApp.UI.ViewModels
                     _chessboardCalibrationDialogInstance.WindowState = WindowState.Normal;
                 return;
             }
-
             var vm = new ChessboardCalibrationViewModel(_cameraService);
             vm.Initialize(_config);
-
             var mainWin = System.Windows.Application.Current?.MainWindow;
             _chessboardCalibrationDialogInstance = new VisionInspectionApp.UI.Views.ChessboardCalibrationDialog
             {
                 DataContext = vm,
                 Owner = mainWin
             };
-
             _chessboardCalibrationDialogInstance.Closed += async (s, e) =>
             {
                 _chessboardCalibrationDialogInstance = null;
@@ -1972,7 +1856,6 @@ namespace VisionInspectionApp.UI.ViewModels
                     await vm.StopLiveStreamAsync();
                 }
                 catch { }
-
                 if (vm.IsDirty && _config is not null)
                 {
                     OnPropertyChanged(nameof(PixelsPerMm));
@@ -1980,19 +1863,15 @@ namespace VisionInspectionApp.UI.ViewModels
                     RefreshPreviews();
                 }
             };
-
             _chessboardCalibrationDialogInstance.Show();
         }
-
         public IRelayCommand OpenProductAssignDialogCommand { get; }
         public IRelayCommand OpenJobManagerWindowCommand { get; }
         public IAsyncRelayCommand ImageSource_FetchUrlImageCommand { get; }
         public IRelayCommand ImageSource_OpenJobManagerCommand { get; }
         public IRelayCommand OpenRollDefectMapCommand { get; }
         public IRelayCommand OpenInspectionLogCommand { get; }
-
         private static Views.OQC.JobManagerWindow? _jobManagerWindowInstance;
-
         public void OpenJobManagerWindow()
         {
             try
@@ -2004,12 +1883,10 @@ namespace VisionInspectionApp.UI.ViewModels
                         _jobManagerWindowInstance.WindowState = WindowState.Normal;
                     return;
                 }
-
                 var mainVm = System.Windows.Application.Current?.MainWindow?.DataContext as MainWindowViewModel;
                 var oqcVm = _serviceProvider?.GetService(typeof(OqcScannerViewModel)) as OqcScannerViewModel ?? mainVm?.OqcScanner;
                 var oqcService = (_serviceProvider?.GetService(typeof(IOqcScannerService)) as IOqcScannerService) ?? new OqcScannerService();
                 var dbManager = _dbManagerService ?? new Application.DB.Services.DbManagerService();
-
                 var jobVm = new JobManagerViewModel(
                     oqcService,
                     dbManager,
@@ -2020,7 +1897,6 @@ namespace VisionInspectionApp.UI.ViewModels
                     mainVm ?? (_serviceProvider?.GetService(typeof(MainWindowViewModel)) as MainWindowViewModel)!,
                     _jobService
                 );
-
                 var mainWin = System.Windows.Application.Current?.Windows.OfType<MainWindow>().FirstOrDefault()
                               ?? System.Windows.Application.Current?.MainWindow;
                 _jobManagerWindowInstance = new Views.OQC.JobManagerWindow(jobVm);
@@ -2036,7 +1912,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 System.Windows.MessageBox.Show($"Lỗi mở cửa sổ Quản Lý Job: {ex.Message}", "Lỗi", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             }
         }
-
         private void OpenProductAssignDialog()
         {
             try
@@ -2048,13 +1923,11 @@ namespace VisionInspectionApp.UI.ViewModels
                         _productAssignDialogInstance.WindowState = WindowState.Normal;
                     return;
                 }
-
                 var oqcVm = _serviceProvider?.GetService(typeof(OqcScannerViewModel)) as OqcScannerViewModel;
                 if (oqcVm == null && System.Windows.Application.Current?.MainWindow?.DataContext is MainWindowViewModel mainVm)
                 {
                     oqcVm = mainVm.OqcScanner;
                 }
-
                 if (oqcVm != null)
                 {
                     var mainWin = System.Windows.Application.Current?.MainWindow;
@@ -2076,7 +1949,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 System.Windows.MessageBox.Show($"Lỗi mở hộp thoại Gán Mã Sản Phẩm: {ex.Message}", "Lỗi", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             }
         }
-
         private void OpenInspectionLog()
         {
             try
@@ -2086,7 +1958,6 @@ namespace VisionInspectionApp.UI.ViewModels
                     _inspectionLogWindowInstance.Activate();
                     if (_inspectionLogWindowInstance.WindowState == WindowState.Minimized)
                         _inspectionLogWindowInstance.WindowState = WindowState.Normal;
-
                     // ✅ FIX: Nạp lại danh sách phiên mỗi lần mở lại cửa sổ.
                     // Trước đây chỉ Activate() rồi return => phiên vừa chạy xong (sau khi bấm STOP)
                     // KHÔNG xuất hiện trong danh sách Lịch sử kiểm tra.
@@ -2096,7 +1967,6 @@ namespace VisionInspectionApp.UI.ViewModels
                     }
                     return;
                 }
-
                 var mainWin = System.Windows.Application.Current?.MainWindow;
                 var vm = new InspectionLogViewModel(_inspectionLogService);
                 _inspectionLogWindowVm = vm;
@@ -2116,7 +1986,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 System.Windows.MessageBox.Show($"Lỗi mở Lịch sử kiểm tra & CPK: {ex.Message}", "Lỗi", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             }
         }
-
         private void OpenRollDefectMap()
         {
             try
@@ -2128,7 +1997,6 @@ namespace VisionInspectionApp.UI.ViewModels
                         _rollDefectMapWindowInstance.WindowState = WindowState.Normal;
                     return;
                 }
-
                 var mainWin = System.Windows.Application.Current?.MainWindow;
                 var vm = new RollDefectMapViewModel(_rollDefectManager, _motionSyncService, _shiftRegisterTracker);
                 _rollDefectMapWindowInstance = new Views.RollDefectMapWindow(vm)
@@ -2143,21 +2011,17 @@ namespace VisionInspectionApp.UI.ViewModels
                 System.Windows.MessageBox.Show($"Lỗi mở Bản đồ khuyết tật cuộn: {ex.Message}", "Lỗi", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             }
         }
-
         private void ApplyIndustrialConfig(PlcIndustrialConfig? config)
         {
             if (config == null) return;
-
             if (config.Handshake != null)
             {
                 _handshakeStateMachine.ApplyConfig(config.Handshake);
             }
-
             if (config.Heartbeat != null)
             {
                 _plcHeartbeatWatchdog.ApplyConfig(config.Heartbeat);
             }
-
             if (config.Motion != null)
             {
                 _motionSyncService.PlcId = config.Motion.PlcId;
@@ -2168,7 +2032,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 _motionSyncService.NominalSpeedMpm = config.Motion.NominalSpeedMpm;
                 _motionSyncService.BaseExposureTimeUs = config.Motion.BaseExposureTimeUs;
             }
-
             if (config.ShiftRegister != null)
             {
                 _shiftRegisterTracker.PlcId = config.ShiftRegister.PlcId;
@@ -2179,7 +2042,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 _shiftRegisterTracker.IsEnabled = config.ShiftRegister.IsEnabled;
             }
         }
-
         public double PixelsPerMm
         {
             get => _config?.PixelsPerMm ?? 1.0;
@@ -2193,7 +2055,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
             }
         }
-
         // Crop Properties
         public CropDefinition? SelectedCrop => _config?.Crops?.FirstOrDefault(x => string.Equals(x.Name, SelectedNode?.RefName, StringComparison.OrdinalIgnoreCase));
         
@@ -2217,10 +2078,8 @@ namespace VisionInspectionApp.UI.ViewModels
             get => SelectedCrop?.CropRoi?.Height ?? 100;
             set { if (SelectedCrop?.CropRoi != null && SelectedCrop.CropRoi.Height != value) { SelectedCrop.CropRoi.Height = value; OnPropertyChanged(); IsDirty = true; RefreshPreviews(); } }
         }
-
         // ColorDiff Properties
         public ColorDiffDefinition? SelectedColorDiff => _config?.ColorDiffs?.FirstOrDefault(x => string.Equals(x.Name, SelectedNode?.RefName, StringComparison.OrdinalIgnoreCase));
-
         public bool ColorDiff_UseRefColor
         {
             get => SelectedColorDiff?.UseRefColor ?? true;
@@ -2246,10 +2105,8 @@ namespace VisionInspectionApp.UI.ViewModels
             get => SelectedColorDiff?.MaxDeltaE ?? 5.0;
             set { if (SelectedColorDiff != null && Math.Abs(SelectedColorDiff.MaxDeltaE - value) > 0.01) { SelectedColorDiff.MaxDeltaE = value; OnPropertyChanged(); IsDirty = true; RefreshPreviews(); } }
         }
-
         // ImgArithmetic Properties
         public ImgArithmeticDefinition? SelectedImgArithmetic => _config?.ImgArithmetics?.FirstOrDefault(x => string.Equals(x.Name, SelectedNode?.RefName, StringComparison.OrdinalIgnoreCase));
-
         public ImgArithmeticOp ImgArithmetic_Op
         {
             get => SelectedImgArithmetic?.Op ?? ImgArithmeticOp.ADD;
@@ -2270,7 +2127,6 @@ namespace VisionInspectionApp.UI.ViewModels
             get => SelectedImgArithmetic?.Offset ?? 0.0;
             set { if (SelectedImgArithmetic != null && Math.Abs(SelectedImgArithmetic.Offset - value) > 0.01) { SelectedImgArithmetic.Offset = value; OnPropertyChanged(); IsDirty = true; RefreshPreviews(); } }
         }
-
         public ObservableCollection<ImgArithmeticOp> AvailableImgArithmeticOps { get; } = new()
         {
             ImgArithmeticOp.ADD,
@@ -2282,21 +2138,17 @@ namespace VisionInspectionApp.UI.ViewModels
             ImgArithmeticOp.BIT_XOR,
             ImgArithmeticOp.BIT_NOT
         };
-
         public string ImgArithmetic_ImageSourceRefA
         {
             get => SelectedImgArithmetic?.ImageSourceRefA ?? string.Empty;
             set { if (SelectedImgArithmetic != null && SelectedImgArithmetic.ImageSourceRefA != value) { SelectedImgArithmetic.ImageSourceRefA = value; OnPropertyChanged(); IsDirty = true; RefreshPreviews(); } }
         }
-
         public string ImgArithmetic_ImageSourceRefB
         {
             get => SelectedImgArithmetic?.ImageSourceRefB ?? string.Empty;
             set { if (SelectedImgArithmetic != null && SelectedImgArithmetic.ImageSourceRefB != value) { SelectedImgArithmetic.ImageSourceRefB = value; OnPropertyChanged(); IsDirty = true; RefreshPreviews(); } }
         }
-
         public ICommand ColorDiff_TeachRefColorCommand { get; }
-
         private void ColorDiff_TeachRefColor()
         {
             if (_config is null || SelectedColorDiff is null)
@@ -2304,7 +2156,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 System.Windows.MessageBox.Show("Vui lòng chọn 1 Node ColorDiff trước khi lấy màu mẫu.", "Thông báo", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
                 return;
             }
-
             using var rawSnap = _sharedImage.GetSnapshot();
             using var snap = rawSnap ?? new OpenCvSharp.Mat();
             if (snap.Empty())
@@ -2312,21 +2163,18 @@ namespace VisionInspectionApp.UI.ViewModels
                 System.Windows.MessageBox.Show("Chưa có ảnh đầu vào để lấy mẫu màu. Vui lòng bấm Run Once hoặc nạp ảnh.", "Thông báo", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
                 return;
             }
-
             using var inputMat = ResolveToolImageForPreview(snap, SelectedNode!);
             if (inputMat.Empty())
             {
                 System.Windows.MessageBox.Show("Không thể lấy ảnh đầu vào cho Node ColorDiff.", "Lỗi", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
                 return;
             }
-
             var roi = SelectedColorDiff.InspectRoi;
             if (roi == null || roi.Width <= 0 || roi.Height <= 0)
             {
                 roi = new Roi { X = 50, Y = 50, Width = 150, Height = 150 };
                 SelectedColorDiff.InspectRoi = roi;
             }
-
             // Transform ROI according to current Origin match pose on the active image (symmetric with Inspection pipeline)
             var originTeach = new OpenCvSharp.Point2d(_config.Origin.WorldPosition.X, _config.Origin.WorldPosition.Y);
             if (originTeach.X == 0 && originTeach.Y == 0 && _config.Origin.TemplateRoi.Width > 0)
@@ -2337,19 +2185,15 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 originTeach = new OpenCvSharp.Point2d(_config.Origin.SearchRoi.X + _config.Origin.SearchRoi.Width / 2.0, _config.Origin.SearchRoi.Y + _config.Origin.SearchRoi.Height / 2.0);
             }
-
             OpenCvSharp.Point2d originFound = originTeach;
             double angleDeg = 0.0;
-
             if (_lastRun?.Origin != null && _lastRun.Origin.Pass && (_lastRun.Origin.Position.X != 0 || _lastRun.Origin.Position.Y != 0))
             {
                 originFound = new OpenCvSharp.Point2d(_lastRun.Origin.Position.X, _lastRun.Origin.Position.Y);
                 angleDeg = _lastRun.Origin.AngleDeg;
             }
-
             var centerTeach = new OpenCvSharp.Point2d(roi.X + roi.Width / 2.0, roi.Y + roi.Height / 2.0);
             var centerFound = TransformPose(centerTeach, originTeach, originFound, angleDeg);
-
             var sampleRoi = new Roi
             {
                 X = (int)Math.Round(centerFound.X - roi.Width / 2.0),
@@ -2358,24 +2202,19 @@ namespace VisionInspectionApp.UI.ViewModels
                 Height = roi.Height,
                 Angle = Math.Round(roi.Angle + angleDeg, 1)
             };
-
             var (l, a, b) = ColorDiffProcessor.GetMeanLab(inputMat, sampleRoi);
-
             SelectedColorDiff.RefL = Math.Round(l, 2);
             SelectedColorDiff.RefA = Math.Round(a, 2);
             SelectedColorDiff.RefB = Math.Round(b, 2);
             SelectedColorDiff.UseRefColor = true;
-
             OnPropertyChanged(nameof(ColorDiff_RefL));
             OnPropertyChanged(nameof(ColorDiff_RefA));
             OnPropertyChanged(nameof(ColorDiff_RefB));
             OnPropertyChanged(nameof(ColorDiff_UseRefColor));
             IsDirty = true;
             RefreshPreviews();
-
             System.Windows.MessageBox.Show($"Đã lấy màu mẫu thành công từ vùng ROI!\r\n\r\nCIELab Ref Values:\r\nL = {l:F2}\r\na = {a:F2}\r\nb = {b:F2}", "Lấy Mẫu Màu Thành Công", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
         }
-
         private (OpenCvSharp.Point2d Center, double AngleDeg) GetCurrentPointPatternCenterAndAngle(PointDefinition p)
         {
             var teachCenter = new OpenCvSharp.Point2d(p.TemplateRoi.X + p.TemplateRoi.Width / 2.0, p.TemplateRoi.Y + p.TemplateRoi.Height / 2.0);
@@ -2383,7 +2222,6 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 return (teachCenter, p.TemplateRoi.Angle);
             }
-
             if (_lastRun?.Points is not null)
             {
                 var matchRes = _lastRun.Points.FirstOrDefault(x => string.Equals(x.Name, p.Name, StringComparison.OrdinalIgnoreCase));
@@ -2393,7 +2231,6 @@ namespace VisionInspectionApp.UI.ViewModels
                     return (matchCenter, matchRes.AngleDeg);
                 }
             }
-
             if (_lastRun?.Origin is not null && _config.Origin is not null)
             {
                 var originTeach = new OpenCvSharp.Point2d(_config.Origin.WorldPosition.X, _config.Origin.WorldPosition.Y);
@@ -2411,7 +2248,6 @@ namespace VisionInspectionApp.UI.ViewModels
                     return (new OpenCvSharp.Point2d(rotX, rotY), angleDeg + p.TemplateRoi.Angle);
                 }
             }
-
             return (teachCenter, p.TemplateRoi.Angle);
         }
     
@@ -2612,7 +2448,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 RequestAutoSave();
             }
         }
-
         public string Cdt_ExpectedText
         {
             get => SelectedCodeDetectionDef()?.ExpectedText ?? string.Empty;
@@ -2676,7 +2511,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 var s = GetActivePreprocessSettingsForUi();
                 return s?.UseGray ?? true;
             }
-
             set
             {
                 var s = GetActivePreprocessSettingsForUi();
@@ -2689,7 +2523,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public bool UseGaussianBlur
         {
             get
@@ -2697,7 +2530,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 var s = GetActivePreprocessSettingsForUi();
                 return s?.UseGaussianBlur ?? false;
             }
-
             set
             {
                 var s = GetActivePreprocessSettingsForUi();
@@ -2710,7 +2542,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public int BlurKernel
         {
             get
@@ -2718,7 +2549,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 var s = GetActivePreprocessSettingsForUi();
                 return s?.BlurKernel ?? 3;
             }
-
             set
             {
                 var s = GetActivePreprocessSettingsForUi();
@@ -2731,7 +2561,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public bool UseThreshold
         {
             get
@@ -2739,7 +2568,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 var s = GetActivePreprocessSettingsForUi();
                 return s?.UseThreshold ?? false;
             }
-
             set
             {
                 var s = GetActivePreprocessSettingsForUi();
@@ -2752,7 +2580,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public int ThresholdValue
         {
             get => GetActivePreprocessSettingsForUi()?.ThresholdValue ?? 128;
@@ -2766,9 +2593,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(ThresholdLow));
             }
         }
-
         public IEnumerable<PreprocessThresholdType> AvailableThresholdTypes => Enum.GetValues<PreprocessThresholdType>();
-
         public PreprocessThresholdType ThresholdType
         {
             get => GetActivePreprocessSettingsForUi()?.ThresholdType ?? PreprocessThresholdType.Binary;
@@ -2786,13 +2611,11 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(IsThresholdSauvola));
             }
         }
-
         public bool IsThresholdBinary => ThresholdType == PreprocessThresholdType.Binary;
         public bool IsThresholdLocal => ThresholdType == PreprocessThresholdType.Local;
         public bool IsThresholdOtsu => ThresholdType == PreprocessThresholdType.Otsu;
         public bool IsThresholdTriangle => ThresholdType == PreprocessThresholdType.Triangle;
         public bool IsThresholdSauvola => ThresholdType == PreprocessThresholdType.Sauvola;
-
         public int ThresholdLow
         {
             get => GetActivePreprocessSettingsForUi()?.ThresholdLow ?? 128;
@@ -2806,7 +2629,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(ThresholdValue));
             }
         }
-
         public int ThresholdHigh
         {
             get => GetActivePreprocessSettingsForUi()?.ThresholdHigh ?? 255;
@@ -2819,7 +2641,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public bool InvertBinary
         {
             get => GetActivePreprocessSettingsForUi()?.InvertBinary ?? false;
@@ -2832,7 +2653,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public int MaskWidth
         {
             get => GetActivePreprocessSettingsForUi()?.MaskWidth ?? 11;
@@ -2845,7 +2665,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public int MaskHeight
         {
             get => GetActivePreprocessSettingsForUi()?.MaskHeight ?? 11;
@@ -2858,7 +2677,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public double LocalOffset
         {
             get => GetActivePreprocessSettingsForUi()?.LocalOffset ?? 10.0;
@@ -2871,7 +2689,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public bool InvertLocal
         {
             get => GetActivePreprocessSettingsForUi()?.InvertLocal ?? false;
@@ -2884,7 +2701,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public bool UseCanny
         {
             get
@@ -2968,7 +2784,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         // --- Sauvola Threshold Parameters ---
         public double SauvolaK
         {
@@ -2982,7 +2797,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public double SauvolaR
         {
             get => GetActivePreprocessSettingsForUi()?.SauvolaR ?? 128.0;
@@ -2995,11 +2809,9 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         // --- Morphology Extended ---
         public IEnumerable<PreprocessMorphShape> AvailableMorphShapes => Enum.GetValues<PreprocessMorphShape>();
         public IEnumerable<PreprocessMorphType> AvailableMorphTypes => Enum.GetValues<PreprocessMorphType>();
-
         public PreprocessMorphShape MorphShape
         {
             get => GetActivePreprocessSettingsForUi()?.MorphShape ?? PreprocessMorphShape.Rect;
@@ -3012,7 +2824,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public PreprocessMorphType MorphType
         {
             get => GetActivePreprocessSettingsForUi()?.MorphType ?? PreprocessMorphType.Close;
@@ -3025,7 +2836,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public int MorphKernelSize
         {
             get => GetActivePreprocessSettingsForUi()?.MorphKernelSize ?? 3;
@@ -3041,7 +2851,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public int MorphIterations
         {
             get => GetActivePreprocessSettingsForUi()?.MorphIterations ?? 1;
@@ -3054,7 +2863,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         // --- Noise Reduction (Denoising) ---
         public bool UseMedianBlur
         {
@@ -3068,7 +2876,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public int MedianKernel
         {
             get => GetActivePreprocessSettingsForUi()?.MedianKernel ?? 3;
@@ -3084,7 +2891,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public bool UseBilateralFilter
         {
             get => GetActivePreprocessSettingsForUi()?.UseBilateralFilter ?? false;
@@ -3097,7 +2903,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public int BilateralDiameter
         {
             get => GetActivePreprocessSettingsForUi()?.BilateralDiameter ?? 5;
@@ -3110,7 +2915,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public double BilateralSigmaColor
         {
             get => GetActivePreprocessSettingsForUi()?.BilateralSigmaColor ?? 50.0;
@@ -3123,7 +2927,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public double BilateralSigmaSpace
         {
             get => GetActivePreprocessSettingsForUi()?.BilateralSigmaSpace ?? 50.0;
@@ -3136,10 +2939,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         // --- Edge / Gradient ---
         public IEnumerable<PreprocessGradientType> AvailableGradientTypes => Enum.GetValues<PreprocessGradientType>();
-
         public PreprocessGradientType GradientType
         {
             get => GetActivePreprocessSettingsForUi()?.GradientType ?? PreprocessGradientType.None;
@@ -3153,9 +2954,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(IsGradientActive));
             }
         }
-
         public bool IsGradientActive => GradientType != PreprocessGradientType.None;
-
         public int GradientKernel
         {
             get => GetActivePreprocessSettingsForUi()?.GradientKernel ?? 3;
@@ -3171,7 +2970,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public double GradientScale
         {
             get => GetActivePreprocessSettingsForUi()?.GradientScale ?? 1.0;
@@ -3184,10 +2982,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         // --- Color Channel & Intensity / Contrast ---
         public IEnumerable<PreprocessColorChannel> AvailableColorChannels => Enum.GetValues<PreprocessColorChannel>();
-
         public PreprocessColorChannel ColorChannel
         {
             get => GetActivePreprocessSettingsForUi()?.ColorChannel ?? PreprocessColorChannel.All;
@@ -3200,7 +2996,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public bool InvertColors
         {
             get => GetActivePreprocessSettingsForUi()?.InvertColors ?? false;
@@ -3213,7 +3008,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public bool UseAutoContrast
         {
             get => GetActivePreprocessSettingsForUi()?.UseAutoContrast ?? false;
@@ -3226,7 +3020,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public bool UseGamma
         {
             get => GetActivePreprocessSettingsForUi()?.UseGamma ?? false;
@@ -3239,7 +3032,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public double GammaValue
         {
             get => GetActivePreprocessSettingsForUi()?.GammaValue ?? 1.0;
@@ -3252,10 +3044,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         // --- Auto Edge Mode ---
         public IEnumerable<AutoEdgeMethod> AvailableAutoEdgeMethods => Enum.GetValues<AutoEdgeMethod>();
-
         public bool UseAutoEdge
         {
             get => GetActivePreprocessSettingsForUi()?.UseAutoEdge ?? false;
@@ -3268,7 +3058,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public AutoEdgeMethod AutoEdgeMethod
         {
             get => GetActivePreprocessSettingsForUi()?.AutoEdgeMethod ?? AutoEdgeMethod.Ensemble;
@@ -3281,7 +3070,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public double AutoEdgeMinConfidence
         {
             get => GetActivePreprocessSettingsForUi()?.AutoEdgeMinConfidence ?? 0.6;
@@ -3294,7 +3082,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public bool AutoEdgeInvert
         {
             get => GetActivePreprocessSettingsForUi()?.AutoEdgeInvert ?? false;
@@ -3307,9 +3094,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged();
             }
         }
-
         public IEnumerable<PreprocessMaskColor> AvailablePreprocessMaskColors => Enum.GetValues<PreprocessMaskColor>();
-
         public PreprocessMaskColor PreprocessMaskColor
         {
             get => GetActivePreprocessSettingsForUi()?.MaskColor ?? PreprocessMaskColor.Black;
@@ -3392,7 +3177,6 @@ namespace VisionInspectionApp.UI.ViewModels
         private readonly ObservableCollection<string> _availablePointNames = new();
         private readonly ObservableCollection<string> _availableDistanceRefNames = new();
         private readonly ObservableCollection<string> _availableLineNames = new();
-
         public ObservableCollection<string> AvailablePointNames
         {
             get
@@ -3401,7 +3185,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 return _availablePointNames;
             }
         }
-
         public ObservableCollection<string> AvailableDistanceRefNames
         {
             get
@@ -3410,7 +3193,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 return _availableDistanceRefNames;
             }
         }
-
         public ObservableCollection<string> AvailableLineNames
         {
             get
@@ -3419,7 +3201,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 return _availableLineNames;
             }
         }
-
         internal static bool IsLineSourceNodeType(string? type) =>
             string.Equals(type, "Line", StringComparison.OrdinalIgnoreCase)
             || string.Equals(type, "Caliper", StringComparison.OrdinalIgnoreCase)
@@ -3427,15 +3208,12 @@ namespace VisionInspectionApp.UI.ViewModels
             || string.Equals(type, "LinePairDetection", StringComparison.OrdinalIgnoreCase)
             || string.Equals(type, "LinePairDetect", StringComparison.OrdinalIgnoreCase)
             || string.Equals(type, "EdgePairDetect", StringComparison.OrdinalIgnoreCase);
-
         internal string? ResolveCanonicalLineName(string? name) =>
             ResolveCanonicalOptionName(_availableLineNames, SyncAvailableLineNames, name);
-
         private static string? ResolveCanonicalOptionName(ObservableCollection<string> options, Func<bool> syncAction, string? name)
         {
             if (string.IsNullOrWhiteSpace(name))
                 return name;
-
             syncAction();
             foreach (var item in options)
             {
@@ -3444,7 +3222,6 @@ namespace VisionInspectionApp.UI.ViewModels
             }
             return name;
         }
-
         private static bool SyncStringCollection(ObservableCollection<string> target, IReadOnlyList<string> desired)
         {
             if (target.Count == desired.Count)
@@ -3461,14 +3238,12 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (identical)
                     return false;
             }
-
             var desiredSet = new HashSet<string>(desired, StringComparer.Ordinal);
             for (var i = target.Count - 1; i >= 0; i--)
             {
                 if (!desiredSet.Contains(target[i]))
                     target.RemoveAt(i);
             }
-
             for (var i = 0; i < desired.Count; i++)
             {
                 var item = desired[i];
@@ -3488,10 +3263,8 @@ namespace VisionInspectionApp.UI.ViewModels
                     target.Add(item);
                 }
             }
-
             return true;
         }
-
         private bool SyncAvailablePointNames()
         {
             var items = new List<string>();
@@ -3501,7 +3274,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (!string.IsNullOrWhiteSpace(name) && seen.Add(name))
                     items.Add(name);
             }
-
             if (_config is not null)
             {
                 if (_config.Origin is not null)
@@ -3515,7 +3287,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (_config.BlobDetections is not null)
                     foreach (var bd in _config.BlobDetections) AddName(bd.Name);
             }
-
             foreach (var n in Nodes)
             {
                 if (string.Equals(n.Type, "Point", StringComparison.OrdinalIgnoreCase)
@@ -3526,10 +3297,8 @@ namespace VisionInspectionApp.UI.ViewModels
                     AddName(n.RefName);
                 }
             }
-
             return SyncStringCollection(_availablePointNames, items);
         }
-
         private bool SyncAvailableDistanceRefNames()
         {
             var items = new List<string>();
@@ -3539,7 +3308,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (!string.IsNullOrWhiteSpace(name) && seen.Add(name))
                     items.Add(name);
             }
-
             if (_config is not null)
             {
                 if (_config.Points is not null)
@@ -3549,7 +3317,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (_config.Diameters is not null)
                     foreach (var d in _config.Diameters) AddName(d.Name);
             }
-
             foreach (var n in Nodes)
             {
                 if (string.Equals(n.Type, "Point", StringComparison.OrdinalIgnoreCase)
@@ -3559,10 +3326,8 @@ namespace VisionInspectionApp.UI.ViewModels
                     AddName(n.RefName);
                 }
             }
-
             return SyncStringCollection(_availableDistanceRefNames, items);
         }
-
         private bool SyncAvailableLineNames()
         {
             var items = new List<string>();
@@ -3572,7 +3337,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (!string.IsNullOrWhiteSpace(name) && seen.Add(name))
                     items.Add(name);
             }
-
             if (_config is not null)
             {
                 if (_config.Lines is not null)
@@ -3586,16 +3350,13 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (_config.EdgePairDetections is not null)
                     foreach (var epd in _config.EdgePairDetections) AddName(epd.Name);
             }
-
             foreach (var n in Nodes)
             {
                 if (IsLineSourceNodeType(n.Type))
                     AddName(n.RefName);
             }
-
             return SyncStringCollection(_availableLineNames, items);
         }
-
         private void SyncAllAvailableReferenceNamesAndNotify()
         {
             if (SyncAvailablePointNames())
@@ -3605,7 +3366,6 @@ namespace VisionInspectionApp.UI.ViewModels
             if (SyncAvailableLineNames())
                 OnPropertyChanged(nameof(AvailableLineNames));
         }
-
         private void SyncInputEdgeForPort(
             string expectedNodeType,
             string port,
@@ -3618,7 +3378,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 return;
             if (!string.Equals(SelectedNode.Type, expectedNodeType, StringComparison.OrdinalIgnoreCase))
                 return;
-
             _syncingInputs = true;
             try
             {
@@ -3640,16 +3399,13 @@ namespace VisionInspectionApp.UI.ViewModels
                 _syncingInputs = false;
             }
         }
-
         private void SyncInputEdgeForDistancePort(string port, string? pointName) =>
             SyncInputEdgeForPort("Distance", port, pointName, n =>
                 string.Equals(n.Type, "Point", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(n.Type, "CircleFinder", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(n.Type, "Diameter", StringComparison.OrdinalIgnoreCase));
-
         private void SyncInputEdgeForLineLineDistancePort(string port, string? lineName) =>
             SyncInputEdgeForPort("LineLineDistance", port, lineName, n => IsLineSourceNodeType(n.Type));
-
         private void SyncInputEdgeForPointLineDistancePort(string port, string? refName) =>
             SyncInputEdgeForPort("PointLineDistance", port, refName, n =>
                 (string.Equals(port, "P1", StringComparison.OrdinalIgnoreCase)
@@ -3659,11 +3415,9 @@ namespace VisionInspectionApp.UI.ViewModels
                         || string.Equals(n.Type, "BlobDetection", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(n.Type, "Origin", StringComparison.OrdinalIgnoreCase)))
                 || (string.Equals(port, "L1", StringComparison.OrdinalIgnoreCase) && IsLineSourceNodeType(n.Type)));
-
         private void SyncInputEdgeForSegmentLineDistancePort(string port, string? lineName) =>
             SyncInputEdgeForPort("SegmentLineDistance", port, lineName, n =>
                 IsLineSourceNodeType(n.Type) || string.Equals(n.Type, "EdgePair", StringComparison.OrdinalIgnoreCase));
-
         public ObservableCollection<SegmentLineDistanceMode> AvailableSegmentLineDistanceModes { get; } = new ObservableCollection<SegmentLineDistanceMode>((SegmentLineDistanceMode[])Enum.GetValues(typeof(SegmentLineDistanceMode)));
         public ObservableCollection<SegmentLineExtensionMode> AvailableSegmentLineExtensionModes { get; } = new ObservableCollection<SegmentLineExtensionMode>((SegmentLineExtensionMode[])Enum.GetValues(typeof(SegmentLineExtensionMode)));
         public ObservableCollection<CaliperOrientation> AvailableCaliperOrientations { get; } = new ObservableCollection<CaliperOrientation>((CaliperOrientation[])Enum.GetValues(typeof(CaliperOrientation)));
@@ -3789,16 +3543,13 @@ namespace VisionInspectionApp.UI.ViewModels
                 prevY = y;
             }
         }
-
         public (Point2d Center, double AngleDeg) GetRoiPose(Roi roi)
         {
             if (roi.Width <= 0 || roi.Height <= 0)
             {
                 return (new Point2d(0, 0), 0);
             }
-
             var centerTeach = new Point2d(roi.X + roi.Width / 2.0, roi.Y + roi.Height / 2.0);
-
             if (_lastRun is not null && _config is not null && _lastRun.Origin is not null && (_lastRun.Origin.MatchRect.Width > 0 || _lastRun.Origin.Position.X != 0 || _lastRun.Origin.Position.Y != 0))
             {
                 var originTeach = new Point2d(_config.Origin.WorldPosition.X, _config.Origin.WorldPosition.Y);
@@ -3810,20 +3561,16 @@ namespace VisionInspectionApp.UI.ViewModels
                 {
                     originTeach = new Point2d(_config.Origin.SearchRoi.X + _config.Origin.SearchRoi.Width / 2.0, _config.Origin.SearchRoi.Y + _config.Origin.SearchRoi.Height / 2.0);
                 }
-
                 var mr = _lastRun.Origin.MatchRect;
                 var originFound = (mr.Width > 0 && mr.Height > 0)
                     ? new Point2d(mr.X + mr.Width / 2.0, mr.Y + mr.Height / 2.0)
                     : new Point2d(_lastRun.Origin.Position.X, _lastRun.Origin.Position.Y);
-
                 var oAngle = _lastRun.Origin.AngleDeg;
                 var centerFound = TransformPose(centerTeach, originTeach, originFound, oAngle);
                 return (centerFound, roi.Angle + oAngle);
             }
-
             return (centerTeach, roi.Angle);
         }
-
         private static void AddRadialCaliperStripsOverlay(
             List<OverlayItem> dst,
             Point2d center,
@@ -3839,7 +3586,6 @@ namespace VisionInspectionApp.UI.ViewModels
             stripCount = Math.Clamp(stripCount > 0 ? stripCount : 32, 4, 360);
             stripLength = Math.Max(5, stripLength > 0 ? stripLength : 40);
             stripWidth = Math.Max(1, stripWidth > 0 ? stripWidth : 10);
-
             var poseAngleRad = poseAngleDeg * Math.PI / 180.0;
             var startAngleRad = minAngleDeg * Math.PI / 180.0;
             var endAngleRad = maxAngleDeg * Math.PI / 180.0;
@@ -3847,11 +3593,9 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 endAngleRad = startAngleRad + 2.0 * Math.PI;
             }
-
             var angleStep = (endAngleRad - startAngleRad) / stripCount;
             var halfL = stripLength / 2.0;
             var halfW = stripWidth / 2.0;
-
             for (var i = 0; i < stripCount; i++)
             {
                 var angle = poseAngleRad + startAngleRad + (i + 0.5) * angleStep;
@@ -3859,22 +3603,16 @@ namespace VisionInspectionApp.UI.ViewModels
                 var uy = Math.Sin(angle);
                 var vx = -uy;
                 var vy = ux;
-
                 var rMin = nominalR - halfL;
                 var rMax = nominalR + halfL;
-
                 var p1x = center.X + rMin * ux - halfW * vx;
                 var p1y = center.Y + rMin * uy - halfW * vy;
-
                 var p2x = center.X + rMin * ux + halfW * vx;
                 var p2y = center.Y + rMin * uy + halfW * vy;
-
                 var p3x = center.X + rMax * ux + halfW * vx;
                 var p3y = center.Y + rMax * uy + halfW * vy;
-
                 var p4x = center.X + rMax * ux - halfW * vx;
                 var p4y = center.Y + rMax * uy - halfW * vy;
-
                 dst.Add(new OverlayLineItem { X1 = p1x, Y1 = p1y, X2 = p2x, Y2 = p2y, Stroke = stroke, StrokeThickness = 1.0 });
                 dst.Add(new OverlayLineItem { X1 = p2x, Y1 = p2y, X2 = p3x, Y2 = p3y, Stroke = stroke, StrokeThickness = 1.0 });
                 dst.Add(new OverlayLineItem { X1 = p3x, Y1 = p3y, X2 = p4x, Y2 = p4y, Stroke = stroke, StrokeThickness = 1.0 });
@@ -3941,7 +3679,6 @@ namespace VisionInspectionApp.UI.ViewModels
                     var d = _lastRun.PointToLineDistances.FirstOrDefault(x => string.Equals(x.Name, SelectedNode.RefName, StringComparison.OrdinalIgnoreCase));
                     return d?.Value;
                 }
-
                 if (string.Equals(SelectedNode.Type, "SegmentLineDistance", StringComparison.OrdinalIgnoreCase))
                 {
                     var d = _lastRun.SegmentLineDistances.FirstOrDefault(x => string.Equals(x.Name, SelectedNode.RefName, StringComparison.OrdinalIgnoreCase));
@@ -3999,7 +3736,6 @@ namespace VisionInspectionApp.UI.ViewModels
                     var d = _lastRun.CodeDetections.FirstOrDefault(x => string.Equals(x.Name, SelectedNode.RefName, StringComparison.OrdinalIgnoreCase));
                     return d?.Text;
                 }
-
                 if (string.Equals(SelectedNode.Type, "OCR", StringComparison.OrdinalIgnoreCase))
                 {
                     var d = _lastRun.Ocrs?.FirstOrDefault(x => string.Equals(x.Name, SelectedNode.RefName, StringComparison.OrdinalIgnoreCase));
@@ -4039,7 +3775,6 @@ namespace VisionInspectionApp.UI.ViewModels
                     var d = _lastRun.PointToLineDistances.FirstOrDefault(x => string.Equals(x.Name, SelectedNode.RefName, StringComparison.OrdinalIgnoreCase));
                     return d?.Pass;
                 }
-
                 if (string.Equals(SelectedNode.Type, "SegmentLineDistance", StringComparison.OrdinalIgnoreCase))
                 {
                     var d = _lastRun.SegmentLineDistances.FirstOrDefault(x => string.Equals(x.Name, SelectedNode.RefName, StringComparison.OrdinalIgnoreCase));
@@ -4081,13 +3816,11 @@ namespace VisionInspectionApp.UI.ViewModels
                     var d = _lastRun.Diameters.FirstOrDefault(x => string.Equals(x.Name, SelectedNode.RefName, StringComparison.OrdinalIgnoreCase));
                     return d?.Pass;
                 }
-
                 if (string.Equals(SelectedNode.Type, "CodeDetection", StringComparison.OrdinalIgnoreCase))
                 {
                     var d = _lastRun.CodeDetections?.FirstOrDefault(x => string.Equals(x.Name, SelectedNode.RefName, StringComparison.OrdinalIgnoreCase));
                     return d?.Pass;
                 }
-
                 if (string.Equals(SelectedNode.Type, "OCR", StringComparison.OrdinalIgnoreCase))
                 {
                     var d = _lastRun.Ocrs?.FirstOrDefault(x => string.Equals(x.Name, SelectedNode.RefName, StringComparison.OrdinalIgnoreCase));
@@ -4485,11 +4218,9 @@ namespace VisionInspectionApp.UI.ViewModels
     
             // 4. Đồng bộ ToolGraph để ToolGraph.Nodes mang RefName mới (tránh bị RemoveAll xóa mất)
             SyncToolGraphToConfig();
-
             // 5. Cập nhật biến previous và danh sách tham chiếu
             _selectedNodePrevRefName = newName;
             SyncAllAvailableReferenceNamesAndNotify();
-
             // 6. Yêu cầu tự động lưu và cập nhật UI
             RequestAutoSave();
         }
@@ -4534,7 +4265,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
                 return;
             }
-
             TotalExecutionTimeMs = _lastRun.Timings.TotalMs;
             foreach (var node in Nodes)
             {
@@ -4556,7 +4286,6 @@ namespace VisionInspectionApp.UI.ViewModels
                         string.Equals(kv.Key, node.RefName, StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(kv.Key, node.Type, StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(kv.Key, node.Id, StringComparison.OrdinalIgnoreCase));
-
                     if (!string.IsNullOrEmpty(matchedKv.Key))
                     {
                         node.ExecutionTimeMs = matchedKv.Value;
@@ -4566,7 +4295,6 @@ namespace VisionInspectionApp.UI.ViewModels
                         node.ExecutionTimeMs = 0;
                     }
                 }
-
                 node.ExecutionStatus = GraphNodeStatusEvaluator.Evaluate(node, _lastRun);
             }
         }
@@ -4583,10 +4311,8 @@ namespace VisionInspectionApp.UI.ViewModels
                     return;
                 }
             }
-
             CreateStarterGraph();
         }
-
         private void CreateStarterGraph()
         {
             ClearActiveGraph();
@@ -4603,9 +4329,7 @@ namespace VisionInspectionApp.UI.ViewModels
             CurrentJobFilePath = null;
             CurrentTempWorkingDir = null;
             OnPropertyChanged(nameof(PixelsPerMm));
-
             _config.ToolGraph ??= new ToolGraph();
-
             var camNode = new ToolGraphNodeViewModel
             {
                 Id = Guid.NewGuid().ToString("N"),
@@ -4618,7 +4342,6 @@ namespace VisionInspectionApp.UI.ViewModels
             Nodes.Add(camNode);
             EnsureDefinitionForNewNode(camNode);
             camNode.EnsurePortsInitialized();
-
             var prepNode = new ToolGraphNodeViewModel
             {
                 Id = Guid.NewGuid().ToString("N"),
@@ -4631,7 +4354,6 @@ namespace VisionInspectionApp.UI.ViewModels
             Nodes.Add(prepNode);
             EnsureDefinitionForNewNode(prepNode);
             prepNode.EnsurePortsInitialized();
-
             var originNode = new ToolGraphNodeViewModel
             {
                 Id = Guid.NewGuid().ToString("N"),
@@ -4644,7 +4366,6 @@ namespace VisionInspectionApp.UI.ViewModels
             Nodes.Add(originNode);
             EnsureDefinitionForNewNode(originNode);
             originNode.EnsurePortsInitialized();
-
             var outputNode = new ToolGraphNodeViewModel
             {
                 Id = Guid.NewGuid().ToString("N"),
@@ -4657,17 +4378,14 @@ namespace VisionInspectionApp.UI.ViewModels
             Nodes.Add(outputNode);
             EnsureDefinitionForNewNode(outputNode);
             outputNode.EnsurePortsInitialized();
-
             var outputDef = _config.ImageOutputs?.FirstOrDefault(x => string.Equals(x.Name, outputNode.RefName, StringComparison.OrdinalIgnoreCase));
             if (outputDef is not null)
             {
                 outputDef.ShowRoi = false;
             }
-
             CreateEdge(camNode, prepNode, "Image", "Image");
             CreateEdge(prepNode, originNode, "Image", "Image");
             CreateEdge(originNode, outputNode, originNode.OutPorts.FirstOrDefault()?.Name ?? "Out", "Image");
-
             SyncToolGraphToConfig();
             SyncAllAvailableReferenceNamesAndNotify();
             SelectedNode = originNode;
@@ -4965,7 +4683,6 @@ namespace VisionInspectionApp.UI.ViewModels
     
                 return;
             }
-
             if (string.Equals(node.Type, "OCR", StringComparison.OrdinalIgnoreCase))
             {
                 var existed = _config.Ocrs.Any(x => string.Equals(x.Name, node.RefName, StringComparison.OrdinalIgnoreCase));
@@ -4988,7 +4705,6 @@ namespace VisionInspectionApp.UI.ViewModels
                     };
                     _config.Ocrs.Add(def);
                 }
-
                 return;
             }
     
@@ -5022,7 +4738,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 {
                     _config.SegmentLineDistances.Add(new SegmentLineDistance { Name = node.RefName });
                 }
-
                 return;
             }
     
@@ -5105,7 +4820,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
                 return;
             }
-
             if (string.Equals(node.Type, "CreatePoint", StringComparison.OrdinalIgnoreCase))
             {
                 var existed = _config.CreatePoints.Any(x => string.Equals(x.Name, node.RefName, StringComparison.OrdinalIgnoreCase));
@@ -5115,7 +4829,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
                 return;
             }
-
             if (string.Equals(node.Type, "CreateLine", StringComparison.OrdinalIgnoreCase))
             {
                 var existed = _config.CreateLines.Any(x => string.Equals(x.Name, node.RefName, StringComparison.OrdinalIgnoreCase));
@@ -5125,7 +4838,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
                 return;
             }
-
             if (string.Equals(node.Type, "CreateRect", StringComparison.OrdinalIgnoreCase))
             {
                 var existed = _config.CreateRects.Any(x => string.Equals(x.Name, node.RefName, StringComparison.OrdinalIgnoreCase));
@@ -5135,7 +4847,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
                 return;
             }
-
             if (string.Equals(node.Type, "CreateCircle", StringComparison.OrdinalIgnoreCase))
             {
                 var existed = _config.CreateCircles.Any(x => string.Equals(x.Name, node.RefName, StringComparison.OrdinalIgnoreCase));
@@ -5145,7 +4856,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
                 return;
             }
-
             if (string.Equals(node.Type, "ObjectCounting", StringComparison.OrdinalIgnoreCase) || string.Equals(node.Type, "ObjectCouting", StringComparison.OrdinalIgnoreCase))
             {
                 _config.ObjectCountings ??= new List<ObjectCountingDefinition>();
@@ -5355,7 +5065,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
                 return;
             }
-
             if (string.Equals(to.Type, "SegmentLineDistance", StringComparison.OrdinalIgnoreCase))
             {
                 var def = _config.SegmentLineDistances?.FirstOrDefault(x => string.Equals(x.Name, to.RefName, StringComparison.OrdinalIgnoreCase));
@@ -5381,7 +5090,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
                 return;
             }
-
             if (string.Equals(to.Type, "LineLineDistance", StringComparison.OrdinalIgnoreCase))
             {
                 var def = _config.LineToLineDistances?.FirstOrDefault(x => string.Equals(x.Name, to.RefName, StringComparison.OrdinalIgnoreCase));
@@ -5397,7 +5105,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
                 return;
             }
-
             if (string.Equals(to.Type, "Distance", StringComparison.OrdinalIgnoreCase))
             {
                 var def = _config.Distances?.FirstOrDefault(x => string.Equals(x.Name, to.RefName, StringComparison.OrdinalIgnoreCase));
@@ -5413,7 +5120,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
                 return;
             }
-
             if (string.Equals(to.Type, "PointLineDistance", StringComparison.OrdinalIgnoreCase))
             {
                 var def = _config.PointToLineDistances?.FirstOrDefault(x => string.Equals(x.Name, to.RefName, StringComparison.OrdinalIgnoreCase));
@@ -5429,7 +5135,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
                 return;
             }
-
             if (string.Equals(to.Type, "Angle", StringComparison.OrdinalIgnoreCase))
             {
                 var def = _config.Angles?.FirstOrDefault(x => string.Equals(x.Name, to.RefName, StringComparison.OrdinalIgnoreCase));
@@ -5493,7 +5198,6 @@ namespace VisionInspectionApp.UI.ViewModels
             return new Point2d(pr.X + dx, pr.Y + dy);
         }
     }
-
     public sealed class ToolboxItemModel
     {
         public string Name { get; set; } = string.Empty;
@@ -5501,7 +5205,6 @@ namespace VisionInspectionApp.UI.ViewModels
         public string DisplayName => string.IsNullOrEmpty(Shortcut) ? Name : $"{Name} ({Shortcut})";
         public string Category { get; set; } = string.Empty;
         public string Icon { get; set; } = "🔧";
-
         public override string ToString() => Name;
     }
 }

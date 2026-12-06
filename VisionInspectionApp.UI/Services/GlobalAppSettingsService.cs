@@ -126,6 +126,15 @@ public sealed class GlobalAppSettingsService
                 result.Ota.SanitizeOrFallback();
             }
 
+            if (result.Performance == null)
+            {
+                result.Performance = new PerformanceSettings();
+            }
+            else
+            {
+                result.Performance.Sanitize();
+            }
+
             // Nếu load từ nguồn fallback, lưu ngay vào đường dẫn chuẩn
             if (loadPath != _settingsFilePath && !_isIsolated)
             {
@@ -138,6 +147,7 @@ public sealed class GlobalAppSettingsService
         {
             var fallback = new GlobalAppSettings();
             fallback.Ota?.SanitizeOrFallback();
+            fallback.Performance?.Sanitize();
             return fallback;
         }
     }

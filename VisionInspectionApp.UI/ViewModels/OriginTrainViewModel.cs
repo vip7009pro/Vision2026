@@ -550,6 +550,7 @@ namespace VisionInspectionApp.UI.ViewModels
             }
 
             OriginMatcher.ClearCache();
+            Application.InspectionService.ClearTemplateGrayCache();
             MvpShapeMatch2Engine.ClearCache();
             MvpShapeMatch3Engine.ClearCache();
             MvpShapeMatchInt8Engine.ClearCache();

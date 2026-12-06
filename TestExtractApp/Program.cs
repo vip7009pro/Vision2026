@@ -287,6 +287,12 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && (args[0].Equals("perf-pipeline", StringComparison.OrdinalIgnoreCase) || args[0].Equals("perf", StringComparison.OrdinalIgnoreCase) || args[0].Equals("multi-worker", StringComparison.OrdinalIgnoreCase)))
+        {
+            ParallelPerformancePipelineTests.RunAllTests();
+            return;
+        }
+
         HikApiTest.PrintApi();
         CameraTest.TestCameraParametersJobSerialization();
         CameraTest.TestNativeMatPoolAndMetadata();
@@ -363,5 +369,6 @@ class Program
         JobRunParametersPlcTests.RunAllTests();
         JobCameraHardwareRoiTests.RunAllTests();
         GraphNodeLayoutAndStatusTests.RunAllTests();
+        ParallelPerformancePipelineTests.RunAllTests();
     }
 }

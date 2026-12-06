@@ -237,9 +237,10 @@ public partial class ToolEditorViewModel
             CpuSystemText = $"CPU: {avgCpu:F0}%";
 
             // ToolTip chi tiết
+            string workerInfo = IsRunningFolderFlow ? $"  |  Pipeline Workers: {_activeContinuousWorkerPoolSize}" : "";
             SystemMonitorToolTip = $"💾 App RAM: {ramMb:F0} MB / System: {totalRamGb:F1} GB ({ramUsedPercent:F1}%)\n" +
                                    $"⚙️ App CPU: {CpuAppPercent:F1}%  |  System CPU: {avgCpu:F1}%\n" +
-                                   $"🔧 Logical Cores: {_cpuCoreCount}";
+                                   $"🔧 Logical Cores: {Environment.ProcessorCount}{workerInfo}";
         }
         catch (Exception ex)
         {

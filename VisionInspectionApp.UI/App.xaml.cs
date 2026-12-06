@@ -35,6 +35,10 @@ public partial class App : System.Windows.Application
         Thread.CurrentThread.CurrentCulture = culture;
         Thread.CurrentThread.CurrentUICulture = culture;
 
+        ThreadPool.GetMinThreads(out int minWorkerThreads, out int minIoThreads);
+        int targetMinWorkers = Math.Max(minWorkerThreads, Math.Max(Environment.ProcessorCount * 2, 32));
+        ThreadPool.SetMinThreads(targetMinWorkers, Math.Max(minIoThreads, 16));
+
         // Đăng ký quản lý Z-order và trả focus toàn cục cho tất cả các cửa sổ con trong toàn bộ app
         EventManager.RegisterClassHandler(typeof(Window), Window.LoadedEvent, new RoutedEventHandler(OnSubWindowLoaded));
 
@@ -170,6 +174,14 @@ public partial class App : System.Windows.Application
         // Kiểm tra điều kiện tiên quyết: .NET Desktop Runtime (x86) cho module PLC Bridge
         var dotnetService = _host.Services.GetRequiredService<VisionInspectionApp.Application.Services.IDotnetRuntimeService>();
         var settingsService = _host.Services.GetRequiredService<GlobalAppSettingsService>();
+        if (settingsService.Settings.Performance?.OpenCvNumThreads > 0)
+        {
+            try
+            {
+                OpenCvSharp.Cv2.SetNumThreads(Math.Clamp(settingsService.Settings.Performance.OpenCvNumThreads, 1, Math.Max(1, Environment.ProcessorCount)));
+            }
+            catch { }
+        }
         if (!dotnetService.IsX86RuntimeInstalled() && !settingsService.Settings.Plc.SuppressDotnetX86Prompt)
         {
             splash.SetProgress(82, "Phát hiện máy tính chưa có .NET Desktop Runtime (x86)...");

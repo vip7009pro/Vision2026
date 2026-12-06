@@ -472,6 +472,8 @@
                     <MenuItem Header="⚡ Tác Vụ">
                         <MenuItem Header="▶ Chạy Kiểm Tra 1 Lần (Run Once)" Command="{Binding ToolEditor.RunOnceCommand}" InputGestureText="F5" />
                         <MenuItem Header="🔁 Chạy Kiểm Tra Liên Tục (Run Continuous)" Command="{Binding ToolEditor.RunContinuousCommand}" InputGestureText="F6" />
+                        <Separator />
+                        <MenuItem Header="🚀 Cấu Hình Hiệu Năng &amp; Đa Luồng CPU..." Command="{Binding OpenPerformanceSettingsCommand}" />
                     </MenuItem>
 
                     <!-- Trợ Giúp Menu -->

@@ -34,6 +34,9 @@ public sealed class GlobalAppSettings
 
     // OTA Update Settings (Local Server / GitHub Releases)
     public OtaSettings Ota { get; set; } = new();
+
+    // Cấu hình hiệu năng & đa luồng CPU (0 = Tự động tối ưu theo số nhân/luồng của máy)
+    public PerformanceSettings Performance { get; set; } = new();
 }
 
 public sealed class OtaSettings
@@ -223,4 +226,94 @@ public sealed class PlcSettings
     /// Bỏ qua hộp thoại nhắc nhở cài đặt .NET Desktop Runtime (x86) khi khởi động ứng dụng
     /// </summary>
     public bool SuppressDotnetX86Prompt { get; set; } = false;
+}
+
+public sealed class PerformanceSettings
+{
+    public static PerformanceSettings Default { get; } = new();
+    public const int MaxWorkerCount = 16;
+    public const int MaxHeavyToolsLimit = 16;
+    public const int MaxOpenCvThreadsLimit = 32;
+
+    /// <summary>Số Worker xử lý song song trong Chạy liên tục (0 = Tự động theo CPU).</summary>
+    public int ContinuousWorkerCount { get; set; } = 0;
+
+    /// <summary>Số Tool nặng chạy đồng thời trong mỗi frame (0 = Tự động theo CPU và số Worker).</summary>
+    public int MaxConcurrentHeavyTools { get; set; } = 0;
+
+    /// <summary>Số luồng nội bộ của OpenCV (0 = Tự động điều tiết tránh tranh chấp L3 Cache).</summary>
+    public int OpenCvNumThreads { get; set; } = 0;
+
+    /// <summary>Bỏ nén 4 ảnh PNG debug trong SurfaceCompare khi chạy liên tục.</summary>
+    public bool SkipSurfaceCompareDebugImagesInContinuous { get; set; } = true;
+
+    /// <summary>Bật Static RAM Cache cho ảnh mẫu Origin/Point (giảm đọc đĩa lặp lại).</summary>
+    public bool EnableStaticTemplateCache { get; set; } = true;
+
+    public void Sanitize()
+    {
+        ContinuousWorkerCount = Math.Clamp(ContinuousWorkerCount, 0, MaxWorkerCount);
+        MaxConcurrentHeavyTools = Math.Clamp(MaxConcurrentHeavyTools, 0, MaxHeavyToolsLimit);
+        OpenCvNumThreads = Math.Clamp(OpenCvNumThreads, 0, MaxOpenCvThreadsLimit);
+    }
+
+    public int ResolveEffectiveWorkerCount(int processorCount)
+    {
+        int safeCpu = Math.Max(1, processorCount);
+        if (ContinuousWorkerCount > 0)
+        {
+            return Math.Clamp(ContinuousWorkerCount, 1, Math.Min(MaxWorkerCount, safeCpu));
+        }
+
+        if (safeCpu <= 4) return 1;
+        if (safeCpu <= 8) return 2;
+        if (safeCpu <= 16) return 3;
+        return 4;
+    }
+
+    public int ResolveEffectiveMaxConcurrentHeavyTools(int processorCount, int activeWorkers, int jobConfigValue)
+    {
+        int safeCpu = Math.Max(1, processorCount);
+        int safeWorkers = Math.Max(1, activeWorkers);
+
+        if (MaxConcurrentHeavyTools > 0)
+        {
+            return Math.Clamp(MaxConcurrentHeavyTools, 1, safeCpu);
+        }
+
+        int autoVal = safeWorkers <= 1
+            ? Math.Clamp(safeCpu / 2, 4, 8)
+            : Math.Clamp((int)Math.Ceiling((double)safeCpu / safeWorkers / 2.0), 2, 4);
+
+        // File .job cũ lưu mặc định MaxConcurrentHeavyTools = 2 -> tự động nâng lên ngưỡng tối ưu theo CPU
+        if (jobConfigValue <= 2)
+        {
+            return Math.Clamp(autoVal, 1, safeCpu);
+        }
+
+        if (safeWorkers <= 1)
+        {
+            return Math.Clamp(Math.Max(autoVal, jobConfigValue), 1, safeCpu);
+        }
+
+        return Math.Clamp(autoVal, 1, safeCpu);
+    }
+
+    public int ResolveEffectiveOpenCvThreads(int processorCount, int activeWorkers)
+    {
+        int safeCpu = Math.Max(1, processorCount);
+        int safeWorkers = Math.Max(1, activeWorkers);
+
+        if (OpenCvNumThreads > 0)
+        {
+            return Math.Clamp(OpenCvNumThreads, 1, safeCpu);
+        }
+
+        if (safeWorkers <= 1)
+        {
+            return 0;
+        }
+
+        return Math.Clamp(safeCpu / (safeWorkers * 2), 2, 4);
+    }
 }

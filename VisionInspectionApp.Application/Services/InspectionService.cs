@@ -49,7 +49,23 @@ public partial class InspectionService : IInspectionService
 
     public InspectionResult Inspect(Mat image, VisionConfig config)
     {
-        return Inspect(image, config, dbManagerOverride: null);
+        return Inspect(image, config, dbManagerOverride: null, options: null);
+    }
+
+    public InspectionResult Inspect(Mat image, VisionConfig config, DB.Services.IDbManagerService? dbManagerOverride)
+    {
+        return Inspect(image, config, dbManagerOverride, options: null);
+    }
+
+    public void ExecutePostInspectionSideEffects(VisionConfig config, InspectionResult result, DB.Services.IDbManagerService? dbManagerOverride = null)
+    {
+        if (config is null || result is null)
+        {
+            return;
+        }
+
+        ExecutePlcNodes(config, result, _plcManager);
+        ExecuteDbNodes(config, result, dbManagerOverride ?? _dbManager, DbExecutionTiming.AfterFlow);
     }
 
     public void ResetTracking(string? productCode = null)
