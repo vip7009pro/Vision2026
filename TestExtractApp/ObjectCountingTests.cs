@@ -1,10 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
 using OpenCvSharp;
 using VisionInspectionApp.Application;
 using VisionInspectionApp.Application.Services;
 using VisionInspectionApp.Models;
+using VisionInspectionApp.UI.Services;
+using VisionInspectionApp.UI.ViewModels;
 using VisionInspectionApp.VisionEngine;
 
 namespace TestExtractApp;
@@ -22,6 +27,7 @@ public static class ObjectCountingTests
         Test_ObjectCounting_NMS_NoDuplicates();
         Test_ConditionEvaluator_ObjectCountingVariables();
         Test_RealUserBlisterPack_PillCounting();
+        Test_DeleteRenameUndoCopy_ObjectCountingNode_And_OrphanGraphGuard();
 
         Console.WriteLine("=======================================================");
         Console.WriteLine("✅ TẤT CẢ TEST OBJECT COUNTING ĐÃ HOÀN THÀNH XUẤT SẮC!");
@@ -339,5 +345,216 @@ public static class ObjectCountingTests
         }
 
         Console.WriteLine("    => PASS: Đếm chính xác tuyệt đối 10/10 viên thuốc trên vỉ thuốc thực tế của người dùng!");
+    }
+
+    public static void Test_DeleteRenameUndoCopy_ObjectCountingNode_And_OrphanGraphGuard()
+    {
+        Console.WriteLine("--> Test 6: Xóa/Đổi tên/Copy/Undo ObjectCounting trên Canvas & bảo vệ definition mồ côi...");
+
+        Exception? staException = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                RunDeleteRenameUndoCopyAssertions();
+            }
+            catch (Exception ex)
+            {
+                staException = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (staException is not null)
+        {
+            throw new Exception($"FAIL: Test_DeleteRenameUndoCopy_ObjectCountingNode_And_OrphanGraphGuard lỗi: {staException.Message}", staException);
+        }
+
+        Console.WriteLine("    => PASS: Xóa/Đổi tên/Copy/Undo ObjectCounting và orphan guard hoạt động chính xác!");
+    }
+
+    private static void RunDeleteRenameUndoCopyAssertions()
+    {
+        static void Assert(bool condition, string message)
+        {
+            if (!condition) throw new Exception(message);
+        }
+
+        static VisionConfig GetVmConfig(ToolEditorViewModel vm)
+        {
+            var field = typeof(ToolEditorViewModel).GetField("_config", BindingFlags.Instance | BindingFlags.NonPublic);
+            var cfg = field?.GetValue(vm) as VisionConfig;
+            return cfg ?? throw new InvalidOperationException("Không lấy được _config từ ToolEditorViewModel.");
+        }
+
+        var inspectionService = new InspectionService(
+            new ImagePreprocessor(),
+            new PatternMatcher(),
+            new DistanceCalculator(),
+            new LineDetector(),
+            new DefectDetector());
+
+        using var testImage = new Mat(240, 240, MatType.CV_8UC3, Scalar.All(128));
+
+        var vm = new ToolEditorViewModel();
+        var initialCfg = new VisionConfig();
+        vm.InitializeWithConfig(initialCfg);
+
+        // 1. Thêm node ObjectCounting và cấu hình thông số
+        vm.AddNode("ObjectCounting", new System.Windows.Point(200, 120));
+        var ocNode = vm.Nodes.FirstOrDefault(n => string.Equals(n.Type, "ObjectCounting", StringComparison.OrdinalIgnoreCase));
+        Assert(ocNode is not null, "Phải tạo được node ObjectCounting trên canvas.");
+
+        var cfg = GetVmConfig(vm);
+        Assert(cfg.ObjectCountings.Count == 1, $"Phải có 1 ObjectCountingDefinition sau AddNode, thực tế: {cfg.ObjectCountings.Count}");
+        var originalDef = cfg.ObjectCountings[0];
+        originalDef.NominalCount = 3;
+        originalDef.MinScore = 0.75;
+        originalDef.SearchRoi = new Roi { X = 10, Y = 10, Width = 120, Height = 120 };
+        originalDef.TemplateRoi = new Roi { X = 20, Y = 20, Width = 30, Height = 30 };
+
+        // 1b. Đổi tên node và kiểm tra SyncToolGraphToConfig không xóa nhầm definition
+        ocNode!.RefName = "OC_Pin";
+        vm.SyncToolGraphToConfig();
+        Assert(cfg.ObjectCountings.Count == 1 && cfg.ObjectCountings[0].Name == "OC_Pin" && cfg.ObjectCountings[0].NominalCount == 3,
+            "Đổi tên node ObjectCounting phải cập nhật Name trên definition và giữ nguyên thông số.");
+
+        static void InvokePrivate(ToolEditorViewModel target, string methodName)
+        {
+            var m = typeof(ToolEditorViewModel).GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic);
+            if (m is null) throw new MissingMethodException(nameof(ToolEditorViewModel), methodName);
+            m.Invoke(target, null);
+        }
+
+        // 2. Copy / Paste
+        vm.SetSingleNodeSelection(ocNode);
+        vm.SelectedNode = ocNode;
+        InvokePrivate(vm, "CopySelectedNode");
+        InvokePrivate(vm, "PasteNode");
+        Assert(vm.Nodes.Count(n => string.Equals(n.Type, "ObjectCounting", StringComparison.OrdinalIgnoreCase)) == 2,
+            "Sau Copy/Paste phải có 2 node ObjectCounting trên canvas.");
+        Assert(cfg.ObjectCountings.Count == 2,
+            $"Sau Copy/Paste phải có 2 ObjectCountingDefinition, thực tế: {cfg.ObjectCountings.Count}");
+        var pastedNode = vm.Nodes.Last(n => !string.Equals(n.RefName, "OC_Pin", StringComparison.OrdinalIgnoreCase));
+        var pastedDef = cfg.ObjectCountings.FirstOrDefault(d => string.Equals(d.Name, pastedNode.RefName, StringComparison.OrdinalIgnoreCase));
+        Assert(pastedDef is not null && pastedDef.NominalCount == 3 && Math.Abs(pastedDef.MinScore - 0.75) < 1e-6,
+            "Node dán (Paste) phải sao chép đầy đủ NominalCount và MinScore.");
+
+        // Xóa node vừa paste qua DeleteSelection để còn lại duy nhất OC_Pin
+        vm.SetSingleNodeSelection(pastedNode);
+        vm.SelectedNode = pastedNode;
+        InvokePrivate(vm, "DeleteSelection");
+        Assert(cfg.ObjectCountings.Count == 1 && cfg.ObjectCountings[0].Name == "OC_Pin",
+            "Sau khi xóa node dán chỉ còn lại OC_Pin.");
+
+        // 3. Xóa OC_Pin khỏi canvas & Run
+        vm.SetSingleNodeSelection(ocNode);
+        vm.SelectedNode = ocNode;
+        vm.DeleteSelectedNode();
+        Assert(!vm.Nodes.Any(n => string.Equals(n.Type, "ObjectCounting", StringComparison.OrdinalIgnoreCase)),
+            "Sau DeleteSelectedNode không được còn node ObjectCounting trên canvas.");
+        Assert(cfg.ObjectCountings.Count == 0,
+            $"Sau DeleteSelectedNode _config.ObjectCountings phải rỗng, thực tế: {cfg.ObjectCountings.Count}");
+
+        var runAfterDelete = inspectionService.Inspect(testImage, cfg);
+        Assert(runAfterDelete.ObjectCountings.Count == 0,
+            $"Run sau khi xóa ObjectCounting không được chạy ObjectCounting nào, thực tế: {runAfterDelete.ObjectCountings.Count}");
+        var specRows = InspectionResultSummaryBuilder.BuildSpecResultRows(runAfterDelete, cfg, includeAllTools: true);
+        Assert(!specRows.Any(r => string.Equals(r.Tool, "ObjectCounting", StringComparison.OrdinalIgnoreCase)),
+            "Bảng kết quả SpecResultRows không được chứa dòng ObjectCounting sau khi đã xóa node.");
+
+        // 4. Undo / Redo
+        Assert(vm.UndoManager.CanUndo, "UndoManager phải hỗ trợ Undo sau khi xóa node ObjectCounting.");
+        vm.UndoManager.Undo();
+        Assert(vm.Nodes.Any(n => string.Equals(n.RefName, "OC_Pin", StringComparison.OrdinalIgnoreCase)),
+            "Undo phải khôi phục node OC_Pin trên canvas.");
+        Assert(cfg.ObjectCountings.Count == 1 && cfg.ObjectCountings[0].Name == "OC_Pin" && cfg.ObjectCountings[0].NominalCount == 3,
+            "Undo phải khôi phục ObjectCountingDefinition OC_Pin với đầy đủ thông số.");
+
+        vm.UndoManager.Redo();
+        Assert(!vm.Nodes.Any(n => string.Equals(n.Type, "ObjectCounting", StringComparison.OrdinalIgnoreCase)) && cfg.ObjectCountings.Count == 0,
+            "Redo phải xóa lại cả node lẫn definition OC_Pin.");
+
+        // 5. Job cũ bị definition mồ côi (ToolGraph có node khác, không có node ObjectCounting)
+        string missingOriginTpl = Path.Combine(Path.GetTempPath(), $"missing_origin_{Guid.NewGuid():N}.png");
+        var staleCfgOriginNg = new VisionConfig
+        {
+            ToolGraph = new ToolGraph
+            {
+                Nodes = new List<ToolGraphNode>
+                {
+                    new() { Id = "img1", Type = "ImageSource", RefName = "IMG1" },
+                    new() { Id = "org1", Type = "Origin", RefName = "Origin" }
+                }
+            },
+            Origin = new PointDefinition { Name = "Origin", TemplateImageFile = missingOriginTpl },
+            ObjectCountings = new List<ObjectCountingDefinition>
+            {
+                new()
+                {
+                    Name = "OC_Orphan",
+                    NominalCount = 2,
+                    SearchRoi = new Roi { X = 10, Y = 10, Width = 80, Height = 80 },
+                    TemplateRoi = new Roi { X = 15, Y = 15, Width = 25, Height = 25 }
+                }
+            }
+        };
+
+        // Nhánh Origin NG fallback
+        var staleNgRun = inspectionService.Inspect(testImage, staleCfgOriginNg);
+        Assert(staleNgRun.ObjectCountings.Count == 0,
+            $"Pipeline nhánh Origin NG phải bỏ qua definition mồ côi OC_Orphan, thực tế: {staleNgRun.ObjectCountings.Count}");
+
+        // Nhánh Origin OK (không đặt Origin trong ToolGraph nhưng có ImageSource + Preprocess)
+        var staleCfgNormal = new VisionConfig
+        {
+            ToolGraph = new ToolGraph
+            {
+                Nodes = new List<ToolGraphNode>
+                {
+                    new() { Id = "img1", Type = "ImageSource", RefName = "IMG1" }
+                }
+            },
+            ObjectCountings = new List<ObjectCountingDefinition>
+            {
+                new()
+                {
+                    Name = "OC_Orphan",
+                    NominalCount = 2,
+                    SearchRoi = new Roi { X = 10, Y = 10, Width = 80, Height = 80 },
+                    TemplateRoi = new Roi { X = 15, Y = 15, Width = 25, Height = 25 }
+                }
+            }
+        };
+
+        var staleNormalRun = inspectionService.Inspect(testImage, staleCfgNormal);
+        Assert(staleNormalRun.ObjectCountings.Count == 0,
+            $"Pipeline nhánh bình thường phải bỏ qua definition mồ côi OC_Orphan, thực tế: {staleNormalRun.ObjectCountings.Count}");
+
+        vm.InitializeWithConfig(staleCfgNormal);
+        vm.SyncToolGraphToConfig();
+        Assert(staleCfgNormal.ObjectCountings.Count == 0,
+            $"SyncToolGraphToConfig phải dọn sạch definition mồ côi OC_Orphan, thực tế: {staleCfgNormal.ObjectCountings.Count}");
+
+        // 6. Tương thích ngược headless config (ToolGraph rỗng)
+        var headlessCfg = new VisionConfig
+        {
+            ObjectCountings = new List<ObjectCountingDefinition>
+            {
+                new()
+                {
+                    Name = "OC_Headless",
+                    NominalCount = 1,
+                    SearchRoi = new Roi { X = 10, Y = 10, Width = 80, Height = 80 },
+                    TemplateRoi = new Roi { X = 15, Y = 15, Width = 25, Height = 25 }
+                }
+            }
+        };
+
+        var headlessRun = inspectionService.Inspect(testImage, headlessCfg);
+        Assert(headlessRun.ObjectCountings.Count == 1 && headlessRun.ObjectCountings[0].Name == "OC_Headless",
+            $"Headless config (ToolGraph rỗng) vẫn phải chạy ObjectCounting bình thường, thực tế: {headlessRun.ObjectCountings.Count}");
     }
 }

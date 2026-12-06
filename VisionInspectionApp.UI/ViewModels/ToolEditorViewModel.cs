@@ -3967,6 +3967,12 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (def is not null)
                     def.Name = newName;
             }
+            else if (string.Equals(SelectedNode.Type, "ObjectCounting", StringComparison.OrdinalIgnoreCase) || string.Equals(SelectedNode.Type, "ObjectCouting", StringComparison.OrdinalIgnoreCase))
+            {
+                var def = _config.ObjectCountings?.FirstOrDefault(x => string.Equals(x.Name, oldName, StringComparison.OrdinalIgnoreCase));
+                if (def is not null)
+                    def.Name = newName;
+            }
             else if (string.Equals(SelectedNode.Type, "TextNode", StringComparison.OrdinalIgnoreCase) || string.Equals(SelectedNode.Type, "Text", StringComparison.OrdinalIgnoreCase))
             {
                 var def = _config.TextNodes.FirstOrDefault(x => string.Equals(x.Name, oldName, StringComparison.OrdinalIgnoreCase));

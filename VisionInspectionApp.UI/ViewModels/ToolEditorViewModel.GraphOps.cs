@@ -391,6 +391,7 @@ namespace VisionInspectionApp.UI.ViewModels
             else if (type.Equals("OCR", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.Ocrs, oldName, newName, options);
             else if (type.Equals("SurfaceCompare", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.SurfaceCompares, oldName, newName, options);
             else if (type.Equals("ContourCompare", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.ContourCompares, oldName, newName, options);
+            else if ((type.Equals("ObjectCounting", StringComparison.OrdinalIgnoreCase) || type.Equals("ObjectCouting", StringComparison.OrdinalIgnoreCase)) && _config.ObjectCountings is not null) CloneDefinition(_config.ObjectCountings, oldName, newName, options);
             else if (type.Equals("Text", StringComparison.OrdinalIgnoreCase) || type.Equals("TextNode", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.TextNodes, oldName, newName, options);
             else if (type.Equals("ImageSource", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.ImageSources, oldName, newName, options);
             else if (type.Equals("ImageOutput", StringComparison.OrdinalIgnoreCase) || type.Equals("OutputImage", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.ImageOutputs, oldName, newName, options);
@@ -608,6 +609,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 "BLOBDETECTION" => _config.BlobDetections,
                 "SURFACECOMPARE" => _config.SurfaceCompares,
                 "CONTOURCOMPARE" => _config.ContourCompares,
+                "OBJECTCOUNTING" or "OBJECTCOUTING" => _config.ObjectCountings,
                 "LINEPAIRDETECTION" => _config.LinePairDetections,
                 "EDGEPAIRDETECT" => _config.EdgePairDetections,
                 "CIRCLEFINDER" => _config.CircleFinders,
@@ -776,6 +778,11 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (string.Equals(toRemove.Type, "ContourCompare", StringComparison.OrdinalIgnoreCase))
                 {
                     _config.ContourCompares.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
+                }
+
+                if (string.Equals(toRemove.Type, "ObjectCounting", StringComparison.OrdinalIgnoreCase) || string.Equals(toRemove.Type, "ObjectCouting", StringComparison.OrdinalIgnoreCase))
+                {
+                    _config.ObjectCountings?.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
                 }
     
                 if (string.Equals(toRemove.Type, "LinePairDetection", StringComparison.OrdinalIgnoreCase))

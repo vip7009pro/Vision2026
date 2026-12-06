@@ -786,6 +786,7 @@ namespace VisionInspectionApp.UI.ViewModels
             _config.ImageOutputs?.RemoveAll(x => !validRefNames.Contains(x.Name));
             _config.SegmentLineDistances?.RemoveAll(x => !validRefNames.Contains(x.Name));
             _config.ContourCompares.RemoveAll(x => !validRefNames.Contains(x.Name));
+            _config.ObjectCountings?.RemoveAll(x => !validRefNames.Contains(x.Name));
             _config.CreatePoints.RemoveAll(x => !validRefNames.Contains(x.Name));
             _config.CreateLines.RemoveAll(x => !validRefNames.Contains(x.Name));
             _config.CreateRects.RemoveAll(x => !validRefNames.Contains(x.Name));

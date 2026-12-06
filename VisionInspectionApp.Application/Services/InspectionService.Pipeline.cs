@@ -2407,7 +2407,7 @@ public partial class InspectionService
                     .ToArray();
 
                 var objectCountingTasks = (config.ObjectCountings ?? new List<ObjectCountingDefinition>())
-                    .Where(oc => oc is not null && !string.IsNullOrWhiteSpace(oc.Name) && ((oc.SearchRoi.Width > 0 && oc.SearchRoi.Height > 0) || (oc.TemplateRoi.Width > 0 && oc.TemplateRoi.Height > 0)))
+                    .Where(oc => oc is not null && !string.IsNullOrWhiteSpace(oc.Name) && IsObjectCountingActiveInGraph(config, oc.Name) && ((oc.SearchRoi.Width > 0 && oc.SearchRoi.Height > 0) || (oc.TemplateRoi.Width > 0 && oc.TemplateRoi.Height > 0)))
                     .Select(oc => RunHeavyTool($"ObjectCounting:{oc.Name}", () =>
                     {
                         var __sw = System.Diagnostics.Stopwatch.StartNew();
@@ -3729,7 +3729,7 @@ public partial class InspectionService
         {
             foreach (var oc in config.ObjectCountings)
             {
-                if (oc is not null && !string.IsNullOrWhiteSpace(oc.Name))
+                if (oc is not null && !string.IsNullOrWhiteSpace(oc.Name) && IsObjectCountingActiveInGraph(config, oc.Name))
                 {
                     result.ObjectCountings.Add(new ObjectCountingResult(oc.Name, 0, oc.NominalCount, oc.MinCount, oc.MaxCount, Pass: false, new List<DetectedObject>()));
                     result.Timings.NodeTimings[oc.Name] = 0;
@@ -3986,6 +3986,25 @@ public partial class InspectionService
 
         // 20. Conditions
         EvaluateConditions(config, result);
+    }
+
+    private static bool IsObjectCountingActiveInGraph(VisionConfig config, string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        var nodes = config.ToolGraph?.Nodes;
+        if (nodes is null || nodes.Count == 0)
+        {
+            return true;
+        }
+
+        return nodes.Any(n =>
+            (string.Equals(n.Type, "ObjectCounting", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(n.Type, "ObjectCouting", StringComparison.OrdinalIgnoreCase)) &&
+            string.Equals(n.RefName, name, StringComparison.OrdinalIgnoreCase));
     }
 }
 
