@@ -1,13 +1,13 @@
 <Window x:Class="VisionInspectionApp.UI.Views.HMI.HmiManagerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:views="clr-namespace:VisionInspectionApp.UI.Views.HMI"
-        mc:Ignorable="d" 
-        Title="{Binding WindowTitle}" Height="850" Width="1400"
-        WindowStartupLocation="CenterScreen"
-        Background="{DynamicResource WindowBackgroundBrush}">
+        mc:Ignorable="d"
+        Title="{Binding WindowTitle}"
+        Height="860" Width="1440" MinHeight="640" MinWidth="1060"
+        WindowStartupLocation="CenterScreen">
 
     <Window.InputBindings>
         <KeyBinding Key="C" Modifiers="Control" Command="{Binding CopyCommand}" />
@@ -19,179 +19,612 @@
     </Window.InputBindings>
 
     <Window.Resources>
-        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="HmiDesignerStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </Window.Resources>
 
-    <Grid>
+    <Grid Background="{StaticResource HmiSurfaceBrush}" TextElement.Foreground="{StaticResource HmiOnSurfaceBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Top Header Action Toolbar -->
-        <Border Grid.Row="0" Padding="12,8" Background="{DynamicResource HeaderBackgroundBrush}" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderBrush}">
+        <!-- TOP COMMAND BAR -->
+        <Border Grid.Row="0" Background="{StaticResource HmiSurfaceBrightBrush}"
+                BorderBrush="{StaticResource HmiOutlineVariantBrush}" BorderThickness="0,0,0,1"
+                Padding="12,8">
             <DockPanel LastChildFill="True">
-                <!-- Right Action Buttons -->
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                    <!-- File Name Badge -->
-                    <Border Margin="0,0,12,0" Padding="10,4" Background="#22FFFFFF" CornerRadius="4" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="📄 " FontSize="12" />
-                            <TextBlock Text="{Binding CurrentFileName}" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" FontSize="12" />
-                            <TextBlock Text=" *" Foreground="#FFD54F" FontWeight="Bold" FontSize="14" Visibility="{Binding IsDirty, Converter={StaticResource BoolToVis}}" Margin="2,0,0,0" ToolTip="Có thay đổi chưa lưu" />
-                        </StackPanel>
-                    </Border>
 
-                    <Button Content="💾 Lưu .HMI" Command="{Binding SaveHmiConfigCommand}" Width="100" Height="32" Margin="0,0,6,0" ToolTip="Lưu tệp thiết kế HMI (.hmi)" />
-                    <Button Content="📂 Mở .HMI" Command="{Binding LoadHmiConfigCommand}" Width="100" Height="32" Margin="0,0,12,0" ToolTip="Mở tệp thiết kế HMI (.hmi)" />
-                    
-                    <!-- Mode RUN / PAUSE Toggle Button -->
-                    <Button Command="{Binding ToggleRunModeCommand}" Width="150" Height="32" Margin="0,0,6,0"
-                            Foreground="White" FontWeight="Bold" BorderThickness="0">
-                        <Button.Style>
-                            <Style TargetType="Button">
-                                <Setter Property="Background" Value="#43A047" />
-                                <Setter Property="Content" Value="▶ VẬN HÀNH (RUN)" />
+                <!-- Right: Live PLC Status + File & Run Actions -->
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- PLC Connection Status Pill -->
+                    <Border Margin="0,0,8,0" Padding="8,4" CornerRadius="3"
+                            BorderBrush="{StaticResource HmiOutlineVariantBrush}" BorderThickness="1"
+                            VerticalAlignment="Center">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="{StaticResource HmiWarningContainerBrush}" />
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsRunMode}" Value="True">
-                                        <Setter Property="Background" Value="#E53935" />
-                                        <Setter Property="Content" Value="⏸ TẠM DỪNG (EDIT)" />
+                                    <DataTrigger Binding="{Binding IsActivePlcConnected}" Value="True">
+                                        <Setter Property="Background" Value="{StaticResource HmiRunContainerBrush}" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
-                        </Button.Style>
+                        </Border.Style>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="8" Height="8" Margin="0,0,6,0" VerticalAlignment="Center">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{StaticResource HmiWarningBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsActivePlcConnected}" Value="True">
+                                                <Setter Property="Fill" Value="{StaticResource HmiRunBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock Text="{Binding ActivePlcStatusText}" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="#78350F" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsActivePlcConnected}" Value="True">
+                                                <Setter Property="Foreground" Value="{StaticResource HmiOnRunContainerBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Mở .HMI -->
+                    <Button Command="{Binding LoadHmiConfigCommand}" Style="{StaticResource HmiSecondaryButtonStyle}"
+                            Margin="0,0,6,0" ToolTip="Mở tệp thiết kế HMI (.hmi)">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0"
+                                  Data="{StaticResource IconFolderOpen}" Fill="{StaticResource HmiOnSurfaceVariantBrush}" />
+                            <TextBlock Text="Mở .HMI" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Lưu .HMI -->
+                    <Button Command="{Binding SaveHmiConfigCommand}" Style="{StaticResource HmiPrimaryButtonStyle}"
+                            Margin="0,0,6,0" ToolTip="Lưu tệp thiết kế HMI (.hmi)">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0"
+                                  Data="{StaticResource IconSave}" Fill="#FFFFFF" />
+                            <TextBlock Text="Lưu .HMI" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Vận hành (RUN) / Tạm dừng (EDIT) -->
+                    <Button Command="{Binding ToggleRunModeCommand}" Height="30" Padding="12,0" Cursor="Hand"
+                            ToolTip="Chuyển đổi giữa chế độ Thiết kế và Vận hành thời gian thực">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Bd" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="{StaticResource HmiRunBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsRunMode}" Value="True">
+                                                    <Setter Property="Background" Value="{StaticResource HmiErrorBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Path Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" Fill="#FFFFFF">
+                                            <Path.Style>
+                                                <Style TargetType="Path">
+                                                    <Setter Property="Data" Value="{StaticResource IconPlay}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsRunMode}" Value="True">
+                                                            <Setter Property="Data" Value="{StaticResource IconPause}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Path.Style>
+                                        </Path>
+                                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="#FFFFFF" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="Vận hành (RUN)" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsRunMode}" Value="True">
+                                                            <Setter Property="Text" Value="Tạm dừng (EDIT)" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bd" Property="Opacity" Value="0.9" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
                     </Button>
                 </StackPanel>
 
-                <!-- Left Action Toolbar -->
+                <!-- Left: Brand + File Badge + Edit Toolbar -->
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="↩️ Undo" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo}" Margin="0,0,4,0" Padding="8,4" ToolTip="Hoàn tác (Ctrl+Z)" />
-                    <Button Content="↪️ Redo" Command="{Binding RedoCommand}" IsEnabled="{Binding CanRedo}" Margin="0,0,4,0" Padding="8,4" ToolTip="Làm lại (Ctrl+Y)" />
-                    <Button Content="📋 Copy" Command="{Binding CopyCommand}" Margin="0,0,4,0" Padding="8,4" ToolTip="Sao chép (Ctrl+C)" />
-                    <Button Content="📋 Paste" Command="{Binding PasteCommand}" Margin="0,0,4,0" Padding="8,4" ToolTip="Dán phần tử (Ctrl+V)" />
-                    <Button Content="🗑️ Xóa" Command="{Binding DeleteSelectedControlsCommand}" Background="#C62828" Foreground="White" BorderThickness="0" Padding="10,4" ToolTip="Xóa các phần tử đang chọn (Delete)" />
+                    <Border Width="32" Height="32" CornerRadius="6" Background="{StaticResource HmiPrimaryBrush}"
+                            Margin="0,0,8,0" VerticalAlignment="Center">
+                        <Path Width="18" Height="18" Stretch="Uniform" Data="{StaticResource IconPrecision}" Fill="#FFFFFF" />
+                    </Border>
+
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Vision Automation HMI" FontSize="13" FontWeight="Bold"
+                                   Foreground="{StaticResource HmiOnSurfaceBrush}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                            <TextBlock Text="{Binding CurrentFileName}" FontFamily="Consolas" FontSize="11"
+                                       Foreground="{StaticResource HmiOnSurfaceVariantBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text=" *" FontFamily="Consolas" FontSize="12" FontWeight="Bold"
+                                       Foreground="{StaticResource HmiWarningBrush}"
+                                       Visibility="{Binding IsDirty, Converter={StaticResource BoolToVis}}"
+                                       VerticalAlignment="Center" ToolTip="Có thay đổi chưa lưu" />
+                            <Border Margin="6,0,0,0" Padding="5,1" CornerRadius="3" VerticalAlignment="Center">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{StaticResource HmiSecondaryContainerBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsRunMode}" Value="True">
+                                                <Setter Property="Background" Value="{StaticResource HmiRunContainerBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock Text="{Binding ModeBadgeText}" FontSize="10" FontWeight="SemiBold">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{StaticResource HmiOnSecondaryContainerBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsRunMode}" Value="True">
+                                                    <Setter Property="Foreground" Value="{StaticResource HmiOnRunContainerBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <Border Width="1" Height="24" Background="{StaticResource HmiOutlineVariantBrush}" Margin="12,0" />
+
+                    <!-- Edit Toolbar -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo}"
+                                Style="{StaticResource HmiIconButtonStyle}" Margin="0,0,4,0" ToolTip="Hoàn tác (Ctrl+Z)">
+                            <Path Width="15" Height="15" Stretch="Uniform" Data="{StaticResource IconUndo}" Fill="{StaticResource HmiOnSurfaceBrush}" />
+                        </Button>
+                        <Button Command="{Binding RedoCommand}" IsEnabled="{Binding CanRedo}"
+                                Style="{StaticResource HmiIconButtonStyle}" Margin="0,0,4,0" ToolTip="Làm lại (Ctrl+Y)">
+                            <Path Width="15" Height="15" Stretch="Uniform" Data="{StaticResource IconRedo}" Fill="{StaticResource HmiOnSurfaceBrush}" />
+                        </Button>
+                        <Button Command="{Binding CopyCommand}"
+                                Style="{StaticResource HmiIconButtonStyle}" Margin="0,0,4,0" ToolTip="Sao chép (Ctrl+C)">
+                            <Path Width="14" Height="14" Stretch="Uniform" Data="{StaticResource IconCopy}" Fill="{StaticResource HmiOnSurfaceBrush}" />
+                        </Button>
+                        <Button Command="{Binding PasteCommand}"
+                                Style="{StaticResource HmiIconButtonStyle}" Margin="0,0,4,0" ToolTip="Dán (Ctrl+V)">
+                            <Path Width="14" Height="14" Stretch="Uniform" Data="{StaticResource IconPaste}" Fill="{StaticResource HmiOnSurfaceBrush}" />
+                        </Button>
+                        <Button Command="{Binding DeleteSelectedControlsCommand}"
+                                Style="{StaticResource HmiDestructiveButtonStyle}" ToolTip="Xóa các phần tử đang chọn (Delete)">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,4,0"
+                                      Data="{StaticResource IconDelete}" Fill="{StaticResource HmiOnErrorContainerBrush}" />
+                                <TextBlock Text="Xóa" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
                 </StackPanel>
             </DockPanel>
         </Border>
 
-        <!-- Main Body Grid: Canvas & Right Side Panel -->
+        <!-- MAIN 3-COLUMN MODULAR IDE WORKSPACE -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="340" />
+                <ColumnDefinition Width="260" MinWidth="220" MaxWidth="360" />
+                <ColumnDefinition Width="4" />
+                <ColumnDefinition Width="*" MinWidth="420" />
+                <ColumnDefinition Width="4" />
+                <ColumnDefinition Width="320" MinWidth="270" MaxWidth="420" />
             </Grid.ColumnDefinitions>
 
-            <!-- Center HMI Canvas Design Area -->
-            <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-                <Border Background="#121212" Margin="12" CornerRadius="8" BorderThickness="1" BorderBrush="#33FFFFFF">
-                    <!-- Outer Container Canvas with Exact Width & Height -->
-                    <Canvas x:Name="HmiCanvas"
-                            Width="{Binding ScreenConfig.Width}"
-                            Height="{Binding ScreenConfig.Height}"
-                            Background="#1A1A1A"
-                            MouseLeftButtonDown="Canvas_MouseLeftButtonDown"
-                            MouseMove="Canvas_MouseMove"
-                            MouseLeftButtonUp="Canvas_MouseLeftButtonUp">
+            <!-- LEFT DOCK -->
+            <views:HmiLeftDockView Grid.Column="0"
+                                   BorderBrush="{StaticResource HmiOutlineVariantBrush}"
+                                   BorderThickness="0,0,1,0" />
 
-                        <!-- Controls ItemsControl -->
-                        <ItemsControl x:Name="HmiCanvasItemsControl" ItemsSource="{Binding Controls}"
-                                      Width="{Binding ScreenConfig.Width}" Height="{Binding ScreenConfig.Height}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <Canvas Width="{Binding ScreenConfig.Width}" Height="{Binding ScreenConfig.Height}" Background="Transparent" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemContainerStyle>
-                                <Style TargetType="ContentPresenter">
-                                    <Setter Property="Canvas.Left" Value="{Binding Model.X}" />
-                                    <Setter Property="Canvas.Top" Value="{Binding Model.Y}" />
-                                    <Setter Property="Canvas.ZIndex" Value="{Binding Model.ZIndex}" />
-                                    <Setter Property="Width" Value="{Binding Model.Width}" />
-                                    <Setter Property="Height" Value="{Binding Model.Height}" />
-                                </Style>
-                            </ItemsControl.ItemContainerStyle>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <views:HmiControlView />
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+            <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                          Background="{StaticResource HmiSurfaceContainerBrush}" />
 
-                        <!-- Selection Rubberband Rectangle inside HmiCanvas (0px Offset) -->
-                        <Rectangle x:Name="RubberbandRect"
-                                   Stroke="#00E5FF"
-                                   StrokeDashArray="3 2"
-                                   StrokeThickness="1.5"
-                                   Fill="#2200E5FF"
-                                   Visibility="Collapsed"
-                                   Canvas.ZIndex="9999" />
-                    </Canvas>
+            <!-- CENTER WORKSPACE: Sub-toolbar + Canvas + Bottom PLC Drawer -->
+            <Grid Grid.Column="2" Background="{StaticResource HmiSurfaceContainerBrush}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Canvas Sub-toolbar -->
+                <Border Grid.Row="0" Background="{StaticResource HmiSurfaceBrightBrush}"
+                        BorderBrush="{StaticResource HmiOutlineVariantBrush}" BorderThickness="0,0,0,1"
+                        Padding="12,5">
+                    <DockPanel>
+                        <!-- Right: Snap Grid + Zoom + Live Coords -->
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Command="{Binding ToggleSnapGridCommand}" Cursor="Hand" Margin="0,0,8,0"
+                                    ToolTip="Bật / tắt lưới căn chỉnh thiết bị">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Padding="8,4" CornerRadius="3" BorderThickness="1">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="{StaticResource HmiSurfaceBrightBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{StaticResource HmiOutlineVariantBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ScreenShowGrid}" Value="True">
+                                                            <Setter Property="Background" Value="{StaticResource HmiSecondaryContainerBrush}" />
+                                                            <Setter Property="BorderBrush" Value="{StaticResource HmiPrimaryBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0"
+                                                      Data="{StaticResource IconGridOn}" Fill="{StaticResource HmiPrimaryBrush}" />
+                                                <TextBlock Text="{Binding SnapGridButtonText}" FontSize="11" FontWeight="SemiBold"
+                                                           Foreground="{StaticResource HmiOnSurfaceBrush}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+
+                            <!-- Zoom Controls -->
+                            <Border Background="{StaticResource HmiSurfaceLowBrush}"
+                                    BorderBrush="{StaticResource HmiOutlineVariantBrush}" BorderThickness="1"
+                                    CornerRadius="3" Margin="0,0,10,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="-" Command="{Binding ZoomOutCommand}" Width="22" Height="22"
+                                            Background="Transparent" BorderThickness="0" FontWeight="Bold" Cursor="Hand"
+                                            Foreground="{StaticResource HmiOnSurfaceBrush}" ToolTip="Thu nhỏ" />
+                                    <Button Content="{Binding CanvasZoomText}" Command="{Binding ResetZoomCommand}"
+                                            Padding="6,0" Height="22" Background="Transparent" BorderThickness="0"
+                                            FontFamily="Consolas" FontSize="11" Cursor="Hand"
+                                            Foreground="{StaticResource HmiOnSurfaceBrush}" ToolTip="Nhấn để về 100%" />
+                                    <Button Content="+" Command="{Binding ZoomInCommand}" Width="22" Height="22"
+                                            Background="Transparent" BorderThickness="0" FontWeight="Bold" Cursor="Hand"
+                                            Foreground="{StaticResource HmiOnSurfaceBrush}" ToolTip="Phóng to" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="{Binding SelectedControlCoordsText}"
+                                       FontFamily="Consolas" FontSize="11"
+                                       Foreground="{StaticResource HmiOnSurfaceVariantBrush}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <!-- Left: Canvas Tabs -->
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Command="{Binding SelectCanvasTabCommand}" CommandParameter="0" Cursor="Hand" Margin="0,0,6,0">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Padding="9,4" CornerRadius="3" BorderThickness="1,1,1,2">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="Transparent" />
+                                                    <Setter Property="BorderBrush" Value="Transparent" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ActiveCanvasTabIndex}" Value="0">
+                                                            <Setter Property="Background" Value="{StaticResource HmiSurfaceContainerBrush}" />
+                                                            <Setter Property="BorderBrush" Value="{StaticResource HmiOutlineVariantBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="Màn hình chính HMI" FontSize="11.5" FontWeight="SemiBold">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{StaticResource HmiOnSurfaceVariantBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ActiveCanvasTabIndex}" Value="0">
+                                                                <Setter Property="Foreground" Value="{StaticResource HmiPrimaryBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+
+                            <Button Command="{Binding SelectCanvasTabCommand}" CommandParameter="1" Cursor="Hand">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Padding="9,4" CornerRadius="3" BorderThickness="1,1,1,2">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="Transparent" />
+                                                    <Setter Property="BorderBrush" Value="Transparent" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ActiveCanvasTabIndex}" Value="1">
+                                                            <Setter Property="Background" Value="{StaticResource HmiSurfaceContainerBrush}" />
+                                                            <Setter Property="BorderBrush" Value="{StaticResource HmiOutlineVariantBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="Cài đặt thông số" FontSize="11.5" FontWeight="SemiBold">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{StaticResource HmiOnSurfaceVariantBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ActiveCanvasTabIndex}" Value="1">
+                                                                <Setter Property="Foreground" Value="{StaticResource HmiPrimaryBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                        </StackPanel>
+                    </DockPanel>
                 </Border>
-            </ScrollViewer>
 
-            <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="{DynamicResource BorderBrush}" />
+                <!-- Tab 0: HMI Design Canvas Area -->
+                <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="16">
+                    <ScrollViewer.Style>
+                        <Style TargetType="ScrollViewer">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ActiveCanvasTabIndex}" Value="0">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ScrollViewer.Style>
 
-            <!-- Right Panel: Compact Vertical Toolbox & Property Inspector TabControl -->
-            <Border Grid.Column="2" Background="{DynamicResource PanelBackgroundBrush}">
-                <TabControl x:Name="RightPanelTabControl" Background="Transparent" BorderThickness="0" Margin="4">
-                    
-                    <!-- TAB 1: THƯ VIỆN THIẾT BỊ (COMPACT TOOLBOX PALETTE) -->
-                    <TabItem Header="🧰 Thư Viện Thiết Bị" FontWeight="SemiBold" Padding="10,6">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                            <StackPanel Margin="6">
-                                <TextBlock Text="DANH SÁCH THIẾT BỊ HMI" FontSize="11" FontWeight="Bold" Foreground="#00E5FF" Margin="0,4,0,8" />
-                                <TextBlock Text="Click nút để thêm phần tử mới lên màn hình:" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,8" />
+                    <!-- Dark Canvas Frame -->
+                    <Border Background="{StaticResource HmiCanvasDarkBrush}"
+                            BorderBrush="{StaticResource HmiOutlineVariantBrush}" BorderThickness="1"
+                            CornerRadius="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Border.LayoutTransform>
+                            <ScaleTransform ScaleX="{Binding CanvasZoom}" ScaleY="{Binding CanvasZoom}" />
+                        </Border.LayoutTransform>
 
-                                <UniformGrid Columns="2" Margin="0,0,0,12" xmlns:models="clr-namespace:VisionInspectionApp.Models;assembly=VisionInspectionApp.Models">
-                                    <Button Content="📊 Hiển Thị Số" Command="{Binding AddControlCommand}" CommandParameter="{x:Static models:HmiControlType.ValueDisplay}"
-                                            Margin="2" Padding="6,8" Height="38" ToolTip="Tạo ô hiển thị đọc giá trị PLC (Bool, Float, Int16, Int32, String)" />
-                                    <Button Content="🏷️ Nhãn Chữ" Command="{Binding AddControlCommand}" CommandParameter="{x:Static models:HmiControlType.Label}"
-                                            Margin="2" Padding="6,8" Height="38" ToolTip="Tạo nhãn tiêu đề / văn bản tĩnh" />
-                                    <Button Content="🔘 Nút Bấm" Command="{Binding AddControlCommand}" CommandParameter="{x:Static models:HmiControlType.Button}"
-                                            Margin="2" Padding="6,8" Height="38" ToolTip="Tạo nút bấm Momentary, Toggle, SetTrue/False" />
-                                    <Button Content="💡 Đèn Báo" Command="{Binding AddControlCommand}" CommandParameter="{x:Static models:HmiControlType.Lamp}"
-                                            Margin="2" Padding="6,8" Height="38" ToolTip="Tạo đèn báo trạng thái tín hiệu PLC" />
-                                    <Button Content="🎚️ Công Tắc" Command="{Binding AddControlCommand}" CommandParameter="{x:Static models:HmiControlType.Switch}"
-                                            Margin="2" Padding="6,8" Height="38" ToolTip="Tạo công tắc gạt ON/OFF" />
-                                    <Button Content="🚚 Băng Tải" Command="{Binding AddControlCommand}" CommandParameter="{x:Static models:HmiControlType.Conveyor}"
-                                            Margin="2" Padding="6,8" Height="38" ToolTip="Tạo băng tải động (Conveyor)" />
-                                    <Button Content="🦾 Xi Lanh" Command="{Binding AddControlCommand}" CommandParameter="{x:Static models:HmiControlType.Cylinder}"
-                                            Margin="2" Padding="6,8" Height="38" ToolTip="Tạo xilanh khí nén duỗi/thu" />
-                                    <Button Content="🔢 Nhập Số" Command="{Binding AddControlCommand}" CommandParameter="{x:Static models:HmiControlType.NumericInput}"
-                                            Margin="2" Padding="6,8" Height="38" ToolTip="Tạo ô nhập giá trị số xuống PLC" />
-                                    <Button Content="🔤 Nhập Chuỗi" Command="{Binding AddControlCommand}" CommandParameter="{x:Static models:HmiControlType.TextInput}"
-                                            Margin="2" Padding="6,8" Height="38" ToolTip="Tạo ô nhập văn bản xuống PLC" />
-                                    <Button Content="🖼️ Ảnh Custom" Command="{Binding AddControlCommand}" CommandParameter="{x:Static models:HmiControlType.CustomImage}"
-                                            Margin="2" Padding="6,8" Height="38" ToolTip="Thêm ảnh tùy chỉnh từ bên ngoài" />
-                                </UniformGrid>
+                        <StackPanel>
+                            <!-- Canvas Header Overlay (Outside HmiCanvas so coordinates stay exact 0,0) -->
+                            <Border Padding="16,10,16,8" BorderBrush="{StaticResource HmiCanvasGridBrush}" BorderThickness="0,0,0,1">
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse Width="8" Height="8" Margin="0,0,6,0" VerticalAlignment="Center">
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse">
+                                                    <Setter Property="Fill" Value="{StaticResource HmiWarningBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsActivePlcConnected}" Value="True">
+                                                            <Setter Property="Fill" Value="{StaticResource HmiRunBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                        </Ellipse>
+                                        <TextBlock Text="{Binding ActivePlcShortStatus}" FontFamily="Consolas" FontSize="11"
+                                                   Foreground="{StaticResource HmiOnCanvasDarkBrush}" />
+                                    </StackPanel>
 
-                                <Separator Background="{DynamicResource BorderBrush}" Margin="0,4,0,12" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding ScreenTitleUpperText}" FontSize="12.5" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource HmiOnCanvasDarkBrush}" VerticalAlignment="Center" />
+                                        <Border Margin="8,0,0,0" Padding="6,2" CornerRadius="3"
+                                                Background="{StaticResource HmiCanvasGridBrush}" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding ScreenResolutionText}" FontFamily="Consolas" FontSize="11"
+                                                       Foreground="{StaticResource HmiOnCanvasDarkBrush}" />
+                                        </Border>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
 
-                                <TextBlock Text="💡 MẸO THAO TÁC:" FontSize="11" FontWeight="Bold" Foreground="#FFD54F" Margin="0,0,0,4" />
-                                <TextBlock Text="• Giữ Shift / Ctrl + Click chuột để chọn nhiều phần tử" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,2" />
-                                <TextBlock Text="• Kéo thả chuột trên vùng trống để quét chọn nhóm phần tử" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,2" />
-                                <TextBlock Text="• Phím Ctrl+C, Ctrl+V, Delete, Undo/Redo thao tác nhanh" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,2" />
-                                <TextBlock Text="• Chọn Button -> Tab Thuộc Tính để gán phím tắt bàn phím" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,2" TextWrapping="Wrap" />
-                            </StackPanel>
-                        </ScrollViewer>
-                    </TabItem>
+                            <!-- Exact Coordinate Design Canvas -->
+                            <Canvas x:Name="HmiCanvas"
+                                    Width="{Binding ScreenWidth}"
+                                    Height="{Binding ScreenHeight}"
+                                    ClipToBounds="True"
+                                    MouseLeftButtonDown="Canvas_MouseLeftButtonDown"
+                                    MouseMove="Canvas_MouseMove"
+                                    MouseLeftButtonUp="Canvas_MouseLeftButtonUp">
+                                <Canvas.Style>
+                                    <Style TargetType="Canvas">
+                                        <Setter Property="Background" Value="{StaticResource HmiCanvasDarkBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ShowCanvasDotGrid}" Value="True">
+                                                <Setter Property="Background" Value="{StaticResource HmiCanvasDotGridBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Canvas.Style>
 
-                    <!-- TAB 2: THUỘC TÍNH THIẾT BỊ (PROPERTY INSPECTOR) -->
-                    <TabItem Header="⚙️ Thuộc Tính" FontWeight="SemiBold" Padding="10,6" IsSelected="{Binding HasSelectedControl}">
-                        <views:HmiPropertyInspectorView DataContext="{Binding}" />
-                    </TabItem>
-                </TabControl>
-            </Border>
+                                <ItemsControl x:Name="HmiCanvasItemsControl"
+                                              ItemsSource="{Binding Controls}"
+                                              Width="{Binding ScreenWidth}"
+                                              Height="{Binding ScreenHeight}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <Canvas Width="{Binding ScreenWidth}" Height="{Binding ScreenHeight}" Background="Transparent" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemContainerStyle>
+                                        <Style TargetType="ContentPresenter">
+                                            <Setter Property="Canvas.Left" Value="{Binding Model.X}" />
+                                            <Setter Property="Canvas.Top" Value="{Binding Model.Y}" />
+                                            <Setter Property="Canvas.ZIndex" Value="{Binding Model.ZIndex}" />
+                                            <Setter Property="Width" Value="{Binding Model.Width}" />
+                                            <Setter Property="Height" Value="{Binding Model.Height}" />
+                                        </Style>
+                                    </ItemsControl.ItemContainerStyle>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <views:HmiControlView />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <Rectangle x:Name="RubberbandRect"
+                                           Stroke="#3B82F6"
+                                           StrokeDashArray="3 2"
+                                           StrokeThickness="1.5"
+                                           Fill="#223B82F6"
+                                           Visibility="Collapsed"
+                                           Canvas.ZIndex="9999" />
+                            </Canvas>
+
+                            <!-- Canvas Footer Hint (Outside HmiCanvas) -->
+                            <Border Padding="16,6,16,8" BorderBrush="{StaticResource HmiCanvasGridBrush}" BorderThickness="0,1,0,0">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" FontFamily="Consolas" FontSize="11"
+                                               Foreground="{StaticResource HmiOnCanvasDarkBrush}">
+                                        <Run Text="Tỉ lệ: " /><Run Text="{Binding CanvasZoomText, Mode=OneWay}" />
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding CanvasSelectionFooterText}" FontFamily="Consolas" FontSize="11"
+                                               Foreground="{StaticResource HmiOnCanvasDarkBrush}" />
+                                </DockPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </ScrollViewer>
+
+                <!-- Tab 1: Cài đặt thông số màn hình -->
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="24">
+                    <ScrollViewer.Style>
+                        <Style TargetType="ScrollViewer">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ActiveCanvasTabIndex}" Value="1">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ScrollViewer.Style>
+
+                    <Border MaxWidth="560" Background="{StaticResource HmiSurfaceBrightBrush}"
+                            BorderBrush="{StaticResource HmiOutlineVariantBrush}" BorderThickness="1"
+                            CornerRadius="8" Padding="20" HorizontalAlignment="Center" VerticalAlignment="Top">
+                        <StackPanel>
+                            <TextBlock Text="Cấu Hình Thông Số Màn Hình HMI" FontSize="15" FontWeight="Bold"
+                                       Foreground="{StaticResource HmiOnSurfaceBrush}" Margin="0,0,0,14" />
+
+                            <TextBlock Text="Tên màn hình" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{StaticResource HmiOnSurfaceVariantBrush}" Margin="0,0,0,4" />
+                            <TextBox Text="{Binding ScreenName, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource HmiInputTextBoxStyle}" Margin="0,0,0,12" />
+
+                            <TextBlock Text="PLC kết nối chính" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{StaticResource HmiOnSurfaceVariantBrush}" Margin="0,0,0,4" />
+                            <ComboBox ItemsSource="{Binding AvailablePlcItems}"
+                                      SelectedValue="{Binding ScreenTargetPlcId, UpdateSourceTrigger=PropertyChanged}"
+                                      SelectedValuePath="Id" DisplayMemberPath="DisplayName"
+                                      Style="{StaticResource HmiComboBoxStyle}" Margin="0,0,0,12" />
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Chiều rộng (px)" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{StaticResource HmiOnSurfaceVariantBrush}" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ScreenWidth, UpdateSourceTrigger=LostFocus}"
+                                             Style="{StaticResource HmiMonoTextBoxStyle}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Chiều cao (px)" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{StaticResource HmiOnSurfaceVariantBrush}" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ScreenHeight, UpdateSourceTrigger=LostFocus}"
+                                             Style="{StaticResource HmiMonoTextBoxStyle}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="Bước lưới (px)" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{StaticResource HmiOnSurfaceVariantBrush}" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ScreenGridSize, UpdateSourceTrigger=LostFocus}"
+                                             Style="{StaticResource HmiMonoTextBoxStyle}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Text="Kích thước chuẩn nhanh:" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{StaticResource HmiOnSurfaceVariantBrush}" Margin="0,0,0,6" />
+                            <WrapPanel Margin="0,0,0,12">
+                                <Button Content="800 × 480" Command="{Binding ApplyScreenPresetCommand}" CommandParameter="800x480"
+                                        Style="{StaticResource HmiSecondaryButtonStyle}" Height="26" Margin="0,0,6,6" />
+                                <Button Content="1024 × 600" Command="{Binding ApplyScreenPresetCommand}" CommandParameter="1024x600"
+                                        Style="{StaticResource HmiSecondaryButtonStyle}" Height="26" Margin="0,0,6,6" />
+                                <Button Content="1280 × 800" Command="{Binding ApplyScreenPresetCommand}" CommandParameter="1280x800"
+                                        Style="{StaticResource HmiSecondaryButtonStyle}" Height="26" Margin="0,0,6,6" />
+                                <Button Content="1920 × 1080" Command="{Binding ApplyScreenPresetCommand}" CommandParameter="1920x1080"
+                                        Style="{StaticResource HmiSecondaryButtonStyle}" Height="26" Margin="0,0,6,6" />
+                            </WrapPanel>
+
+                            <CheckBox Content="Hiển thị lưới &amp; tự động bắt điểm (Snap to Grid)"
+                                      IsChecked="{Binding ScreenShowGrid, UpdateSourceTrigger=PropertyChanged}"
+                                      Style="{StaticResource HmiCheckBoxStyle}" Margin="0,0,0,16" />
+
+                            <Button Content="Quay lại Canvas thiết kế"
+                                    Command="{Binding SelectCanvasTabCommand}" CommandParameter="0"
+                                    Style="{StaticResource HmiPrimaryButtonStyle}" HorizontalAlignment="Left" />
+                        </StackPanel>
+                    </Border>
+                </ScrollViewer>
+
+                <GridSplitter Grid.Row="2" Height="4" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                              Background="{StaticResource HmiSurfaceContainerBrush}"
+                              Visibility="{Binding IsBottomDrawerExpanded, Converter={StaticResource BoolToVis}}" />
+
+                <!-- BOTTOM PLC TAG DRAWER -->
+                <views:HmiBottomDrawerView Grid.Row="3" />
+            </Grid>
+
+            <GridSplitter Grid.Column="3" Width="4" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                          Background="{StaticResource HmiSurfaceContainerBrush}" />
+
+            <!-- RIGHT DOCK: PROPERTY INSPECTOR -->
+            <views:HmiPropertyInspectorView Grid.Column="4"
+                                            BorderBrush="{StaticResource HmiOutlineVariantBrush}"
+                                            BorderThickness="1,0,0,0" />
         </Grid>
 
-        <!-- Bottom Status Bar -->
-        <Border Grid.Row="2" Padding="12,6" Background="{DynamicResource HeaderBackgroundBrush}" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderBrush}">
+        <!-- BOTTOM STATUS BAR -->
+        <Border Grid.Row="2" Background="{StaticResource HmiSurfaceHighBrush}"
+                BorderBrush="{StaticResource HmiOutlineVariantBrush}" BorderThickness="0,1,0,0"
+                Padding="12,5">
             <DockPanel>
-                <TextBlock Text="{Binding StatusMessage}" Foreground="{Binding StatusBrush}" FontWeight="Bold" VerticalAlignment="Center" />
+                <TextBlock DockPanel.Dock="Right" FontFamily="Consolas" FontSize="11"
+                           Foreground="{StaticResource HmiOnSurfaceVariantBrush}" VerticalAlignment="Center">
+                    <Run Text="WPF .NET 8 · " /><Run Text="{Binding ActivePlcDriverSummary, Mode=OneWay}" />
+                </TextBlock>
+                <TextBlock Text="{Binding StatusMessage}" Foreground="{Binding StatusBrush}"
+                           FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
             </DockPanel>
         </Border>
-
     </Grid>
 </Window>

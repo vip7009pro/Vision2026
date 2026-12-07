@@ -29,67 +29,34 @@ public static class HmiVectorAssets
         {
             HmiControlType.Lamp => CreateLampDrawing(isOn, theme),
             HmiControlType.Button => CreateButtonDrawing(isOn, theme),
-            HmiControlType.Switch => CreateSwitchDrawing(isOn),
+            HmiControlType.Switch => CreateSwitchDrawing(isOn, theme),
             HmiControlType.ValueDisplay => CreateValueDisplayDrawing(isOn, theme),
             HmiControlType.Label => CreateLabelDrawing(theme),
             HmiControlType.NumericDisplay => CreateValueDisplayDrawing(isOn, theme),
+            HmiControlType.NumericInput => CreateValueDisplayDrawing(isOn, theme),
+            HmiControlType.TextInput => CreateValueDisplayDrawing(isOn, theme),
             HmiControlType.Conveyor => CreateConveyorDrawing(isOn),
             HmiControlType.Cylinder => CreateCylinderDrawing(isOn),
             _ => CreateDefaultBoxDrawing(isOn)
         };
     }
 
-    private static DrawingImage CreateValueDisplayDrawing(bool isOn, HmiColorTheme theme)
-    {
-        var group = new DrawingGroup();
-
-        var bgBrush = new SolidColorBrush(Color.FromRgb(18, 22, 28));
-        var borderBrush = new LinearGradientBrush(
-            Color.FromRgb(80, 90, 100),
-            Color.FromRgb(30, 35, 42),
-            new Point(0, 0), new Point(0, 1));
-
-        group.Children.Add(new GeometryDrawing(
-            bgBrush,
-            new Pen(borderBrush, 2),
-            new RectangleGeometry(new Rect(0, 0, 120, 50), 6, 6)));
-
-        Color activeColor = GetThemeColorBright(theme);
-        group.Children.Add(new GeometryDrawing(
-            null,
-            new Pen(new SolidColorBrush(activeColor), 1),
-            new RectangleGeometry(new Rect(3, 3, 114, 44), 4, 4)));
-
-        return new DrawingImage(group);
-    }
-
-    private static DrawingImage CreateLabelDrawing(HmiColorTheme theme)
-    {
-        var group = new DrawingGroup();
-        group.Children.Add(new GeometryDrawing(
-            new SolidColorBrush(Color.FromArgb(25, 255, 255, 255)),
-            new Pen(new SolidColorBrush(Color.FromArgb(50, 255, 255, 255)), 1),
-            new RectangleGeometry(new Rect(0, 0, 120, 40), 4, 4)));
-
-        return new DrawingImage(group);
-    }
-
     private static Color GetThemeColor(HmiColorTheme theme)
     {
         return theme switch
         {
-            HmiColorTheme.Green => Color.FromRgb(46, 125, 50),
-            HmiColorTheme.Red => Color.FromRgb(198, 40, 40),
-            HmiColorTheme.Blue => Color.FromRgb(21, 101, 192),
-            HmiColorTheme.Amber => Color.FromRgb(245, 124, 0),
-            HmiColorTheme.Yellow => Color.FromRgb(251, 192, 45),
-            HmiColorTheme.Cyan => Color.FromRgb(0, 151, 167),
-            HmiColorTheme.Purple => Color.FromRgb(123, 31, 162),
-            HmiColorTheme.Orange => Color.FromRgb(230, 81, 0),
-            HmiColorTheme.Magenta => Color.FromRgb(194, 24, 91),
-            HmiColorTheme.White => Color.FromRgb(189, 189, 189),
-            HmiColorTheme.IndustrialGray => Color.FromRgb(117, 117, 117),
-            _ => Color.FromRgb(46, 125, 50)
+            HmiColorTheme.Green => Color.FromRgb(21, 128, 61),
+            HmiColorTheme.Red => Color.FromRgb(186, 26, 26),
+            HmiColorTheme.Blue => Color.FromRgb(15, 82, 186),
+            HmiColorTheme.Amber => Color.FromRgb(180, 83, 9),
+            HmiColorTheme.Yellow => Color.FromRgb(202, 138, 4),
+            HmiColorTheme.Cyan => Color.FromRgb(8, 145, 178),
+            HmiColorTheme.Purple => Color.FromRgb(126, 34, 206),
+            HmiColorTheme.Orange => Color.FromRgb(217, 119, 6),
+            HmiColorTheme.Magenta => Color.FromRgb(190, 24, 93),
+            HmiColorTheme.White => Color.FromRgb(203, 213, 225),
+            HmiColorTheme.IndustrialGray => Color.FromRgb(100, 116, 139),
+            _ => Color.FromRgb(21, 128, 61)
         };
     }
 
@@ -97,69 +64,89 @@ public static class HmiVectorAssets
     {
         return theme switch
         {
-            HmiColorTheme.Green => Color.FromRgb(76, 175, 80),
-            HmiColorTheme.Red => Color.FromRgb(239, 83, 80),
-            HmiColorTheme.Blue => Color.FromRgb(66, 165, 245),
-            HmiColorTheme.Amber => Color.FromRgb(255, 183, 77),
-            HmiColorTheme.Yellow => Color.FromRgb(255, 238, 88),
-            HmiColorTheme.Cyan => Color.FromRgb(38, 198, 218),
-            HmiColorTheme.Purple => Color.FromRgb(171, 71, 188),
-            HmiColorTheme.Orange => Color.FromRgb(255, 152, 0),
-            HmiColorTheme.Magenta => Color.FromRgb(236, 64, 122),
-            HmiColorTheme.White => Color.FromRgb(255, 255, 255),
-            HmiColorTheme.IndustrialGray => Color.FromRgb(224, 224, 224),
-            _ => Color.FromRgb(76, 175, 80)
+            HmiColorTheme.Green => Color.FromRgb(34, 197, 94),
+            HmiColorTheme.Red => Color.FromRgb(239, 68, 68),
+            HmiColorTheme.Blue => Color.FromRgb(59, 130, 246),
+            HmiColorTheme.Amber => Color.FromRgb(245, 158, 11),
+            HmiColorTheme.Yellow => Color.FromRgb(250, 204, 21),
+            HmiColorTheme.Cyan => Color.FromRgb(34, 211, 238),
+            HmiColorTheme.Purple => Color.FromRgb(168, 85, 247),
+            HmiColorTheme.Orange => Color.FromRgb(251, 146, 60),
+            HmiColorTheme.Magenta => Color.FromRgb(244, 63, 94),
+            HmiColorTheme.White => Color.FromRgb(248, 250, 252),
+            HmiColorTheme.IndustrialGray => Color.FromRgb(148, 163, 184),
+            _ => Color.FromRgb(34, 197, 94)
         };
     }
 
-    // ─── 1. Pilot Lamp Drawing ───
+    private static DrawingImage CreateValueDisplayDrawing(bool isOn, HmiColorTheme theme)
+    {
+        var group = new DrawingGroup();
+        var bgBrush = new SolidColorBrush(Color.FromRgb(30, 36, 48));
+        var borderColor = isOn ? GetThemeColorBright(theme) : Color.FromRgb(115, 119, 132);
+
+        group.Children.Add(new GeometryDrawing(
+            bgBrush,
+            new Pen(new SolidColorBrush(borderColor), 2),
+            new RectangleGeometry(new Rect(2, 2, 116, 46), 4, 4)));
+
+        return new DrawingImage(group);
+    }
+
+    private static DrawingImage CreateLabelDrawing(HmiColorTheme theme)
+    {
+        var group = new DrawingGroup();
+        Color accent = GetThemeColorBright(theme);
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush(Color.FromArgb(24, 30, 36, 48)),
+            new Pen(new SolidColorBrush(Color.FromArgb(90, accent.R, accent.G, accent.B)), 1),
+            new RectangleGeometry(new Rect(1, 1, 118, 38), 4, 4)));
+
+        return new DrawingImage(group);
+    }
+
+    // ─── 1. Pilot Lamp (Flat Industrial Vector) ───
     private static DrawingImage CreateLampDrawing(bool isOn, HmiColorTheme theme)
     {
         var group = new DrawingGroup();
 
-        // Metallic Outer Bezel
-        var bezelBrush = new LinearGradientBrush(
-            Color.FromRgb(180, 180, 180),
-            Color.FromRgb(60, 60, 60),
-            new Point(0, 0), new Point(1, 1));
-        group.Children.Add(new GeometryDrawing(bezelBrush, new Pen(new SolidColorBrush(Color.FromRgb(30, 30, 30)), 2),
-            new EllipseGeometry(new Point(50, 50), 45, 45)));
+        // Outer Dark Housing Ring
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush(Color.FromRgb(30, 36, 48)),
+            new Pen(new SolidColorBrush(Color.FromRgb(115, 119, 132)), 2),
+            new EllipseGeometry(new Point(50, 50), 42, 42)));
 
-        // Inner Bezel Shadow
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(40, 40, 40)), null,
-            new EllipseGeometry(new Point(50, 50), 38, 38)));
+        Color baseCol = GetThemeColor(theme);
+        Color brightCol = GetThemeColorBright(theme);
 
-        // Lens Surface
-        Brush lensBrush;
         if (isOn)
         {
-            Color mainCol = GetThemeColorBright(theme);
-            Color centerCol = Color.FromRgb(255, 255, 255);
-            var rad = new RadialGradientBrush(centerCol, mainCol)
+            // Subtle Glow Halo
+            group.Children.Add(new GeometryDrawing(
+                new SolidColorBrush(Color.FromArgb(65, brightCol.R, brightCol.G, brightCol.B)),
+                null,
+                new EllipseGeometry(new Point(50, 50), 34, 34)));
+
+            var activeGrad = new RadialGradientBrush(Color.FromRgb(245, 255, 250), brightCol)
             {
-                Center = new Point(0.4, 0.4),
-                GradientOrigin = new Point(0.4, 0.4),
-                RadiusX = 0.6,
-                RadiusY = 0.6
+                Center = new Point(0.42, 0.38),
+                GradientOrigin = new Point(0.42, 0.38),
+                RadiusX = 0.65,
+                RadiusY = 0.65
             };
-            lensBrush = rad;
+            group.Children.Add(new GeometryDrawing(
+                activeGrad,
+                new Pen(new SolidColorBrush(Color.FromRgb(255, 255, 255)), 1.5),
+                new EllipseGeometry(new Point(50, 50), 27, 27)));
         }
         else
         {
-            Color darkCol = Color.FromRgb(40, 40, 40);
-            Color dimCol = GetThemeColor(theme);
-            // Blend dim color with dark gray for off state
-            Color offCol = Color.FromRgb((byte)(dimCol.R / 3), (byte)(dimCol.G / 3), (byte)(dimCol.B / 3));
-            lensBrush = new LinearGradientBrush(offCol, darkCol, new Point(0.2, 0.2), new Point(0.8, 0.8));
+            Color dimCol = Color.FromRgb((byte)(baseCol.R * 0.55), (byte)(baseCol.G * 0.55), (byte)(baseCol.B * 0.55));
+            group.Children.Add(new GeometryDrawing(
+                new SolidColorBrush(dimCol),
+                new Pen(new SolidColorBrush(Color.FromRgb(71, 85, 105)), 1.5),
+                new EllipseGeometry(new Point(50, 50), 27, 27)));
         }
-
-        group.Children.Add(new GeometryDrawing(lensBrush, new Pen(new SolidColorBrush(Color.FromRgb(20, 20, 20)), 1),
-            new EllipseGeometry(new Point(50, 50), 35, 35)));
-
-        // Gloss Highlight Curve
-        var glassPen = new Pen(new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)), 3);
-        group.Children.Add(new GeometryDrawing(null, glassPen,
-            new EllipseGeometry(new Point(45, 38), 20, 12)));
 
         return new DrawingImage(group);
     }
@@ -169,73 +156,69 @@ public static class HmiVectorAssets
     {
         var group = new DrawingGroup();
 
-        // Base Housing Frame
-        var baseBrush = new LinearGradientBrush(
-            Color.FromRgb(80, 80, 80),
-            Color.FromRgb(40, 40, 40),
-            90);
-        group.Children.Add(new GeometryDrawing(baseBrush, new Pen(new SolidColorBrush(Color.FromRgb(20, 20, 20)), 2),
-            new RectangleGeometry(new Rect(5, 5, 90, 90), 8, 8)));
+        // Outer Housing Frame
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush(Color.FromRgb(20, 83, 45)),
+            new Pen(new SolidColorBrush(Color.FromRgb(115, 119, 132)), 2),
+            new RectangleGeometry(new Rect(8, 8, 84, 84), 8, 8)));
 
-        // Button Cap (Depressed if ON, Raised if OFF)
-        Rect capRect = isOn ? new Rect(14, 14, 72, 72) : new Rect(10, 10, 80, 80);
         Color baseCol = GetThemeColor(theme);
         Color brightCol = GetThemeColorBright(theme);
 
-        Brush capBrush;
-        if (isOn)
-        {
-            capBrush = new RadialGradientBrush(Color.FromRgb(255, 255, 255), brightCol)
-            {
-                Center = new Point(0.5, 0.5),
-                RadiusX = 0.7,
-                RadiusY = 0.7
-            };
-        }
-        else
-        {
-            capBrush = new LinearGradientBrush(brightCol, baseCol, 45);
-        }
+        Rect capRect = isOn ? new Rect(14, 14, 72, 72) : new Rect(11, 11, 78, 78);
+        Brush capBrush = isOn
+            ? new SolidColorBrush(brightCol)
+            : new SolidColorBrush(baseCol);
 
-        group.Children.Add(new GeometryDrawing(capBrush, new Pen(new SolidColorBrush(Color.FromRgb(10, 10, 10)), 2),
+        Color ringCol = isOn ? Color.FromRgb(220, 252, 231) : Color.FromRgb(30, 36, 48);
+        group.Children.Add(new GeometryDrawing(
+            capBrush,
+            new Pen(new SolidColorBrush(ringCol), 2.5),
             new RectangleGeometry(capRect, 6, 6)));
 
-        // Center LED Indicator Strip
-        Color ledColor = isOn ? Color.FromRgb(0, 255, 120) : Color.FromRgb(60, 60, 60);
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(ledColor), null,
-            new RectangleGeometry(new Rect(25, 45, 50, 10), 3, 3)));
+        // Center Status Bar
+        Color barColor = isOn ? Color.FromRgb(220, 252, 231) : Color.FromRgb(18, 21, 28);
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush(barColor),
+            null,
+            new RectangleGeometry(new Rect(28, 44, 44, 12), 6, 6)));
 
         return new DrawingImage(group);
     }
 
     // ─── 3. Rotary Switch ───
-    private static DrawingImage CreateSwitchDrawing(bool isOn)
+    private static DrawingImage CreateSwitchDrawing(bool isOn, HmiColorTheme theme)
     {
         var group = new DrawingGroup();
 
-        // Switch Base Plate
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(45, 45, 45)),
-            new Pen(new SolidColorBrush(Color.FromRgb(100, 100, 100)), 2),
-            new EllipseGeometry(new Point(50, 50), 42, 42)));
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush(Color.FromRgb(30, 36, 48)),
+            new Pen(new SolidColorBrush(Color.FromRgb(115, 119, 132)), 2),
+            new EllipseGeometry(new Point(50, 50), 40, 40)));
 
-        // Position Indicators (OFF / ON text labels)
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(180, 180, 180)), null,
-            new EllipseGeometry(new Point(25, 25), 4, 4))); // OFF dot
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(76, 175, 80)), null,
-            new EllipseGeometry(new Point(75, 25), 4, 4))); // ON dot
+        Color activeCol = GetThemeColorBright(theme);
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+            null,
+            new EllipseGeometry(new Point(25, 25), 4, 4)));
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush(activeCol),
+            null,
+            new EllipseGeometry(new Point(75, 25), 4, 4)));
 
-        // Rotary Knob
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(20, 20, 20)),
-            new Pen(new SolidColorBrush(Color.FromRgb(150, 150, 150)), 1.5),
-            new EllipseGeometry(new Point(50, 50), 28, 28)));
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush(Color.FromRgb(18, 21, 28)),
+            new Pen(new SolidColorBrush(Color.FromRgb(226, 232, 240)), 1.5),
+            new EllipseGeometry(new Point(50, 50), 26, 26)));
 
-        // Pointer Lever (Angled Left 45° if OFF, Angled Right 45° if ON)
-        Point pStart = new Point(50, 50);
-        Point pEnd = isOn ? new Point(72, 28) : new Point(28, 28);
-        Color pointerColor = isOn ? Color.FromRgb(76, 175, 80) : Color.FromRgb(220, 220, 220);
+        Point pStart = new(50, 50);
+        Point pEnd = isOn ? new Point(70, 30) : new Point(30, 30);
+        Color pointerColor = isOn ? activeCol : Color.FromRgb(226, 232, 240);
 
-        var lineGeo = new LineGeometry(pStart, pEnd);
-        group.Children.Add(new GeometryDrawing(null, new Pen(new SolidColorBrush(pointerColor), 6) { EndLineCap = PenLineCap.Round }, lineGeo));
+        group.Children.Add(new GeometryDrawing(
+            null,
+            new Pen(new SolidColorBrush(pointerColor), 6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round },
+            new LineGeometry(pStart, pEnd)));
 
         return new DrawingImage(group);
     }
@@ -245,34 +228,25 @@ public static class HmiVectorAssets
     {
         var group = new DrawingGroup();
 
-        // Main Frame
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(50, 50, 50)),
-            new Pen(new SolidColorBrush(Color.FromRgb(80, 80, 80)), 2),
-            new RectangleGeometry(new Rect(5, 20, 190, 40), 10, 10)));
+        // Outer Track Capsule
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush(Color.FromRgb(42, 50, 68)),
+            new Pen(new SolidColorBrush(isOn ? Color.FromRgb(34, 197, 94) : Color.FromRgb(115, 119, 132)), 2),
+            new RectangleGeometry(new Rect(8, 18, 184, 44), 22, 22)));
 
-        // Rollers (Left & Right)
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(120, 120, 120)), null,
-            new EllipseGeometry(new Point(25, 40), 15, 15)));
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(120, 120, 120)), null,
-            new EllipseGeometry(new Point(175, 40), 15, 15)));
-
-        // Belt Track
-        Color beltCol = isOn ? Color.FromRgb(0, 150, 136) : Color.FromRgb(80, 80, 80);
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(beltCol), null,
-            new RectangleGeometry(new Rect(25, 25, 150, 30), 4, 4)));
-
-        // Direction Arrows / Motion Slats
-        Color arrowCol = isOn ? Color.FromRgb(255, 255, 255) : Color.FromRgb(120, 120, 120);
-        for (int x = 40; x <= 160; x += 30)
+        // 3 Rollers
+        var rollerBrush = new SolidColorBrush(Color.FromRgb(18, 21, 28));
+        var rollerPen = new Pen(new SolidColorBrush(Color.FromRgb(226, 232, 240)), 2);
+        foreach (double cx in new[] { 32.0, 100.0, 168.0 })
         {
-            group.Children.Add(new GeometryDrawing(new SolidColorBrush(arrowCol), null,
-                new RectangleGeometry(new Rect(x, 35, 12, 10), 2, 2)));
+            group.Children.Add(new GeometryDrawing(rollerBrush, rollerPen, new EllipseGeometry(new Point(cx, 40), 10, 10)));
         }
 
-        // Status Indicator Lamp on Conveyor
-        Color statusCol = isOn ? Color.FromRgb(76, 175, 80) : Color.FromRgb(158, 158, 158);
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(statusCol), null,
-            new EllipseGeometry(new Point(100, 12), 6, 6)));
+        // Motion Bars
+        Color barCol = isOn ? Color.FromRgb(34, 197, 94) : Color.FromRgb(115, 119, 132);
+        var barPen = new Pen(new SolidColorBrush(barCol), 4) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        group.Children.Add(new GeometryDrawing(null, barPen, new LineGeometry(new Point(54, 40), new Point(78, 40))));
+        group.Children.Add(new GeometryDrawing(null, barPen, new LineGeometry(new Point(122, 40), new Point(146, 40))));
 
         return new DrawingImage(group);
     }
@@ -282,33 +256,31 @@ public static class HmiVectorAssets
     {
         var group = new DrawingGroup();
 
-        // Cylinder Body Barrel
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(70, 70, 70)),
-            new Pen(new SolidColorBrush(Color.FromRgb(140, 140, 140)), 2),
-            new RectangleGeometry(new Rect(10, 20, 90, 40), 4, 4)));
+        // Cylinder Barrel
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush(Color.FromRgb(42, 50, 68)),
+            new Pen(new SolidColorBrush(Color.FromRgb(115, 119, 132)), 2),
+            new RectangleGeometry(new Rect(10, 20, 96, 40), 4, 4)));
 
-        // Front End Cap
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(100, 100, 100)), null,
-            new RectangleGeometry(new Rect(100, 15, 15, 50), 2, 2)));
+        // Piston Rod
+        double rodLength = isOn ? 68 : 34;
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush(Color.FromRgb(195, 198, 213)),
+            null,
+            new RectangleGeometry(new Rect(106, 33, rodLength, 14), 1, 1)));
 
-        // Piston Rod (Retracted = 30px extended, Extended = 70px extended)
-        double rodLength = isOn ? 70 : 25;
-        var rodBrush = new LinearGradientBrush(Color.FromRgb(230, 230, 230), Color.FromRgb(130, 130, 130), 90);
-        group.Children.Add(new GeometryDrawing(rodBrush, new Pen(new SolidColorBrush(Color.FromRgb(80, 80, 80)), 1),
-            new RectangleGeometry(new Rect(115, 33, rodLength, 14), 2, 2)));
+        // Piston Head
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush(Color.FromRgb(226, 232, 240)),
+            new Pen(new SolidColorBrush(Color.FromRgb(115, 119, 132)), 1),
+            new RectangleGeometry(new Rect(106 + rodLength, 24, 14, 32), 2, 2)));
 
-        // Piston Tip
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(50, 50, 50)), null,
-            new RectangleGeometry(new Rect(115 + rodLength, 28, 12, 24), 2, 2)));
-
-        // Position Sensors (Retracted vs Extended)
-        Color retSensorCol = isOn ? Color.FromRgb(100, 100, 100) : Color.FromRgb(255, 152, 0);
-        Color extSensorCol = isOn ? Color.FromRgb(76, 175, 80) : Color.FromRgb(100, 100, 100);
-
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(retSensorCol), null,
-            new RectangleGeometry(new Rect(20, 8, 12, 10), 2, 2)));
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(extSensorCol), null,
-            new RectangleGeometry(new Rect(80, 8, 12, 10), 2, 2)));
+        // Sensor Indicator
+        Color sensorCol = isOn ? Color.FromRgb(34, 197, 94) : Color.FromRgb(217, 119, 7);
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush(sensorCol),
+            null,
+            new EllipseGeometry(new Point(28, 12), 5, 5)));
 
         return new DrawingImage(group);
     }
@@ -316,9 +288,11 @@ public static class HmiVectorAssets
     private static DrawingImage CreateDefaultBoxDrawing(bool isOn)
     {
         var group = new DrawingGroup();
-        Color col = isOn ? Color.FromRgb(76, 175, 80) : Color.FromRgb(100, 100, 100);
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(col), new Pen(new SolidColorBrush(Color.FromRgb(40, 40, 40)), 2),
-            new RectangleGeometry(new Rect(5, 5, 90, 90), 8, 8)));
+        Color stroke = isOn ? Color.FromRgb(34, 197, 94) : Color.FromRgb(115, 119, 132);
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush(Color.FromRgb(30, 36, 48)),
+            new Pen(new SolidColorBrush(stroke), 2),
+            new RectangleGeometry(new Rect(4, 4, 92, 92), 6, 6)));
         return new DrawingImage(group);
     }
 }

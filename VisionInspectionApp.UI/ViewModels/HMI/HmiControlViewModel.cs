@@ -40,7 +40,113 @@ public partial class HmiControlViewModel : ObservableObject
     private string _currentDisplayValue = "";
 
     [ObservableProperty]
+    private bool _isDesignerSurface = false;
+
+    [ObservableProperty]
     private ImageSource? _currentImageSource;
+
+    public event Action<HmiControlViewModel>? ModelPropertiesChanged;
+
+    public bool ShowDesignerChrome => IsDesignerSurface && !IsRunMode;
+
+    public bool ShowSelectionHandles => IsSelected && ShowDesignerChrome;
+
+    public bool HasPlcAddress => !string.IsNullOrWhiteSpace(EffectiveReadAddress);
+
+    public bool ShowTagAddressBadge => ShowDesignerChrome && HasPlcAddress;
+
+    public string PlcAddressBadgeText => HasPlcAddress ? EffectiveReadAddress : "—";
+
+    public bool ShowValueOverlay => Model.Type is HmiControlType.ValueDisplay
+        or HmiControlType.NumericDisplay
+        or HmiControlType.NumericInput
+        or HmiControlType.TextInput;
+
+    public bool IsLabelOnly => Model.Type == HmiControlType.Label;
+
+    public string TypeIconKey => Model.Type switch
+    {
+        HmiControlType.Button => "IconSmartButton",
+        HmiControlType.Lamp => "IconLightbulb",
+        HmiControlType.Switch => "IconToggleOn",
+        HmiControlType.Label => "IconLabel",
+        HmiControlType.ValueDisplay => "IconNumbers",
+        HmiControlType.NumericDisplay => "IconNumbers",
+        HmiControlType.NumericInput => "IconDialpad",
+        HmiControlType.TextInput => "IconTitle",
+        HmiControlType.Conveyor => "IconConveyor",
+        HmiControlType.Cylinder => "IconCylinder",
+        HmiControlType.CustomImage => "IconImage",
+        _ => "IconWidgets"
+    };
+
+    public string TypeDisplayName => Model.Type switch
+    {
+        HmiControlType.Button => "Button",
+        HmiControlType.Lamp => "Pilot Lamp",
+        HmiControlType.Switch => "Switch",
+        HmiControlType.Label => "Label",
+        HmiControlType.ValueDisplay => "Value Display",
+        HmiControlType.NumericDisplay => "Numeric Display",
+        HmiControlType.NumericInput => "Numeric Input",
+        HmiControlType.TextInput => "Text Input",
+        HmiControlType.Conveyor => "Conveyor",
+        HmiControlType.Cylinder => "Cylinder",
+        HmiControlType.CustomImage => "Custom Image",
+        _ => Model.Type.ToString()
+    };
+
+    public string DataTypeDisplayShort
+    {
+        get
+        {
+            if (IsBitAddress(EffectiveReadAddress) || Model.ValueDataType == PlcDataType.Bool)
+                return "Bit (Coil)";
+
+            return Model.ValueDataType switch
+            {
+                PlcDataType.Int16 => "Int16 (16-bit)",
+                PlcDataType.UInt16 => "UInt16 (16-bit)",
+                PlcDataType.Int32 => "Int32 (32-bit DINT)",
+                PlcDataType.UInt32 => "UInt32 (32-bit)",
+                PlcDataType.Float => "Float (32-bit REAL)",
+                PlcDataType.Double => "Double (64-bit)",
+                PlcDataType.String => "String (ASCII)",
+                _ => Model.ValueDataType.ToString()
+            };
+        }
+    }
+
+    public string ModeSummary
+    {
+        get
+        {
+            return Model.Type switch
+            {
+                HmiControlType.Button => HasShortcutBadge
+                    ? $"{Model.ButtonBehavior} · {ShortcutKey}"
+                    : Model.ButtonBehavior.ToString(),
+                HmiControlType.Switch => Model.ButtonBehavior.ToString(),
+                HmiControlType.NumericInput or HmiControlType.TextInput => "Read & Write",
+                HmiControlType.Label => "Hiển thị tĩnh",
+                _ => "Chỉ đọc (Read)"
+            };
+        }
+    }
+
+    public string MappingStatusText => HasPlcAddress ? "Đã ánh xạ" : "Chưa gán";
+
+    public string LiveValueSummary
+    {
+        get
+        {
+            if (Model.Type == HmiControlType.Label)
+                return "—";
+            if (IsBitAddress(EffectiveReadAddress) || Model.ValueDataType == PlcDataType.Bool)
+                return IsOn ? "ON" : "OFF";
+            return string.IsNullOrWhiteSpace(CurrentDisplayValue) ? "—" : CurrentDisplayValue;
+        }
+    }
 
     public string EffectiveReadPlcId
     {
@@ -438,10 +544,31 @@ public partial class HmiControlViewModel : ObservableObject
     partial void OnIsOnChanged(bool value)
     {
         UpdateVisualState();
+        OnPropertyChanged(nameof(LiveValueSummary));
+    }
+
+    partial void OnIsSelectedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowSelectionHandles));
+    }
+
+    partial void OnIsDesignerSurfaceChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowDesignerChrome));
+        OnPropertyChanged(nameof(ShowSelectionHandles));
+        OnPropertyChanged(nameof(ShowTagAddressBadge));
+    }
+
+    partial void OnCurrentDisplayValueChanged(string value)
+    {
+        OnPropertyChanged(nameof(LiveValueSummary));
     }
 
     partial void OnIsRunModeChanged(bool value)
     {
+        OnPropertyChanged(nameof(ShowDesignerChrome));
+        OnPropertyChanged(nameof(ShowSelectionHandles));
+        OnPropertyChanged(nameof(ShowTagAddressBadge));
         if (value)
         {
             if (!string.IsNullOrWhiteSpace(EffectiveReadAddress)) EnsureDirectAddressRegistered(EffectiveReadAddress);
@@ -659,6 +786,25 @@ public partial class HmiControlViewModel : ObservableObject
     public void NotifyModelChanged()
     {
         OnPropertyChanged(nameof(Model));
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(LabelText));
+        OnPropertyChanged(nameof(FontSize));
+        OnPropertyChanged(nameof(X));
+        OnPropertyChanged(nameof(Y));
+        OnPropertyChanged(nameof(Width));
+        OnPropertyChanged(nameof(Height));
+        OnPropertyChanged(nameof(Theme));
+        OnPropertyChanged(nameof(ReadPlcId));
+        OnPropertyChanged(nameof(ReadTagName));
+        OnPropertyChanged(nameof(WritePlcId));
+        OnPropertyChanged(nameof(WriteTagName));
+        OnPropertyChanged(nameof(UseSeparateWriteAddress));
+        OnPropertyChanged(nameof(ButtonBehavior));
+        OnPropertyChanged(nameof(WriteValueOn));
+        OnPropertyChanged(nameof(WriteValueOff));
+        OnPropertyChanged(nameof(ValueDataType));
+        OnPropertyChanged(nameof(ValueFormat));
+        OnPropertyChanged(nameof(Alignment));
         OnPropertyChanged(nameof(Type));
         OnPropertyChanged(nameof(IsButtonControl));
         OnPropertyChanged(nameof(ShortcutKey));
@@ -669,10 +815,22 @@ public partial class HmiControlViewModel : ObservableObject
         OnPropertyChanged(nameof(EffectiveWritePlcId));
         OnPropertyChanged(nameof(EffectiveReadAddress));
         OnPropertyChanged(nameof(EffectiveWriteAddress));
+        OnPropertyChanged(nameof(HasPlcAddress));
+        OnPropertyChanged(nameof(PlcAddressBadgeText));
+        OnPropertyChanged(nameof(ShowTagAddressBadge));
+        OnPropertyChanged(nameof(ShowValueOverlay));
+        OnPropertyChanged(nameof(IsLabelOnly));
+        OnPropertyChanged(nameof(TypeIconKey));
+        OnPropertyChanged(nameof(TypeDisplayName));
+        OnPropertyChanged(nameof(DataTypeDisplayShort));
+        OnPropertyChanged(nameof(ModeSummary));
+        OnPropertyChanged(nameof(MappingStatusText));
+        OnPropertyChanged(nameof(LiveValueSummary));
         if (IsRunMode)
         {
             EnsureDirectAddressRegistered(EffectiveReadAddress);
         }
+        ModelPropertiesChanged?.Invoke(this);
     }
 
     private async Task PromptAndSetNumericValueAsync()

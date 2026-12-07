@@ -1,0 +1,286 @@
+<UserControl x:Class="VisionInspectionApp.UI.Views.HMI.HmiBottomDrawerView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             mc:Ignorable="d"
+             d:DesignHeight="210" d:DesignWidth="800">
+
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="HmiDesignerStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Border BorderBrush="{StaticResource HmiOutlineVariantBrush}" BorderThickness="0,1,0,0"
+            Background="{StaticResource HmiSurfaceBrightBrush}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Drawer Tab Strip -->
+            <Border Grid.Row="0" Background="{StaticResource HmiSurfaceLowBrush}"
+                    BorderBrush="{StaticResource HmiOutlineVariantBrush}" BorderThickness="0,0,0,1"
+                    Padding="12,0">
+                <DockPanel>
+                    <!-- Right: Endpoint & Collapse Toggle -->
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding ActivePlcEndpointText}" FontFamily="Consolas" FontSize="11"
+                                   Foreground="{StaticResource HmiOnSurfaceVariantBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <Button Command="{Binding ToggleBottomDrawerCommand}"
+                                ToolTip="Thu gọn / Mở rộng ngăn kéo PLC"
+                                Width="24" Height="24" Background="Transparent" BorderThickness="0" Cursor="Hand">
+                            <Path Width="14" Height="14" Stretch="Uniform" Fill="{StaticResource HmiOnSurfaceVariantBrush}">
+                                <Path.Style>
+                                    <Style TargetType="Path">
+                                        <Setter Property="Data" Value="{StaticResource IconChevronDown}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsBottomDrawerExpanded}" Value="False">
+                                                <Setter Property="Data" Value="{StaticResource IconChevronUp}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- Left: 3 Tabs -->
+                    <StackPanel Orientation="Horizontal">
+                        <!-- Tab 0: Tag PLC -->
+                        <Button Command="{Binding SelectDrawerTabCommand}" CommandParameter="0" Cursor="Hand" Margin="0,0,8,0">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Padding="8,7" Background="Transparent" BorderThickness="0,0,0,2">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="BorderBrush" Value="Transparent" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ActiveDrawerTabIndex}" Value="0">
+                                                        <Setter Property="BorderBrush" Value="{StaticResource HmiPrimaryBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock FontSize="11.5" FontWeight="SemiBold">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource HmiOnSurfaceVariantBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ActiveDrawerTabIndex}" Value="0">
+                                                            <Setter Property="Foreground" Value="{StaticResource HmiPrimaryBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                            <Run Text="Tag PLC (" /><Run Text="{Binding MappedControlsCount, Mode=OneWay}" /><Run Text="/" /><Run Text="{Binding TotalControlsCount, Mode=OneWay}" /><Run Text=")" />
+                                        </TextBlock>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+
+                        <!-- Tab 1: Cảnh báo hệ thống -->
+                        <Button Command="{Binding SelectDrawerTabCommand}" CommandParameter="1" Cursor="Hand" Margin="0,0,8,0">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Padding="8,7" Background="Transparent" BorderThickness="0,0,0,2">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="BorderBrush" Value="Transparent" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ActiveDrawerTabIndex}" Value="1">
+                                                        <Setter Property="BorderBrush" Value="{StaticResource HmiPrimaryBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock FontSize="11.5" FontWeight="SemiBold">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource HmiOnSurfaceVariantBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ActiveDrawerTabIndex}" Value="1">
+                                                            <Setter Property="Foreground" Value="{StaticResource HmiPrimaryBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                            <Run Text="Cảnh báo hệ thống (" /><Run Text="{Binding SystemAlarmsCount, Mode=OneWay}" /><Run Text=")" />
+                                        </TextBlock>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+
+                        <!-- Tab 2: Nhật ký kết nối -->
+                        <Button Command="{Binding SelectDrawerTabCommand}" CommandParameter="2" Cursor="Hand">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Padding="8,7" Background="Transparent" BorderThickness="0,0,0,2">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="BorderBrush" Value="Transparent" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ActiveDrawerTabIndex}" Value="2">
+                                                        <Setter Property="BorderBrush" Value="{StaticResource HmiPrimaryBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="Nhật ký kết nối" FontSize="11.5" FontWeight="SemiBold">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource HmiOnSurfaceVariantBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ActiveDrawerTabIndex}" Value="2">
+                                                            <Setter Property="Foreground" Value="{StaticResource HmiPrimaryBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Drawer Content Area -->
+            <Grid Grid.Row="1" Height="168"
+                  Visibility="{Binding IsBottomDrawerExpanded, Converter={StaticResource BoolToVis}}">
+
+                <!-- Panel 0: Tag PLC Table -->
+                <DataGrid x:Name="TagsDataGrid"
+                          ItemsSource="{Binding Controls}"
+                          SelectedItem="{Binding SelectedControl, Mode=TwoWay}"
+                          SelectionChanged="TagsDataGrid_SelectionChanged"
+                          IsReadOnly="True"
+                          ColumnHeaderStyle="{StaticResource HmiDataGridColumnHeaderStyle}"
+                          RowStyle="{StaticResource HmiDataGridRowStyle}"
+                          CellStyle="{StaticResource HmiDataGridCellStyle}">
+                    <DataGrid.Style>
+                        <Style TargetType="DataGrid" BasedOn="{StaticResource HmiDataGridStyle}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ActiveDrawerTabIndex}" Value="0">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DataGrid.Style>
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Thiết bị HMI" Binding="{Binding Name}" Width="1.2*" />
+                        <DataGridTemplateColumn Header="Địa chỉ PLC" Width="0.9*">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding PlcAddressBadgeText}" FontFamily="Consolas" FontSize="11.5" FontWeight="SemiBold"
+                                               Foreground="{StaticResource HmiPrimaryBrush}" VerticalAlignment="Center" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Kiểu dữ liệu" Binding="{Binding DataTypeDisplayShort}" Width="1.1*" />
+                        <DataGridTextColumn Header="Chế độ" Binding="{Binding ModeSummary}" Width="1.1*" />
+                        <DataGridTemplateColumn Header="Giá trị" Width="0.8*">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding LiveValueSummary}" FontFamily="Consolas" FontSize="11.5" VerticalAlignment="Center" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="Trạng thái" Width="0.9*">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding MappingStatusText}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{StaticResource HmiOutlineBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasPlcAddress}" Value="True">
+                                                        <Setter Property="Foreground" Value="{StaticResource HmiRunBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <!-- Panel 1: Cảnh báo hệ thống -->
+                <Grid>
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ActiveDrawerTabIndex}" Value="1">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
+                    <DataGrid ItemsSource="{Binding SystemAlarms}"
+                              IsReadOnly="True"
+                              Style="{StaticResource HmiDataGridStyle}"
+                              ColumnHeaderStyle="{StaticResource HmiDataGridColumnHeaderStyle}"
+                              RowStyle="{StaticResource HmiDataGridRowStyle}"
+                              CellStyle="{StaticResource HmiDataGridCellStyle}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Thời gian" Binding="{Binding TimeText}" Width="90" />
+                            <DataGridTextColumn Header="Mức độ" Binding="{Binding Severity}" Width="80" />
+                            <DataGridTextColumn Header="Nguồn" Binding="{Binding Source}" Width="140" />
+                            <DataGridTextColumn Header="Nội dung cảnh báo" Binding="{Binding Message}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <TextBlock Text="Không có cảnh báo hệ thống."
+                               Visibility="{Binding HasNoSystemAlarms, Converter={StaticResource BoolToVis}}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               FontSize="12" Foreground="{StaticResource HmiOnSurfaceVariantBrush}" />
+                </Grid>
+
+                <!-- Panel 2: Nhật ký kết nối -->
+                <Grid>
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ActiveDrawerTabIndex}" Value="2">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <DataGrid ItemsSource="{Binding ConnectionLogs}"
+                              IsReadOnly="True"
+                              Style="{StaticResource HmiDataGridStyle}"
+                              ColumnHeaderStyle="{StaticResource HmiDataGridColumnHeaderStyle}"
+                              RowStyle="{StaticResource HmiDataGridRowStyle}"
+                              CellStyle="{StaticResource HmiDataGridCellStyle}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Thời gian" Binding="{Binding Timestamp, StringFormat=HH:mm:ss}" Width="90" />
+                            <DataGridTextColumn Header="Mức" Binding="{Binding Level}" Width="70" />
+                            <DataGridTextColumn Header="PLC" Binding="{Binding PlcId}" Width="110" />
+                            <DataGridTextColumn Header="Thông điệp" Binding="{Binding Message}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <Button Content="Xóa log"
+                            Command="{Binding ClearConnectionLogsCommand}"
+                            Style="{StaticResource HmiSecondaryButtonStyle}"
+                            Height="22" Padding="8,0" FontSize="10.5"
+                            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,10,0" />
+                </Grid>
+            </Grid>
+        </Grid>
+    </Border>
+</UserControl>

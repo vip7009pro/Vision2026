@@ -209,6 +209,7 @@ class Program
             HmiDesignerPersistenceTests.RunAllTests();
             HmiStateAndLifecycleTests.RunAllTests();
             HmiButtonShortcutTests.RunAllTests();
+            HmiDesignerUiOverhaulTests.RunAllTests();
             return;
         }
 
@@ -356,6 +357,7 @@ class Program
         HmiDesignerPersistenceTests.RunAllTests();
         HmiStateAndLifecycleTests.RunAllTests();
         HmiButtonShortcutTests.RunAllTests();
+        HmiDesignerUiOverhaulTests.RunAllTests();
         PlcSignalTypeTests.RunAllTestsAsync().GetAwaiter().GetResult();
         PlcHandshakePersistenceTests.RunAllTests();
         PlcHandshakeNumericModeTests.RunAllTestsAsync().GetAwaiter().GetResult();

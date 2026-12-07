@@ -298,6 +298,7 @@ public partial class HmiManagerViewModel : ObservableObject
 
         RefreshGlobalLibraryImages();
         InitDefaultLayout();
+        InitializeWorkspaceFeatures();
 
         _undoManager.ActionExecuted += (s, e) =>
         {
@@ -395,6 +396,7 @@ public partial class HmiManagerViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(WindowTitle));
         OnPropertyChanged(nameof(IsEditMode));
+        NotifyWorkspaceStateChanged();
 
         if (!value)
         {
@@ -493,6 +495,7 @@ public partial class HmiManagerViewModel : ObservableObject
         }
 
         UpdateShortcutWarning();
+        NotifySelectedControlGeometryChanged();
     }
 
     partial void OnSelectedGlobalLibraryImageChanged(string value)
@@ -828,6 +831,7 @@ public partial class HmiManagerViewModel : ObservableObject
             IsDirty = false;
             _undoManager.Clear();
             OnPropertyChanged(nameof(ScreenConfig));
+            NotifyWorkspaceStateChanged();
             StatusMessage = $"📂 Đã nạp tệp HMI: '{CurrentFileName}'";
             StatusBrush = Brushes.DodgerBlue;
             return true;

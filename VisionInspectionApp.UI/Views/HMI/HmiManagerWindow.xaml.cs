@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Shapes;
 using VisionInspectionApp.UI.HMI;
 using VisionInspectionApp.UI.ViewModels.HMI;
 
@@ -16,16 +14,19 @@ public partial class HmiManagerWindow : Window
     private bool _isRubberbanding = false;
 
     private Point _dragStartPoint;
-    private Dictionary<HmiControlViewModel, (double OriginalX, double OriginalY)> _draggedItemsStartPos = new();
+    private readonly Dictionary<HmiControlViewModel, (double OriginalX, double OriginalY)> _draggedItemsStartPos = new();
+    private readonly List<(HmiControlViewModel Ctrl, double OldX, double OldY, double OldW, double OldH)> _draggedItemsUndoSnapshots = new();
     private HmiControlViewModel? _primaryDraggedItem;
 
     public HmiManagerWindow(HmiManagerViewModel viewModel)
     {
         InitializeComponent();
+        viewModel.SetDesignerSurface(true);
         DataContext = viewModel;
         PreviewKeyDown += HmiManagerWindow_PreviewKeyDown;
         PreviewKeyUp += HmiManagerWindow_PreviewKeyUp;
         Deactivated += (_, _) => (DataContext as HmiManagerViewModel)?.ReleaseAllPressedShortcutButtons();
+        Closed += (_, _) => (DataContext as HmiManagerViewModel)?.DisposeWorkspaceSubscriptions();
     }
 
     private void HmiManagerWindow_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -78,9 +79,11 @@ public partial class HmiManagerWindow : Window
                 _dragStartPoint = mousePos;
 
                 _draggedItemsStartPos.Clear();
+                _draggedItemsUndoSnapshots.Clear();
                 foreach (var ctrl in vm.SelectedControls)
                 {
                     _draggedItemsStartPos[ctrl] = (ctrl.Model.X, ctrl.Model.Y);
+                    _draggedItemsUndoSnapshots.Add((ctrl, ctrl.Model.X, ctrl.Model.Y, ctrl.Model.Width, ctrl.Model.Height));
                 }
 
                 if (sender is UIElement elem)
@@ -132,7 +135,7 @@ public partial class HmiManagerWindow : Window
                 double newX = kvp.Value.OriginalX + deltaX;
                 double newY = kvp.Value.OriginalY + deltaY;
 
-                // Snap to Grid (10px) if enabled
+                // Snap to Grid if enabled
                 if (vm.ScreenConfig.ShowGrid && vm.ScreenConfig.GridSize > 1)
                 {
                     double grid = vm.ScreenConfig.GridSize;
@@ -150,6 +153,7 @@ public partial class HmiManagerWindow : Window
             }
 
             vm.IsDirty = true;
+            vm.NotifySelectedControlGeometryChanged();
             return;
         }
 
@@ -177,6 +181,8 @@ public partial class HmiManagerWindow : Window
             _isDraggingItem = false;
             _primaryDraggedItem = null;
             _draggedItemsStartPos.Clear();
+            vm.CommitControlGeometryUndoAction(_draggedItemsUndoSnapshots);
+            _draggedItemsUndoSnapshots.Clear();
             if (sender is UIElement elem)
             {
                 elem.ReleaseMouseCapture();
