@@ -48,6 +48,12 @@ public sealed class InspectionLogService : IInspectionLogService
     private readonly object _lock = new();
     private readonly object _ioLock = new();
 
+    /// <summary>
+    /// Giới hạn số bản ghi con hàng giữ trong RAM cho mỗi phiên để chạy Continuous lâu dài không phình bộ nhớ.
+    /// Khi chốt phiên hoặc flush định kỳ, các bản ghi mới nhất được lưu xuống đĩa.
+    /// </summary>
+    public int MaxPartsInMemoryPerSession { get; set; } = 20_000;
+
     private InspectionSessionRecord? _currentSession;
     private Channel<InspectionPartEnvelope>? _logChannel;
     private CancellationTokenSource? _workerCts;
@@ -95,7 +101,7 @@ public sealed class InspectionLogService : IInspectionLogService
     private void StartBackgroundWorker()
     {
         _workerCts = new CancellationTokenSource();
-        var options = new BoundedChannelOptions(10000)
+        var options = new BoundedChannelOptions(4096)
         {
             FullMode = BoundedChannelFullMode.DropWrite,
             SingleReader = true,
@@ -121,7 +127,8 @@ public sealed class InspectionLogService : IInspectionLogService
                             try
                             {
                                 lastSessionTotal = ProcessPartEnvelope(env);
-                                if (_partsSinceLastFlush >= 100 && (DateTime.UtcNow - _lastPeriodicFlushUtc).TotalSeconds >= 5.0)
+                                double periodicSec = lastSessionTotal > 2000 ? 15.0 : 5.0;
+                                if (_partsSinceLastFlush >= 100 && (DateTime.UtcNow - _lastPeriodicFlushUtc).TotalSeconds >= periodicSec)
                                 {
                                     FlushDirtySessionsToDisk();
                                 }
@@ -132,10 +139,11 @@ public sealed class InspectionLogService : IInspectionLogService
                             }
                         }
 
-                        // Khi burst vừa xả xong: flush định kỳ (mỗi 3s hoặc phiên nhỏ <= 20 con hàng)
+                        // Khi burst vừa xả xong: flush định kỳ (mỗi 3s/15s hoặc phiên nhỏ <= 20 con hàng)
                         // để tránh mất dữ liệu chi tiết nếu ứng dụng bị tắt đột ngột giữa ca chạy.
+                        double burstSec = lastSessionTotal > 2000 ? 15.0 : 3.0;
                         if (!_dirtySessions.IsEmpty &&
-                            ((DateTime.UtcNow - _lastPeriodicFlushUtc).TotalSeconds >= 3.0 || lastSessionTotal <= 20))
+                            ((DateTime.UtcNow - _lastPeriodicFlushUtc).TotalSeconds >= burstSec || lastSessionTotal <= 20))
                         {
                             FlushDirtySessionsToDisk();
                         }
@@ -161,12 +169,18 @@ public sealed class InspectionLogService : IInspectionLogService
             var session = _sessions.TryGetValue(env.SessionId, out var s) ? s : null;
             if (session == null) return 0;
 
-            var part = ExtractPartRecord(env.SessionId, env.PartIndex, env.Result, env.Config);
+            var part = env.Part;
 
             lock (_lock)
             {
                 var list = _partsCache.GetOrAdd(env.SessionId, _ => new List<InspectionPartRecord>());
                 list.Add(part);
+
+                int maxParts = MaxPartsInMemoryPerSession;
+                if (maxParts > 0 && list.Count > maxParts)
+                {
+                    list.RemoveRange(0, list.Count - maxParts);
+                }
 
                 session.TotalParts++;
                 if (part.Pass) session.PassParts++;
@@ -224,6 +238,7 @@ public sealed class InspectionLogService : IInspectionLogService
             previousSession.IsRunning = false;
             SaveSessionPartsToDisk(previousSession.Id);
             _dirtySessions.TryRemove(previousSession.Id, out _);
+            _partsCache.TryRemove(previousSession.Id, out _);
         }
 
         string resolvedProdName = productName;
@@ -287,9 +302,10 @@ public sealed class InspectionLogService : IInspectionLogService
             _currentSession = null;
         }
 
-        // Lưu dữ liệu parts của session ra đĩa
+        // Lưu dữ liệu parts của session ra đĩa rồi giải phóng cache RAM của phiên đã kết thúc
         _dirtySessions.TryRemove(session.Id, out _);
         SaveSessionPartsToDisk(session.Id);
+        _partsCache.TryRemove(session.Id, out _);
         SaveSessionsIndex();
 
         SessionUpdated?.Invoke(this, session);
@@ -316,19 +332,21 @@ public sealed class InspectionLogService : IInspectionLogService
 
     public void EnqueueInspectionResult(InspectionResult result, VisionConfig? config, int partIndex)
     {
-        if (_currentSession == null || _logChannel == null || result == null) return;
+        var session = _currentSession;
+        var channel = _logChannel;
+        if (session == null || channel == null || result == null) return;
 
+        // Trích xuất bản ghi gọn nhẹ ngay trước khi đẩy vào channel để tránh ghim hàng nghìn InspectionResult nặng trong RAM
+        var part = ExtractPartRecord(session.Id, partIndex, result, config);
         var env = new InspectionPartEnvelope
         {
             Sequence = Interlocked.Increment(ref _enqueuedSequence),
-            SessionId = _currentSession.Id,
-            PartIndex = partIndex,
-            Result = result,
-            Config = config
+            SessionId = session.Id,
+            Part = part
         };
 
         // Fire-and-forget: Đẩy vào channel không đợi, zero-latency cho vision loop
-        _logChannel.Writer.TryWrite(env);
+        channel.Writer.TryWrite(env);
     }
 
     public Task<IReadOnlyList<InspectionSessionRecord>> GetAllSessionsAsync()
@@ -707,12 +725,40 @@ public sealed class InspectionLogService : IInspectionLogService
             }
 
             string sessionFile = Path.Combine(_historyDir, $"parts_{sessionId}.json");
-            string json = JsonSerializer.Serialize(snapshot, PartsJsonOptions);
-            WriteTextAtomic(sessionFile, json);
+            WriteJsonAtomic(sessionFile, snapshot, PartsJsonOptions);
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[InspectionLogService] Save parts error ({sessionId}): {ex.Message}");
+        }
+    }
+
+    private void WriteJsonAtomic<T>(string targetPath, T value, JsonSerializerOptions options)
+    {
+        lock (_ioLock)
+        {
+            if (!Directory.Exists(_historyDir))
+            {
+                Directory.CreateDirectory(_historyDir);
+            }
+
+            string tempPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536))
+                {
+                    JsonSerializer.Serialize(fs, value, options);
+                }
+                File.Move(tempPath, targetPath, overwrite: true);
+            }
+            finally
+            {
+                try
+                {
+                    if (File.Exists(tempPath)) File.Delete(tempPath);
+                }
+                catch { }
+            }
         }
     }
 
@@ -810,16 +856,15 @@ public sealed class InspectionLogService : IInspectionLogService
 
         _dirtySessions.TryRemove(session.Id, out _);
         SaveSessionPartsToDisk(session.Id);
+        _partsCache.TryRemove(session.Id, out _);
         SaveSessionsIndex();
         SessionUpdated?.Invoke(this, session);
     }
 
     private sealed class InspectionPartEnvelope
     {
-        public long Sequence { get; set; }
-        public string SessionId { get; set; } = "";
-        public int PartIndex { get; set; }
-        public InspectionResult Result { get; set; } = null!;
-        public VisionConfig? Config { get; set; }
+        public long Sequence { get; init; }
+        public string SessionId { get; init; } = "";
+        public InspectionPartRecord Part { get; init; } = null!;
     }
 }

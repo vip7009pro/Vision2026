@@ -71,6 +71,12 @@ public sealed class ShiftRegisterTracker : IDisposable
     public long TotalRejectsTriggered => Interlocked.Read(ref _totalRejectsTriggered);
     public int PendingCount => _pendingItems.Count;
 
+    /// <summary>
+    /// Giới hạn số vết lỗi giữ trong hàng đợi Shift Register khi chạy liên tục không có Encoder phản hồi vị trí,
+    /// tránh phình RAM vô hạn.
+    /// </summary>
+    public int MaxPendingItems { get; set; } = 10_000;
+
     public event EventHandler<PendingRejectItem>? OnRejectTriggered;
 
     public ShiftRegisterTracker(IPlcManagerService? plcManager = null)
@@ -91,6 +97,12 @@ public sealed class ShiftRegisterTracker : IDisposable
             TargetWebY_Mm = defect.WebY_Mm + _rejectStationDistanceMm,
             Executed = false
         };
+
+        int max = MaxPendingItems;
+        if (max > 0)
+        {
+            while (_pendingItems.Count >= max && _pendingItems.TryDequeue(out _)) { }
+        }
 
         _pendingItems.Enqueue(item);
     }

@@ -271,6 +271,33 @@ public sealed class PerformanceSettings
         return 4;
     }
 
+    public int ResolveEffectiveWorkerCountForImage(int processorCount, int imageWidth, int imageHeight)
+    {
+        int safeCpu = Math.Max(1, processorCount);
+        if (ContinuousWorkerCount > 0)
+        {
+            return Math.Clamp(ContinuousWorkerCount, 1, Math.Min(MaxWorkerCount, safeCpu));
+        }
+
+        if (imageWidth <= 0 || imageHeight <= 0)
+        {
+            return ResolveEffectiveWorkerCount(safeCpu);
+        }
+
+        long pixels = (long)imageWidth * imageHeight;
+        if (pixels <= 2_100_000)
+        {
+            return Math.Clamp((int)Math.Round(safeCpu * 0.65), 2, Math.Min(12, safeCpu));
+        }
+
+        if (pixels <= 4_000_000)
+        {
+            return Math.Clamp(safeCpu / 2, 2, Math.Min(8, safeCpu));
+        }
+
+        return ResolveEffectiveWorkerCount(safeCpu);
+    }
+
     public int ResolveEffectiveMaxConcurrentHeavyTools(int processorCount, int activeWorkers, int jobConfigValue)
     {
         int safeCpu = Math.Max(1, processorCount);
@@ -312,6 +339,11 @@ public sealed class PerformanceSettings
         if (safeWorkers <= 1)
         {
             return 0;
+        }
+
+        if (safeWorkers >= Math.Max(4, safeCpu / 2))
+        {
+            return 1;
         }
 
         return Math.Clamp(safeCpu / (safeWorkers * 2), 2, 4);

@@ -1,11 +1,14 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Win32;
@@ -20,6 +23,11 @@ public partial class InspectionLogViewModel : ObservableObject, IDisposable
     private List<InspectionPartRecord> _allCurrentSessionParts = new();
     private int _loadPartsVersion;
     private bool _suppressSessionReload;
+    private const int MaxUiPartsInMemory = 20_000;
+    private readonly ConcurrentQueue<InspectionPartRecord> _pendingLoggedParts = new();
+    private InspectionSessionRecord? _pendingUpdatedSession;
+    private int _liveUiFlushScheduled;
+    private volatile bool _disposed;
 
     public InspectionLogViewModel(IInspectionLogService logService)
     {
@@ -805,20 +813,93 @@ public partial class InspectionLogViewModel : ObservableObject, IDisposable
 
     private void OnSessionUpdated(object? sender, InspectionSessionRecord session)
     {
-        _ = RunOnUiThreadAsync(() =>
+        if (_disposed || session == null) return;
+        Interlocked.Exchange(ref _pendingUpdatedSession, session);
+        ScheduleLiveUiFlush();
+    }
+
+    private void OnPartLogged(object? sender, InspectionPartRecord part)
+    {
+        if (_disposed || part == null) return;
+        var selected = SelectedSession;
+        if (selected == null || !string.Equals(selected.Id, part.SessionId, StringComparison.OrdinalIgnoreCase)) return;
+
+        _pendingLoggedParts.Enqueue(part);
+        while (_pendingLoggedParts.Count > MaxUiPartsInMemory && _pendingLoggedParts.TryDequeue(out _)) { }
+        ScheduleLiveUiFlush();
+    }
+
+    private void ScheduleLiveUiFlush()
+    {
+        if (_disposed) return;
+        if (Interlocked.CompareExchange(ref _liveUiFlushScheduled, 1, 0) != 0)
         {
-            var existing = Sessions.FirstOrDefault(s => s.Id == session.Id);
+            return;
+        }
+
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher == null)
+        {
+            try
+            {
+                if (!_disposed)
+                {
+                    FlushLiveUiUpdates();
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _liveUiFlushScheduled, 0);
+            }
+            return;
+        }
+
+        _ = Task.Delay(250).ContinueWith(_ =>
+        {
+            if (_disposed)
+            {
+                Interlocked.Exchange(ref _liveUiFlushScheduled, 0);
+                return;
+            }
+
+            dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                try
+                {
+                    if (!_disposed)
+                    {
+                        FlushLiveUiUpdates();
+                    }
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _liveUiFlushScheduled, 0);
+                    if (!_disposed && (!_pendingLoggedParts.IsEmpty || Volatile.Read(ref _pendingUpdatedSession) != null))
+                    {
+                        ScheduleLiveUiFlush();
+                    }
+                }
+            }));
+        }, TaskScheduler.Default);
+    }
+
+    private void FlushLiveUiUpdates()
+    {
+        var updatedSession = Interlocked.Exchange(ref _pendingUpdatedSession, null);
+        if (updatedSession != null)
+        {
+            var existing = Sessions.FirstOrDefault(s => s.Id == updatedSession.Id);
             if (existing != null)
             {
-                bool wasSelected = SelectedSession?.Id == session.Id;
+                bool wasSelected = SelectedSession?.Id == updatedSession.Id;
                 int index = Sessions.IndexOf(existing);
                 _suppressSessionReload = true;
                 try
                 {
-                    Sessions[index] = session;
+                    Sessions[index] = updatedSession;
                     if (wasSelected)
                     {
-                        SelectedSession = session;
+                        SelectedSession = updatedSession;
                     }
                 }
                 finally
@@ -828,23 +909,21 @@ public partial class InspectionLogViewModel : ObservableObject, IDisposable
             }
             else
             {
-                Sessions.Insert(0, session);
+                Sessions.Insert(0, updatedSession);
             }
-        });
-    }
+        }
 
-    private void OnPartLogged(object? sender, InspectionPartRecord part)
-    {
-        if (SelectedSession == null || SelectedSession.Id != part.SessionId) return;
-
-        _ = RunOnUiThreadAsync(() =>
+        var activeSessionId = SelectedSession?.Id;
+        int addedParts = 0;
+        while (_pendingLoggedParts.TryDequeue(out var part))
         {
-            if (SelectedSession == null || SelectedSession.Id != part.SessionId) return;
+            if (string.IsNullOrEmpty(activeSessionId) ||
+                !string.Equals(activeSessionId, part.SessionId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
 
             _allCurrentSessionParts.Add(part);
-            HasMissingPartsNotice = false;
-            MissingPartsNotice = "";
-
             if (!ShowOnlyNg || !part.Pass)
             {
                 Parts.Add(part);
@@ -853,15 +932,36 @@ public partial class InspectionLogViewModel : ObservableObject, IDisposable
                     SelectedPart = part;
                 }
             }
+            addedParts++;
+        }
+
+        if (addedParts > 0)
+        {
+            if (_allCurrentSessionParts.Count > MaxUiPartsInMemory)
+            {
+                int removeCount = _allCurrentSessionParts.Count - MaxUiPartsInMemory;
+                _allCurrentSessionParts.RemoveRange(0, removeCount);
+            }
+
+            while (Parts.Count > MaxUiPartsInMemory)
+            {
+                Parts.RemoveAt(0);
+            }
+
+            HasMissingPartsNotice = false;
+            MissingPartsNotice = "";
             UpdateAvailableMeasurements();
             UpdateSpcAnalysis();
-        });
+        }
     }
 
     public void Dispose()
     {
+        _disposed = true;
         _logService.SessionUpdated -= OnSessionUpdated;
         _logService.PartLogged -= OnPartLogged;
+        while (_pendingLoggedParts.TryDequeue(out _)) { }
+        Interlocked.Exchange(ref _pendingUpdatedSession, null);
     }
 }
 

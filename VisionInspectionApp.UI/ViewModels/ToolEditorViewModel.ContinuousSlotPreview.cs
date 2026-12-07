@@ -81,13 +81,17 @@ public sealed partial class ToolEditorViewModel
     private int _continuousOkCountRaw;
     private int _continuousNgCountRaw;
     private double _latestContinuousTotalTimeMsRaw;
+    private int _isSlotPreviewLoadInFlight;
+    private int _slotPreviewDirtyPending;
+    private long _lastContinuousSlotPreviewTick;
+    private int _lastNotifiedProcessedImageCount = -1;
 
     /// <summary>
     /// Ghi nhận kết quả một con hàng vừa hoàn thành trong chế độ chạy liên tục (an toàn đa luồng).
     /// </summary>
     public void RecordContinuousPartCompleted(InspectionResult? result, bool updateStatsNow)
     {
-        ProcessedImageCount++;
+        Interlocked.Increment(ref _processedImageCount);
         RecordPieceCompleted();
 
         if (result != null && result.Pass)
@@ -104,12 +108,25 @@ public sealed partial class ToolEditorViewModel
 
         if (updateStatsNow)
         {
+            int processed = Volatile.Read(ref _processedImageCount);
+            if (_lastNotifiedProcessedImageCount != processed)
+            {
+                _lastNotifiedProcessedImageCount = processed;
+                OnPropertyChanged(nameof(ProcessedImageCount));
+            }
             UpdateContinuousStats();
         }
     }
 
     private void SyncContinuousSummaryMetrics()
     {
+        int processed = Volatile.Read(ref _processedImageCount);
+        if (_lastNotifiedProcessedImageCount != processed)
+        {
+            _lastNotifiedProcessedImageCount = processed;
+            OnPropertyChanged(nameof(ProcessedImageCount));
+        }
+
         int ok = Volatile.Read(ref _continuousOkCountRaw);
         int ng = Volatile.Read(ref _continuousNgCountRaw);
         int total = ok + ng;
@@ -124,7 +141,9 @@ public sealed partial class ToolEditorViewModel
 
     private void ResetContinuousCounters()
     {
-        ProcessedImageCount = 0;
+        Interlocked.Exchange(ref _processedImageCount, 0);
+        _lastNotifiedProcessedImageCount = 0;
+        OnPropertyChanged(nameof(ProcessedImageCount));
         Interlocked.Exchange(ref _continuousOkCountRaw, 0);
         Interlocked.Exchange(ref _continuousNgCountRaw, 0);
         Volatile.Write(ref _latestContinuousTotalTimeMsRaw, 0.0);
@@ -648,67 +667,134 @@ public sealed partial class ToolEditorViewModel
         RecentPartInspectionSlotItem? resolvedItem = null;
         int resolvedIdx = targetIndex;
         bool isPinnedNg = false;
+        bool newlyPinnedNg = false;
         bool useOriginalQuality = IsRecentSlotOriginalQualityPreview;
         SlotSnapshotPayload payload = default;
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        bool useThrottleAndSingleFlight = dispatcher != null && IsRunningContinuous;
+        bool ownsInFlightSlot = false;
 
-        lock (_recentPartsLock)
+        try
         {
-            ResolveTargetSlotForDisplay_Locked(targetIndex, out resolvedIdx, out resolvedItem);
-
-            if (isPinned)
+            lock (_recentPartsLock)
             {
-                if (resolvedItem != null && !resolvedItem.IsOk)
+                ResolveTargetSlotForDisplay_Locked(targetIndex, out resolvedIdx, out resolvedItem);
+
+                if (isPinned)
                 {
-                    _hasPinnedNgOutputDisplayed = true;
-                    isPinnedNg = true;
+                    if (resolvedItem != null && !resolvedItem.IsOk)
+                    {
+                        if (!_hasPinnedNgOutputDisplayed)
+                        {
+                            newlyPinnedNg = true;
+                        }
+                        _hasPinnedNgOutputDisplayed = true;
+                        isPinnedNg = true;
+                    }
+                    else if (_hasPinnedNgOutputDisplayed)
+                    {
+                        // Đang ghim ảnh NG tại nấc đã chọn: không cho phép ảnh OK mới đẩy vào ghi đè ảnh NG đang ghim.
+                        return;
+                    }
                 }
-                else if (_hasPinnedNgOutputDisplayed)
+
+                // Nếu sản phẩm cần hiển thị chính là item đang hiển thị (vd: con hàng NG vừa trượt thêm 1 nấc từ #1 -> #2),
+                // giữ nguyên bitmap đang xem, chỉ cập nhật tiêu đề chỉ số nấc để đạt 0ms overhead.
+                if (resolvedItem != null && ReferenceEquals(resolvedItem, _pendingOrDisplayedRecentSlotItem))
                 {
-                    // Đang ghim ảnh NG tại nấc đã chọn: không cho phép ảnh OK mới đẩy vào ghi đè ảnh NG đang ghim.
+                    var capturedItem = resolvedItem;
+                    int capturedSelected = targetIndex;
+                    int capturedResolved = resolvedIdx;
+                    bool capturedIsPinnedNg = isPinnedNg;
+                    DispatchSlotPreviewUiUpdate(() =>
+                    {
+                        if (ReferenceEquals(capturedItem, _displayedRecentSlotItem))
+                        {
+                            _displayedRecentSlotIndex = capturedResolved;
+                            _displayedRecentSlotSelectedIndex = capturedSelected;
+                            _displayedRecentSlotIsPinnedNg = capturedIsPinnedNg;
+                            UpdateRecentSlotPreviewHeader(
+                                capturedItem,
+                                capturedSelected,
+                                capturedResolved,
+                                capturedIsPinnedNg);
+                            SyncDisplayedRecentSlotDetails(capturedItem, capturedSelected, capturedResolved, IsPinnedRecentSlot);
+                        }
+                    });
                     return;
                 }
-            }
 
-            // Nếu sản phẩm cần hiển thị chính là item đang hiển thị (vd: con hàng NG vừa trượt thêm 1 nấc từ #1 -> #2),
-            // giữ nguyên bitmap đang xem, chỉ cập nhật tiêu đề chỉ số nấc để đạt 0ms overhead.
-            if (resolvedItem != null && ReferenceEquals(resolvedItem, _pendingOrDisplayedRecentSlotItem))
-            {
-                var capturedItem = resolvedItem;
-                int capturedSelected = targetIndex;
-                int capturedResolved = resolvedIdx;
-                bool capturedIsPinnedNg = isPinnedNg;
-                DispatchSlotPreviewUiUpdate(() =>
+                if (useThrottleAndSingleFlight)
                 {
-                    if (ReferenceEquals(capturedItem, _displayedRecentSlotItem))
+                    long nowTick = Environment.TickCount64;
+                    bool throttled = !newlyPinnedNg && (nowTick - Volatile.Read(ref _lastContinuousSlotPreviewTick) < ContinuousUiThrottleIntervalMs);
+                    if (throttled || Volatile.Read(ref _isSlotPreviewLoadInFlight) != 0 || Interlocked.CompareExchange(ref _isSlotPreviewLoadInFlight, 1, 0) != 0)
                     {
-                        _displayedRecentSlotIndex = capturedResolved;
-                        _displayedRecentSlotSelectedIndex = capturedSelected;
-                        _displayedRecentSlotIsPinnedNg = capturedIsPinnedNg;
-                        UpdateRecentSlotPreviewHeader(
-                            capturedItem,
-                            capturedSelected,
-                            capturedResolved,
-                            capturedIsPinnedNg);
-                        SyncDisplayedRecentSlotDetails(capturedItem, capturedSelected, capturedResolved, IsPinnedRecentSlot);
+                        Interlocked.Exchange(ref _slotPreviewDirtyPending, 1);
+                        return;
                     }
-                });
-                return;
+
+                    ownsInFlightSlot = true;
+                    Volatile.Write(ref _lastContinuousSlotPreviewTick, nowTick);
+                    Interlocked.Exchange(ref _slotPreviewDirtyPending, 0);
+                }
+
+                if (resolvedItem != null)
+                {
+                    payload = resolvedItem.ExtractSnapshotForPreview(useOriginalQuality);
+                }
             }
 
-            if (resolvedItem != null)
+            bool passedOwnership = ownsInFlightSlot;
+            ownsInFlightSlot = false;
+            LoadRecentSlotPreviewItemWithPayload(
+                resolvedItem,
+                payload,
+                useOriginalQuality,
+                selectedSlotIndex: targetIndex,
+                resolvedSlotIndex: resolvedIdx,
+                autoFit: false,
+                isPinnedNg: isPinnedNg,
+                ownsInFlightSlot: passedOwnership);
+        }
+        finally
+        {
+            if (ownsInFlightSlot)
             {
-                payload = resolvedItem.ExtractSnapshotForPreview(useOriginalQuality);
+                Interlocked.Exchange(ref _isSlotPreviewLoadInFlight, 0);
+            }
+        }
+    }
+
+    private void FlushPendingContinuousSlotPreviewIfNeeded()
+    {
+        if (Volatile.Read(ref _slotPreviewDirtyPending) == 0 || Volatile.Read(ref _isSlotPreviewLoadInFlight) != 0)
+        {
+            return;
+        }
+
+        if (IsRunningContinuous)
+        {
+            long nowTick = Environment.TickCount64;
+            if (nowTick - Volatile.Read(ref _lastContinuousSlotPreviewTick) < ContinuousUiThrottleIntervalMs)
+            {
+                return;
             }
         }
 
-        LoadRecentSlotPreviewItemWithPayload(
-            resolvedItem,
-            payload,
-            useOriginalQuality,
-            selectedSlotIndex: targetIndex,
-            resolvedSlotIndex: resolvedIdx,
-            autoFit: false,
-            isPinnedNg: isPinnedNg);
+        if (Interlocked.Exchange(ref _slotPreviewDirtyPending, 0) != 1)
+        {
+            return;
+        }
+
+        if (IsRunningContinuous)
+        {
+            HandleRecentPartHistoryUpdatedAfterPush();
+        }
+        else if (SelectedRecentSlotIndex >= 0 || (IsPinnedRecentSlot && PinnedRecentSlotIndex >= 0))
+        {
+            SyncRecentSlotPreviewFromCurrentSelection(autoFit: false);
+        }
     }
 
     private void ClearRecentSlotPreviewDisplayOnly()
@@ -797,11 +883,16 @@ public sealed partial class ToolEditorViewModel
         int selectedSlotIndex,
         int resolvedSlotIndex,
         bool autoFit,
-        bool isPinnedNg)
+        bool isPinnedNg,
+        bool ownsInFlightSlot = false)
     {
         if (ShouldShowStaticOkOnRecentSlotPreview())
         {
             try { payload.ClonedMat?.Dispose(); } catch { }
+            if (ownsInFlightSlot)
+            {
+                Interlocked.Exchange(ref _isSlotPreviewLoadInFlight, 0);
+            }
             DispatchSlotPreviewUiUpdate(() => ApplyRecentSlotStaticOkOverride(selectedSlotIndex));
             return;
         }
@@ -812,6 +903,10 @@ public sealed partial class ToolEditorViewModel
         if (item == null)
         {
             try { payload.ClonedMat?.Dispose(); } catch { }
+            if (ownsInFlightSlot)
+            {
+                Interlocked.Exchange(ref _isSlotPreviewLoadInFlight, 0);
+            }
             DispatchSlotPreviewUiUpdate(() =>
             {
                 if (version != Volatile.Read(ref _recentSlotPreviewLoadVersion)) return;
@@ -836,12 +931,22 @@ public sealed partial class ToolEditorViewModel
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
         if (dispatcher == null)
         {
-            // Headless unit test: thực thi đồng bộ để assert kết quả tức thì
-            using var resolvedMat = ResolveSnapshotMatFromPayload(payload, origW, origH, useOriginalQuality);
-            var bmp = resolvedMat != null && !resolvedMat.IsDisposed && !resolvedMat.Empty()
-                ? ConvertSnapshotMatToBitmapSource(resolvedMat, origW, origH, useOriginalQuality, capturedSrcDef)
-                : null;
-            ApplyDecodedSlotPreview(version, item, selectedSlotIndex, resolvedSlotIndex, bmp, itemResult, origW, origH, isPinnedNg, autoFit);
+            try
+            {
+                // Headless unit test: thực thi đồng bộ để assert kết quả tức thì
+                using var resolvedMat = ResolveSnapshotMatFromPayload(payload, origW, origH, useOriginalQuality);
+                var bmp = resolvedMat != null && !resolvedMat.IsDisposed && !resolvedMat.Empty()
+                    ? ConvertSnapshotMatToBitmapSource(resolvedMat, origW, origH, useOriginalQuality, capturedSrcDef)
+                    : null;
+                ApplyDecodedSlotPreview(version, item, selectedSlotIndex, resolvedSlotIndex, bmp, itemResult, origW, origH, isPinnedNg, autoFit);
+            }
+            finally
+            {
+                if (ownsInFlightSlot)
+                {
+                    Interlocked.Exchange(ref _isSlotPreviewLoadInFlight, 0);
+                }
+            }
             return;
         }
 
@@ -878,6 +983,13 @@ public sealed partial class ToolEditorViewModel
             {
                 try { payload.ClonedMat?.Dispose(); } catch { }
                 System.Diagnostics.Debug.WriteLine($"[LoadRecentSlotPreview] {ex.Message}");
+            }
+            finally
+            {
+                if (ownsInFlightSlot)
+                {
+                    Interlocked.Exchange(ref _isSlotPreviewLoadInFlight, 0);
+                }
             }
         });
     }

@@ -2349,9 +2349,19 @@ namespace VisionInspectionApp.UI.ViewModels
             UpdateQueueVisualsDirect();
         }
 
+        private void UpdateQueueCountFromWorker(int count)
+        {
+            int prev = Interlocked.Exchange(ref _queueCurrentCount, count);
+            if (prev != count)
+            {
+                UpdateQueueVisuals();
+            }
+        }
+
         private void UpdateQueueVisualsDirect()
         {
-            int count = Math.Clamp(_queueCurrentCount, 0, QueueCapacity);
+            OnPropertyChanged(nameof(QueueCurrentCount));
+            int count = Math.Clamp(Volatile.Read(ref _queueCurrentCount), 0, QueueCapacity);
             QueueStatusText = $"{count}/{QueueCapacity}";
             IsQueueActive = count > 0 || IsRunningContinuous;
 
@@ -3590,6 +3600,7 @@ namespace VisionInspectionApp.UI.ViewModels
             }
 
             SyncContinuousSummaryMetrics();
+            FlushPendingContinuousSlotPreviewIfNeeded();
 
             int currentQueueCount = _industrialCameraFrameChannel?.Reader?.Count ?? 0;
             if (_queueCurrentCount != currentQueueCount)
@@ -4359,6 +4370,7 @@ namespace VisionInspectionApp.UI.ViewModels
                     }
                     else
                     {
+                        Interlocked.Exchange(ref _slotPreviewDirtyPending, 0);
                         _plcManagerService?.ReleasePollingLock("RunContinuousMode");
                         _continuousStopwatch.Reset();
                         _continuousStatsTimer?.Stop();
@@ -4990,34 +5002,32 @@ namespace VisionInspectionApp.UI.ViewModels
             }
 
             // 3. Khởi tạo Pipeline Hàng Đợi (Bounded Channel) Thống Nhất + Multi-Worker + Ordered FIFO Reassembler
-            var perfSettings = GetEffectivePerformanceSettings();
-            int workerCount = perfSettings.ResolveEffectiveWorkerCount(Environment.ProcessorCount);
-            _activeContinuousWorkerPoolSize = workerCount;
-            Interlocked.Exchange(ref _activeContinuousWorkers, 0);
-            ApplyOpenCvThreadBudgetForContinuous(perfSettings, workerCount);
-            var continuousInspectOptions = BuildContinuousInspectionOptions(perfSettings, workerCount);
-            var frozenConfigSnapshot = _config;
-
-            var reassembler = new OrderedFrameReassembler<CompletedContinuousFrameItem>(
-                item => CommitContinuousFrameOrdered(
-                    item,
-                    runDeferredPostFlowSideEffects: continuousInspectOptions.DeferPostFlowSideEffects,
-                    disposeEnvelopeOnCommit: true,
-                    token),
-                item => item.Dispose());
-            _orderedContinuousReassembler = reassembler;
-
-            var channelOptions = new BoundedChannelOptions(QueueCapacity)
+            int camImgWidth = 0;
+            int camImgHeight = 0;
+            if (_cameraService?.TryGetSensorMaxSize(out int sensorW, out int sensorH) == true)
             {
-                // ✅ LƯU Ý: KHÔNG dùng DropWrite/DropOldest vì khi đó TryWrite() vẫn trả về TRUE
-                // dù item bị âm thầm bỏ đi => Mat của envelope đó KHÔNG BAO GIỜ được Dispose (rò rỉ bộ nhớ).
-                // Dùng Wait => TryWrite() trả về false khi đầy, code bên dưới sẽ tự Dispose đúng cách.
-                FullMode = BoundedChannelFullMode.Wait,
-                SingleReader = workerCount <= 1,
-                SingleWriter = false
-            };
-            _industrialCameraFrameChannel = Channel.CreateBounded<ContinuousFrameEnvelope>(channelOptions);
-            var channel = _industrialCameraFrameChannel;
+                camImgWidth = sensorW;
+                camImgHeight = sensorH;
+                var curParams = _cameraService.CurrentParameters;
+                if (curParams != null && curParams.EnableHardwareRoi && curParams.RoiWidth > 0 && curParams.RoiHeight > 0)
+                {
+                    camImgWidth = Math.Min(sensorW, curParams.RoiWidth);
+                    camImgHeight = Math.Min(sensorH, curParams.RoiHeight);
+                }
+            }
+            else
+            {
+                using var snapSize = _sharedImage.GetSnapshot();
+                if (snapSize != null && !snapSize.IsDisposed && !snapSize.Empty())
+                {
+                    camImgWidth = snapSize.Width;
+                    camImgHeight = snapSize.Height;
+                }
+            }
+
+            var pipeline = InitializeMultiWorkerContinuousPipeline(sourceDef.Name, camImgWidth, camImgHeight, token);
+            var channel = pipeline.Channel;
+            var reassembler = pipeline.Reassembler;
 
             _continuousFrameHandler = (sender, frame) =>
             {
@@ -5059,124 +5069,13 @@ namespace VisionInspectionApp.UI.ViewModels
                     Interlocked.Increment(ref _droppedContinuousFramesCount);
                 }
 
-                int inQueue = channel.Reader.Count;
-                if (_queueCurrentCount != inQueue)
-                {
-                    QueueCurrentCount = inQueue;
-                }
+                UpdateQueueCountFromWorker(channel.Reader.Count);
             };
 
             if (_cameraService != null)
             {
                 _cameraService.FrameCaptured += _continuousFrameHandler;
             }
-
-            // 4. Khởi chạy nhóm Worker Task xử lý kiểm tra song song và ghép FIFO đúng thứ tự qua OrderedFrameReassembler
-            var workerTasks = new Task[workerCount];
-            for (int w = 0; w < workerCount; w++)
-            {
-                workerTasks[w] = Task.Run(async () =>
-                {
-                    try
-                    {
-                        while (await channel.Reader.WaitToReadAsync(token))
-                        {
-                            while (channel.Reader.TryRead(out var envelope))
-                            {
-                                if (token.IsCancellationRequested || !IsRunningFolderFlow)
-                                {
-                                    reassembler.Skip(envelope.SequenceId, envelope.Epoch);
-                                    envelope.Dispose();
-                                    break;
-                                }
-
-                                int remainingInQueue = channel.Reader.Count;
-                                if (_queueCurrentCount != remainingInQueue)
-                                {
-                                    QueueCurrentCount = remainingInQueue;
-                                }
-
-                                try
-                                {
-                                    if (workerCount <= 1)
-                                    {
-                                        // 1 worker: giữ tương thích tối đa với hành vi cũ (chạy trên Task.Run và dispose sau commit)
-                                        var completed = await Task.Run(
-                                            () => InspectContinuousFrameOnWorker(
-                                                envelope,
-                                                sourceDef.Name,
-                                                frozenConfigSnapshot ?? _config,
-                                                continuousInspectOptions,
-                                                workerCount,
-                                                token),
-                                            token);
-                                        reassembler.Complete(envelope.SequenceId, envelope.Epoch, completed);
-                                    }
-                                    else
-                                    {
-                                        var completed = InspectContinuousFrameOnWorker(
-                                            envelope,
-                                            sourceDef.Name,
-                                            frozenConfigSnapshot ?? _config,
-                                            continuousInspectOptions,
-                                            workerCount,
-                                            token);
-                                        reassembler.Complete(envelope.SequenceId, envelope.Epoch, completed);
-                                    }
-                                }
-                                catch (OperationCanceledException)
-                                {
-                                    reassembler.Skip(envelope.SequenceId, envelope.Epoch);
-                                    envelope.Dispose();
-                                    break;
-                                }
-                                catch (Exception ex)
-                                {
-                                    System.Diagnostics.Debug.WriteLine($"[Continuous Inspection Worker] Error processing frame: {ex.Message}");
-                                    reassembler.Skip(envelope.SequenceId, envelope.Epoch);
-                                    envelope.Dispose();
-                                }
-                            }
-                        }
-                    }
-                    catch (OperationCanceledException) { }
-                    catch (Exception ex)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"[Continuous Inspection Worker] Exception: {ex.Message}");
-                    }
-                }, token);
-            }
-
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await Task.WhenAll(workerTasks);
-                }
-                catch { }
-                finally
-                {
-                    while (channel.Reader.TryRead(out var leftover))
-                    {
-                        reassembler.Skip(leftover.SequenceId, leftover.Epoch);
-                        leftover.Dispose();
-                    }
-                    reassembler.Dispose();
-                    RestoreOpenCvThreadBudget();
-
-                    if (System.Windows.Application.Current?.Dispatcher != null)
-                    {
-                        await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
-                        {
-                            IsRunningFolderFlow = false;
-                        });
-                    }
-                    else
-                    {
-                        IsRunningFolderFlow = false;
-                    }
-                }
-            });
 
             // 5. Điều khiển nguồn kích phát (Trigger Generator)
             if (sourceDef.TriggerMode == ImageSourceTriggerMode.LineTrigger)
@@ -5233,13 +5132,21 @@ namespace VisionInspectionApp.UI.ViewModels
                             }
                             else if (interval == 0 && !token.IsCancellationRequested && IsRunningFolderFlow)
                             {
-                                try
+                                // Khi hàng đợi còn chỗ trống: KHÔNG dùng Task.Delay(1) (bị Windows làm tròn thành 15.7ms -> chặn trần ~63 pcs/s)
+                                if (channel.Reader.Count >= QueueCapacity)
                                 {
-                                    await Task.Delay(1, token);
+                                    try
+                                    {
+                                        await channel.Writer.WaitToWriteAsync(token);
+                                    }
+                                    catch (OperationCanceledException)
+                                    {
+                                        break;
+                                    }
                                 }
-                                catch (OperationCanceledException)
+                                else
                                 {
-                                    break;
+                                    await Task.Yield();
                                 }
                             }
                         }
@@ -5296,6 +5203,14 @@ namespace VisionInspectionApp.UI.ViewModels
 
         private void StartFileContinuousFlow(ImageSourceDefinition sourceDef)
         {
+            if (sourceDef.SourceType == ImageSourceType.File &&
+                !string.IsNullOrWhiteSpace(sourceDef.FilePath) &&
+                File.Exists(sourceDef.FilePath))
+            {
+                StartFileContinuousPipelineCore(sourceDef);
+                return;
+            }
+
             StopContinuousFlow();
 
             _folderFlowCts = new CancellationTokenSource();
@@ -5307,13 +5222,13 @@ namespace VisionInspectionApp.UI.ViewModels
             _ = SendJobRunParametersToPlcAsync(token);
             Task.Run(async () =>
             {
-                int interval = Math.Max(50, sourceDef.FolderIntervalMs);
+                int interval = Math.Max(0, sourceDef.FolderIntervalMs);
 
                 try
                 {
                     while (!token.IsCancellationRequested)
                     {
-                        await System.Windows.Application.Current.Dispatcher.InvokeAsync(async () =>
+                        var dispatchOp = System.Windows.Application.Current?.Dispatcher?.InvokeAsync(async () =>
                         {
                             if (!string.IsNullOrWhiteSpace(sourceDef.FilePath) && File.Exists(sourceDef.FilePath))
                             {
@@ -5324,14 +5239,29 @@ namespace VisionInspectionApp.UI.ViewModels
                                 await RunFlowAsync();
                             }
                         });
-
-                        try
+                        if (dispatchOp != null)
                         {
-                            await Task.Delay(interval, token);
+                            await await dispatchOp.Task;
                         }
-                        catch (TaskCanceledException)
+                        else
                         {
-                            break;
+                            await RunFlowAsync();
+                        }
+
+                        if (interval > 0)
+                        {
+                            try
+                            {
+                                await Task.Delay(interval, token);
+                            }
+                            catch (TaskCanceledException)
+                            {
+                                break;
+                            }
+                        }
+                        else
+                        {
+                            await Task.Yield();
                         }
                     }
                 }
@@ -5341,10 +5271,17 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
                 finally
                 {
-                    await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+                    if (System.Windows.Application.Current?.Dispatcher != null)
+                    {
+                        await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+                        {
+                            IsRunningFolderFlow = false;
+                        });
+                    }
+                    else
                     {
                         IsRunningFolderFlow = false;
-                    });
+                    }
                 }
             }, token);
         }
@@ -5484,70 +5421,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
         private void StartFolderFlow(ImageSourceDefinition sourceDef, string[] imageFiles)
         {
-            StopContinuousFlow();
-
-            _folderFlowCts = new CancellationTokenSource();
-            IsRunningFolderFlow = true;
-            // ✅ FIX: tạo phiên Lịch sử kiểm tra cho nguồn Folder (trước đây chỉ Camera mới có)
-            EnsureInspectionLogSession();
-
-            var token = _folderFlowCts.Token;
-            _ = SendJobRunParametersToPlcAsync(token);
-            Task.Run(async () =>
-            {
-                int index = _folderImageIndex;
-                int interval = Math.Max(50, sourceDef.FolderIntervalMs);
-                bool loop = sourceDef.LoopFolder;
-
-                try
-                {
-                    while (!token.IsCancellationRequested)
-                    {
-                        if (index >= imageFiles.Length)
-                        {
-                            if (loop)
-                            {
-                                index = 0;
-                            }
-                            else
-                            {
-                                break;
-                            }
-                        }
-
-                        var filePath = imageFiles[index];
-                        _folderImageIndex = index;
-
-                        await System.Windows.Application.Current.Dispatcher.InvokeAsync(async () =>
-                        {
-                            await RunSingleFlowFromImageFileAsync(filePath, sourceDef.Name);
-                        });
-
-                        index++;
-
-                        try
-                        {
-                            await Task.Delay(interval, token);
-                        }
-                        catch (TaskCanceledException)
-                        {
-                            break;
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"StartFolderFlow exception: {ex.Message}");
-                }
-                finally
-                {
-                    await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
-                    {
-                        _folderImageIndex = index % Math.Max(1, imageFiles.Length);
-                        IsRunningFolderFlow = false;
-                    });
-                }
-            }, token);
+            StartFolderContinuousPipelineCore(sourceDef, imageFiles);
         }
 
         public async Task<bool> SendJobRunParametersToPlcAsync(CancellationToken ct = default)

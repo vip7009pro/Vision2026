@@ -13,6 +13,7 @@ public sealed class ContinuousFrameEnvelope : IDisposable
     public required FrameMetadata Metadata { get; init; }
     public long SequenceId { get; set; }
     public long Epoch { get; set; }
+    public string? SourceFilePath { get; init; }
 
     public void Dispose()
     {

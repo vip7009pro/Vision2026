@@ -26,7 +26,7 @@ public static class ParallelPerformancePipelineTests
     public static void RunAllTests()
     {
         Console.WriteLine("\n==================================================================");
-        Console.WriteLine("⚡ RUNNING PARALLEL PERFORMANCE PIPELINE & REASSEMBLER TESTS (8)");
+        Console.WriteLine("⚡ RUNNING PARALLEL PERFORMANCE PIPELINE & REASSEMBLER TESTS (13)");
         Console.WriteLine("==================================================================");
 
         Test_01_OrderedReassembler_StrictFifoUnderOutOfOrderCompletion();
@@ -37,8 +37,13 @@ public static class ParallelPerformancePipelineTests
         Test_06_PerformanceSettings_AutoResolutionAndPersistence();
         Test_07_DeferPostFlowSideEffects_SkipsInsideInspectAndRunsOnCommit();
         Test_08_ToolEditorContinuousFlow_MultiWorkerIntegration();
+        Test_09_ResolveEffectiveWorkerCountForImage_SmallVsLargeImages();
+        Test_10_StartFileContinuousFlow_IntervalZero_UsesMultiWorkerHighThroughput();
+        Test_11_StartFolderFlow_NonLoop_ProcessesAllFilesInExactOrderAndStopsCleanly();
+        Test_12_StartFileContinuousFlow_HighThroughput_MemoryRemainsBounded();
+        Test_13_InspectionLogAndShiftRegister_HighThroughput_BoundedMemory();
 
-        Console.WriteLine("✅ ALL 8 PARALLEL PERFORMANCE PIPELINE TESTS PASSED!");
+        Console.WriteLine("✅ ALL 13 PARALLEL PERFORMANCE PIPELINE TESTS PASSED!");
         Console.WriteLine("==================================================================\n");
     }
 
@@ -572,6 +577,319 @@ public static class ParallelPerformancePipelineTests
         finally
         {
             try { File.Delete(tempSettings); } catch { }
+        }
+    }
+
+    private static void Test_09_ResolveEffectiveWorkerCountForImage_SmallVsLargeImages()
+    {
+        Console.Write("--- [9/11] ResolveEffectiveWorkerCountForImage phân bổ Worker thích ứng ảnh nhỏ vs ảnh lớn... ");
+        var perf = new PerformanceSettings();
+
+        // Ảnh nhỏ 640x480
+        int w12Small = perf.ResolveEffectiveWorkerCountForImage(12, 640, 480);
+        int w24Small = perf.ResolveEffectiveWorkerCountForImage(24, 640, 480);
+        Assert(w12Small == 8, $"12T + ảnh 640x480 phải là 8W, thực tế: {w12Small}");
+        Assert(w24Small == 12, $"24T + ảnh 640x480 phải là 12W, thực tế: {w24Small}");
+        Assert(perf.ResolveEffectiveOpenCvThreads(12, w12Small) == 1, "12T + 8W phải điều tiết OpenCV về 1 luồng");
+        Assert(perf.ResolveEffectiveOpenCvThreads(24, w24Small) == 1, "24T + 12W phải điều tiết OpenCV về 1 luồng");
+
+        // Ảnh lớn 5472x3648 (20MP)
+        int w12Large = perf.ResolveEffectiveWorkerCountForImage(12, 5472, 3648);
+        int w24Large = perf.ResolveEffectiveWorkerCountForImage(24, 5472, 3648);
+        Assert(w12Large == 3, $"12T + ảnh 20MP phải giữ 3W, thực tế: {w12Large}");
+        Assert(w24Large == 4, $"24T + ảnh 20MP phải giữ 4W, thực tế: {w24Large}");
+        Assert(perf.ResolveEffectiveOpenCvThreads(24, w24Large) == 3, "24T + 4W vẫn giữ OpenCV 3 luồng");
+
+        // Cấu hình thủ công phải được ưu tiên tuyệt đối
+        perf.ContinuousWorkerCount = 6;
+        Assert(perf.ResolveEffectiveWorkerCountForImage(24, 5472, 3648) == 6, "Cấu hình thủ công phải ưu tiên");
+        Console.WriteLine("PASSED");
+    }
+
+    private static void Test_10_StartFileContinuousFlow_IntervalZero_UsesMultiWorkerHighThroughput()
+    {
+        Console.Write("--- [10/11] StartFileContinuousFlow (640x480, interval=0ms) chạy Multi-Worker > 100 pcs/s... ");
+        string tempDir = Path.Combine(Path.GetTempPath(), "VisionFileFlowTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        string tempSettings = Path.Combine(tempDir, "settings.json");
+        string imgPath = Path.Combine(tempDir, "sample.png");
+        try
+        {
+            using (var mat = new Mat(480, 640, MatType.CV_8UC3, new Scalar(7, 0, 0)))
+            {
+                Cv2.ImWrite(imgPath, mat);
+            }
+
+            var settingsSvc = new GlobalAppSettingsService(tempSettings, disableBackupSync: true);
+            settingsSvc.Settings.Performance.ContinuousWorkerCount = 0; // Auto -> ảnh nhỏ 640x480 mở nhiều worker
+            settingsSvc.UpdateSettings(settingsSvc.Settings);
+
+            var mockInspection = new MockInspectionServiceForConcurrency(simulatedWorkMs: 12);
+            var sp = new SimpleServiceProvider();
+            sp.Register(settingsSvc);
+
+            var vm = new ToolEditorViewModel();
+            InjectField(vm, "_serviceProvider", sp);
+            InjectField(vm, "_inspectionService", mockInspection);
+
+            var cfg = new VisionConfig
+            {
+                ProductCode = "FILE_FLOW_FAST",
+                ProductName = "FILE_FLOW_FAST",
+                ToolGraph = new ToolGraph { Nodes = { new ToolGraphNode { Id = "1", Type = "ImageSource", RefName = "IMG" } } }
+            };
+            cfg.ImageSources.Add(new ImageSourceDefinition
+            {
+                Name = "IMG",
+                SourceType = ImageSourceType.File,
+                FilePath = imgPath,
+                FolderIntervalMs = 0
+            });
+            vm.InitializeWithConfig(cfg);
+
+            var startFileMethod = typeof(ToolEditorViewModel).GetMethod("StartFileContinuousFlow", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new Exception("Không tìm thấy StartFileContinuousFlow");
+
+            var sw = Stopwatch.StartNew();
+            startFileMethod.Invoke(vm, new object[] { cfg.ImageSources[0] });
+
+            var channel = GetField(vm, "_industrialCameraFrameChannel") as Channel<ContinuousFrameEnvelope>;
+            var reassembler = GetField(vm, "_orderedContinuousReassembler");
+            Assert(channel != null && reassembler != null, "Nguồn File phải dùng chung Pipeline Channel + OrderedFrameReassembler");
+
+            Thread.Sleep(900);
+            sw.Stop();
+            int processed = vm.ProcessedImageCount;
+            var stopMethod = typeof(ToolEditorViewModel).GetMethod("StopContinuousFlow", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new Exception("Không tìm thấy StopContinuousFlow");
+            stopMethod.Invoke(vm, null);
+            double pcsPerSec = processed / Math.Max(0.1, sw.Elapsed.TotalSeconds);
+            Assert(pcsPerSec > 100.0, $"Kỳ vọng tốc độ nguồn File interval=0ms vượt 100 pcs/s (không còn kẹt 30/64 pcs/s), thực tế: {pcsPerSec:F1} pcs/s ({processed} pcs)");
+            Console.WriteLine($"PASSED ({pcsPerSec:F1} pcs/s, {processed} pcs)");
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    private static void Test_11_StartFolderFlow_NonLoop_ProcessesAllFilesInExactOrderAndStopsCleanly()
+    {
+        Console.Write("--- [11/11] StartFolderFlow (Loop=false, 12 ảnh, interval=0ms) xử lý đủ 12/12 đúng FIFO rồi tự dừng... ");
+        string tempDir = Path.Combine(Path.GetTempPath(), "VisionFolderFlowTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        string tempSettings = Path.Combine(tempDir, "settings.json");
+        try
+        {
+            const int fileCount = 12;
+            var filePaths = new string[fileCount];
+            for (int i = 0; i < fileCount; i++)
+            {
+                filePaths[i] = Path.Combine(tempDir, $"img_{i + 1:D2}.png");
+                using var mat = new Mat(480, 640, MatType.CV_8UC3, new Scalar(i + 1, 0, 0));
+                Cv2.ImWrite(filePaths[i], mat);
+            }
+
+            var settingsSvc = new GlobalAppSettingsService(tempSettings, disableBackupSync: true);
+            settingsSvc.Settings.Performance.ContinuousWorkerCount = 4;
+            settingsSvc.UpdateSettings(settingsSvc.Settings);
+
+            var mockInspection = new MockInspectionServiceForConcurrency(simulatedWorkMs: 24);
+            var sp = new SimpleServiceProvider();
+            sp.Register(settingsSvc);
+
+            var vm = new ToolEditorViewModel();
+            InjectField(vm, "_serviceProvider", sp);
+            InjectField(vm, "_inspectionService", mockInspection);
+
+            var cfg = new VisionConfig
+            {
+                ProductCode = "FOLDER_FLOW_FIFO",
+                ProductName = "FOLDER_FLOW_FIFO",
+                ToolGraph = new ToolGraph { Nodes = { new ToolGraphNode { Id = "1", Type = "ImageSource", RefName = "FLD" } } }
+            };
+            cfg.ImageSources.Add(new ImageSourceDefinition
+            {
+                Name = "FLD",
+                SourceType = ImageSourceType.Folder,
+                FolderPath = tempDir,
+                FolderIntervalMs = 0,
+                LoopFolder = false
+            });
+            vm.InitializeWithConfig(cfg);
+            InjectField(vm, "_folderImageIndex", 0);
+
+            var startFolderMethod = typeof(ToolEditorViewModel).GetMethod("StartFolderFlow", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new Exception("Không tìm thấy StartFolderFlow");
+            startFolderMethod.Invoke(vm, new object[] { cfg.ImageSources[0], filePaths });
+
+            var sw = Stopwatch.StartNew();
+            while (vm.IsRunningContinuous && sw.ElapsedMilliseconds < 5000)
+            {
+                Thread.Sleep(15);
+            }
+
+            Assert(!vm.IsRunningContinuous, "Khi LoopFolder=false phải tự dừng sau khi chạy hết thư mục");
+            Assert(mockInspection.PostSideEffectCalls == fileCount, $"Phải xử lý đủ {fileCount}/{fileCount} ảnh, thực tế: {mockInspection.PostSideEffectCalls}");
+
+            var recentItems = GetField(vm, "_recentPartItems") as List<ToolEditorViewModel.RecentPartInspectionSlotItem>;
+            Assert(recentItems != null && recentItems.Count == fileCount, $"RecentPartItems phải có {fileCount} phần tử");
+            for (int i = 0; i < fileCount; i++)
+            {
+                int expectedSeq = fileCount - i;
+                var marker = recentItems![i].Result?.Points.FirstOrDefault()?.Position.X ?? -1;
+                Assert((int)Math.Round(marker) == expectedSeq,
+                    $"Folder FIFO sai thứ tự tại slot {i}: kỳ vọng #{expectedSeq}, thực tế #{marker}");
+                Assert(string.Equals(recentItems[i].SourceImageFilePath, filePaths[expectedSeq - 1], StringComparison.OrdinalIgnoreCase),
+                    $"SourceImageFilePath bị sai tại slot {i}");
+            }
+            Console.WriteLine("PASSED");
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    private static void Test_12_StartFileContinuousFlow_HighThroughput_MemoryRemainsBounded()
+    {
+        Console.Write("--- [12/13] StartFileContinuousFlow tốc độ cao với slot preview: RAM không tăng phi mã... ");
+        string tempDir = Path.Combine(Path.GetTempPath(), "VisionMemBoundTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        string tempSettings = Path.Combine(tempDir, "settings.json");
+        string logDir = Path.Combine(tempDir, "history");
+        string imgPath = Path.Combine(tempDir, "sample.png");
+        InspectionLogService? logSvc = null;
+        try
+        {
+            using (var mat = new Mat(480, 640, MatType.CV_8UC3, new Scalar(7, 128, 255)))
+            {
+                Cv2.ImWrite(imgPath, mat);
+            }
+
+            var settingsSvc = new GlobalAppSettingsService(tempSettings, disableBackupSync: true);
+            settingsSvc.Settings.Performance.ContinuousWorkerCount = 0; // Auto -> nhiều worker
+            settingsSvc.UpdateSettings(settingsSvc.Settings);
+
+            logSvc = new InspectionLogService(logDir);
+            var mockInspection = new MockInspectionServiceForConcurrency(simulatedWorkMs: 4);
+            var sp = new SimpleServiceProvider();
+            sp.Register(settingsSvc);
+
+            var vm = new ToolEditorViewModel();
+            InjectField(vm, "_serviceProvider", sp);
+            InjectField(vm, "_inspectionService", mockInspection);
+            InjectField(vm, "_inspectionLogService", logSvc);
+
+            var cfg = new VisionConfig
+            {
+                ProductCode = "MEM_BOUND_FILE",
+                ProductName = "MEM_BOUND_FILE",
+                ToolGraph = new ToolGraph { Nodes = { new ToolGraphNode { Id = "1", Type = "ImageSource", RefName = "IMG" } } }
+            };
+            cfg.ImageSources.Add(new ImageSourceDefinition
+            {
+                Name = "IMG",
+                SourceType = ImageSourceType.File,
+                FilePath = imgPath,
+                FolderIntervalMs = 0
+            });
+            vm.InitializeWithConfig(cfg);
+            vm.SelectedRecentSlotIndex = 0;
+
+            var startFileMethod = typeof(ToolEditorViewModel).GetMethod("StartFileContinuousFlow", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new Exception("Không tìm thấy StartFileContinuousFlow");
+
+            var sw = Stopwatch.StartNew();
+            startFileMethod.Invoke(vm, new object[] { cfg.ImageSources[0] });
+
+            // Warm-up ~600ms để thread pool / Mat pool / cache khởi tạo xong
+            Thread.Sleep(600);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            long warmupPrivateBytes;
+            using (var proc = Process.GetCurrentProcess())
+            {
+                warmupPrivateBytes = proc.PrivateMemorySize64;
+            }
+
+            // Chạy thêm ~2 giây tải cao
+            Thread.Sleep(2000);
+            sw.Stop();
+            int processed = vm.ProcessedImageCount;
+
+            var stopMethod = typeof(ToolEditorViewModel).GetMethod("StopContinuousFlow", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new Exception("Không tìm thấy StopContinuousFlow");
+            stopMethod.Invoke(vm, null);
+
+            Thread.Sleep(150);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            long afterPrivateBytes;
+            using (var proc = Process.GetCurrentProcess())
+            {
+                afterPrivateBytes = proc.PrivateMemorySize64;
+            }
+
+            double deltaMb = (afterPrivateBytes - warmupPrivateBytes) / (1024.0 * 1024.0);
+            double pcsPerSec = processed / Math.Max(0.1, sw.Elapsed.TotalSeconds);
+            Assert(pcsPerSec >= 80.0, $"Tốc độ file continuous phải >= 80 pcs/s, thực tế: {pcsPerSec:F1} pcs/s ({processed} pcs)");
+            Assert(deltaMb < 120.0, $"Private memory tăng quá cao sau warm-up: +{deltaMb:F1} MB (ngưỡng < 120 MB)");
+            Console.WriteLine($"PASSED ({pcsPerSec:F1} pcs/s, {processed} pcs, deltaRAM={deltaMb:+0.0;-0.0}MB)");
+        }
+        finally
+        {
+            try { logSvc?.Dispose(); } catch { }
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    private static void Test_13_InspectionLogAndShiftRegister_HighThroughput_BoundedMemory()
+    {
+        Console.Write("--- [13/13] InspectionLogService & ShiftRegisterTracker giới hạn RAM khi chạy tốc độ cao... ");
+        string tempDir = Path.Combine(Path.GetTempPath(), "VisionLogBoundTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string sessionId;
+            using (var logSvc = new InspectionLogService(tempDir) { MaxPartsInMemoryPerSession = 200 })
+            {
+                var session = logSvc.StartSessionAsync("BOUND_PROD", "test.job", "-").GetAwaiter().GetResult();
+                sessionId = session.Id;
+
+                var cfg = new VisionConfig { ProductCode = "BOUND_PROD", PixelsPerMm = 1.0 };
+                for (int i = 1; i <= 600; i++)
+                {
+                    var res = new InspectionResult { Pass = i % 2 == 0 };
+                    res.Distances.Add(new DistanceCheckResult("D1", "P1", "P2", 10.0 + (i % 5) * 0.1, 10.0, 0.5, 0.5, res.Pass));
+                    logSvc.EnqueueInspectionResult(res, cfg, i);
+                }
+
+                var ended = logSvc.EndSessionAsync().GetAwaiter().GetResult();
+                Assert(ended != null && ended.TotalParts == 600, $"TotalParts phải đếm đủ 600, thực tế: {ended?.TotalParts}");
+            }
+
+            using (var verifySvc = new InspectionLogService(tempDir))
+            {
+                var parts = verifySvc.GetPartsForSessionAsync(sessionId).GetAwaiter().GetResult();
+                Assert(parts.Count == 200, $"Số part giữ trong bộ nhớ/file phải giới hạn 200 phần tử mới nhất, thực tế: {parts.Count}");
+                Assert(parts[0].PartIndex == 401 && parts[^1].PartIndex == 600,
+                    $"Dải PartIndex mới nhất phải là 401..600, thực tế: {parts[0].PartIndex}..{parts[^1].PartIndex}");
+            }
+
+            using var tracker = new ShiftRegisterTracker { MaxPendingItems = 100 };
+            for (int i = 0; i < 500; i++)
+            {
+                tracker.EnqueueDefect(new RollDefectItem { FrameIndex = i, WebY_Mm = i * 10.0 });
+            }
+            Assert(tracker.PendingCount == 100, $"ShiftRegisterTracker.PendingCount phải giới hạn 100, thực tế: {tracker.PendingCount}");
+            Console.WriteLine("PASSED");
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
     }
 

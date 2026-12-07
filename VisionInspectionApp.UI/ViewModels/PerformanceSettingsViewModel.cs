@@ -34,11 +34,18 @@ public sealed partial class PerformanceSettingsViewModel : ObservableObject
         get
         {
             var preview = BuildDraftSettings();
-            int workers = preview.ResolveEffectiveWorkerCount(ProcessorCount);
-            int heavy = preview.ResolveEffectiveMaxConcurrentHeavyTools(ProcessorCount, workers, 2);
-            int cv = preview.ResolveEffectiveOpenCvThreads(ProcessorCount, workers);
-            string cvText = cv > 0 ? $"{cv} luồng/op" : "Mặc định OpenCV";
-            return $"Hiệu lực khi Chạy liên tục: {workers} Worker song song × {heavy} Tool nặng/frame • OpenCV: {cvText}";
+            int largeWorkers = preview.ResolveEffectiveWorkerCount(ProcessorCount);
+            int largeHeavy = preview.ResolveEffectiveMaxConcurrentHeavyTools(ProcessorCount, largeWorkers, 2);
+            int largeCv = preview.ResolveEffectiveOpenCvThreads(ProcessorCount, largeWorkers);
+            string largeCvText = largeCv > 0 ? $"{largeCv} luồng/op" : "Mặc định OpenCV";
+
+            int smallWorkers = preview.ResolveEffectiveWorkerCountForImage(ProcessorCount, 640, 480);
+            int smallHeavy = preview.ResolveEffectiveMaxConcurrentHeavyTools(ProcessorCount, smallWorkers, 2);
+            int smallCv = preview.ResolveEffectiveOpenCvThreads(ProcessorCount, smallWorkers);
+            string smallCvText = smallCv > 0 ? $"{smallCv} luồng/op" : "Mặc định OpenCV";
+
+            return $"Ảnh lớn (>4MP): {largeWorkers}W × {largeHeavy} tool (OpenCV: {largeCvText})\n" +
+                   $"Ảnh nhỏ (<=2MP, vd 640×480): {smallWorkers}W × {smallHeavy} tool (OpenCV: {smallCvText})";
         }
     }
 
