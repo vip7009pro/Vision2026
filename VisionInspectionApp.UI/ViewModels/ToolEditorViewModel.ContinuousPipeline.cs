@@ -474,6 +474,7 @@ namespace VisionInspectionApp.UI.ViewModels
             var token = _folderFlowCts.Token;
             IsRunningFolderFlow = true;
             _continuousStopwatch.Restart();
+            StartPlcSessionTiming();
             _continuousStatsTimer?.Start();
             ResetContinuousCounters();
             _droppedContinuousFramesCount = 0;
@@ -674,6 +675,7 @@ namespace VisionInspectionApp.UI.ViewModels
             var token = _folderFlowCts.Token;
             IsRunningFolderFlow = true;
             _continuousStopwatch.Restart();
+            StartPlcSessionTiming();
             _continuousStatsTimer?.Start();
             ResetContinuousCounters();
             _droppedContinuousFramesCount = 0;

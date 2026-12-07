@@ -313,6 +313,36 @@ public sealed class InspectionLogService : IInspectionLogService
         return session;
     }
 
+    public void UpdateCurrentSessionPlcTiming(TimeSpan pureRunTime, TimeSpan idleTime, TimeSpan stopWithErrorTime)
+    {
+        var session = _currentSession;
+        if (session == null) return;
+
+        double pureSec = Math.Max(0, pureRunTime.TotalSeconds);
+        double idleSec = Math.Max(0, idleTime.TotalSeconds);
+        double stopSec = Math.Max(0, stopWithErrorTime.TotalSeconds);
+
+        bool changed = false;
+        lock (_lock)
+        {
+            if (Math.Abs(session.PureRunSeconds - pureSec) >= 0.001 ||
+                Math.Abs(session.IdleSeconds - idleSec) >= 0.001 ||
+                Math.Abs(session.StopWithErrorSeconds - stopSec) >= 0.001)
+            {
+                session.PureRunSeconds = pureSec;
+                session.IdleSeconds = idleSec;
+                session.StopWithErrorSeconds = stopSec;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            _dirtySessions[session.Id] = 1;
+            SessionUpdated?.Invoke(this, session);
+        }
+    }
+
     /// <summary>
     /// Đợi Background Worker xử lý hết toàn bộ part đã enqueue (hoặc tối đa <paramref name="timeoutMs"/> ms).
     /// Có timeout để không bao giờ treo ứng dụng khi tắt máy/thay Job.

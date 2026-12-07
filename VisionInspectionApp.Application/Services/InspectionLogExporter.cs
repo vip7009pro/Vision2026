@@ -59,6 +59,10 @@ public static class InspectionLogExporter
         sb.AppendLine($"Material,{EscapeCsv(session.Material)}");
         sb.AppendLine($"Start Time,{session.FormattedStartTime}");
         sb.AppendLine($"End Time,{session.FormattedEndTime}");
+        sb.AppendLine($"Total Duration,{session.FormattedDuration}");
+        sb.AppendLine($"Pure Run Time,{session.FormattedPureRunDuration}");
+        sb.AppendLine($"Idle Time,{session.FormattedIdleDuration}");
+        sb.AppendLine($"Stop Time (Error),{session.FormattedStopWithErrorDuration}");
         sb.AppendLine($"Total Parts,{session.TotalParts}");
         sb.AppendLine($"Pass Parts,{session.PassParts}");
         sb.AppendLine($"Fail Parts,{session.FailParts}");
@@ -150,6 +154,10 @@ public static class InspectionLogExporter
         sb.AppendLine($"   <Row><Cell ss:StyleID=\"SubHeader\"><Data ss:Type=\"String\">Thời Gian Kết Thúc:</Data></Cell><Cell><Data ss:Type=\"String\">{session.FormattedEndTime}</Data></Cell><Cell ss:StyleID=\"SubHeader\"><Data ss:Type=\"String\">Thời Lượng:</Data></Cell><Cell><Data ss:Type=\"String\">{session.FormattedDuration}</Data></Cell></Row>");
         sb.AppendLine($"   <Row><Cell ss:StyleID=\"SubHeader\"><Data ss:Type=\"String\">Tổng Số Con Hàng:</Data></Cell><Cell ss:StyleID=\"Center\"><Data ss:Type=\"Number\">{session.TotalParts}</Data></Cell><Cell ss:StyleID=\"SubHeader\"><Data ss:Type=\"String\">Tỉ Lệ Đạt (Yield):</Data></Cell><Cell ss:StyleID=\"CellPass\"><Data ss:Type=\"String\">{session.FormattedYield}</Data></Cell></Row>");
         sb.AppendLine($"   <Row><Cell ss:StyleID=\"SubHeader\"><Data ss:Type=\"String\">Số Lượng Đạt (OK):</Data></Cell><Cell ss:StyleID=\"CellPass\"><Data ss:Type=\"Number\">{session.PassParts}</Data></Cell><Cell ss:StyleID=\"SubHeader\"><Data ss:Type=\"String\">Số Lượng Lỗi (NG):</Data></Cell><Cell ss:StyleID=\"CellFail\"><Data ss:Type=\"Number\">{session.FailParts}</Data></Cell></Row>");
+        double totalDurSec = session.Duration.TotalSeconds;
+        double pureRatio = totalDurSec > 0.001 ? Math.Clamp(session.PureRunSeconds * 100.0 / totalDurSec, 0.0, 100.0) : 0.0;
+        sb.AppendLine($"   <Row><Cell ss:StyleID=\"SubHeader\"><Data ss:Type=\"String\">Pure Run Time (PLC Chạy):</Data></Cell><Cell ss:StyleID=\"CellPass\"><Data ss:Type=\"String\">{session.FormattedPureRunDuration}</Data></Cell><Cell ss:StyleID=\"SubHeader\"><Data ss:Type=\"String\">Idle (PLC Chờ):</Data></Cell><Cell ss:StyleID=\"Center\"><Data ss:Type=\"String\">{session.FormattedIdleDuration}</Data></Cell></Row>");
+        sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "   <Row><Cell ss:StyleID=\"SubHeader\"><Data ss:Type=\"String\">Stop Time (PLC Dừng Lỗi):</Data></Cell><Cell ss:StyleID=\"CellFail\"><Data ss:Type=\"String\">{0}</Data></Cell><Cell ss:StyleID=\"SubHeader\"><Data ss:Type=\"String\">Tỉ Lệ Pure Run:</Data></Cell><Cell ss:StyleID=\"Center\"><Data ss:Type=\"String\">{1:F1}%</Data></Cell></Row>", session.FormattedStopWithErrorDuration, pureRatio));
 
         if (spc != null && spc.TotalSamples > 0)
         {

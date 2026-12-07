@@ -2,10 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using VisionInspectionApp.Application;
 using VisionInspectionApp.Application.OQC;
+using VisionInspectionApp.Application.PLC.Services;
 using VisionInspectionApp.Application.Services;
 using VisionInspectionApp.Models;
 using VisionInspectionApp.UI.ViewModels;
@@ -31,6 +34,9 @@ public static class InspectionLogPersistenceTests
             ("6. OQC Scan History saves & reloads entries after NaN/Infinity NG scan (no silent data loss)", Test_OqcScanHistory_NaNAndInfinityDoesNotBlockSavingAsync),
             ("7. OQC Scan History supports 200,000 entries with fast O(1) append & head-update dedup", Test_OqcScanHistory_Supports200000EntriesAndFastAppendAsync),
             ("8. OQC Scan History survives truncated NDJSON tail line & recovers from .bak", Test_OqcScanHistory_BackupRecoveryOnCorruptedPrimaryFileAsync),
+            ("9. Session PLC timings (PureRun/Idle/StopWithError) persist, stay backward-compatible, and export to JSON/CSV/Excel", Test_SaveReloadAndExport_SessionPlcTimingsAsync),
+            ("10. InspectionLogWindow XAML & InspectionLogViewModel display and live-update session PLC timings", Test_ViewModelAndXaml_DisplaysSessionPlcTimingsAsync),
+            ("11. ToolEditorViewModel flushes PLC timings into InspectionLogService across Stop and Shift Restart", Test_ToolEditorViewModel_PersistsPlcTimingsIntoInspectionLogAndHandlesShiftRestartAsync),
         };
 
         int passed = 0;
@@ -599,5 +605,344 @@ public static class InspectionLogPersistenceTests
             SafeDeleteDir(tempDir);
         }
         return Task.CompletedTask;
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "VisionInspectionApp.slnx")))
+            {
+                return dir.FullName;
+            }
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Không tìm thấy thư mục gốc chứa VisionInspectionApp.slnx");
+    }
+
+    private static void InjectField(object target, string fieldName, object? value)
+    {
+        var type = target.GetType();
+        FieldInfo? field = null;
+        while (type is not null && field is null)
+        {
+            field = type.GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            type = type.BaseType;
+        }
+        if (field is null) throw new MissingFieldException($"Field '{fieldName}' không tồn tại trên {target.GetType().Name}.");
+        field.SetValue(target, value);
+    }
+
+    private static object? GetField(object target, string fieldName)
+    {
+        var type = target.GetType();
+        FieldInfo? field = null;
+        while (type is not null && field is null)
+        {
+            field = type.GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            type = type.BaseType;
+        }
+        if (field is null) throw new MissingFieldException($"Field '{fieldName}' không tồn tại trên {target.GetType().Name}.");
+        return field.GetValue(target);
+    }
+
+    private static void InvokeMethod(object target, string methodName, params object[] args)
+    {
+        var type = target.GetType();
+        MethodInfo? method = null;
+        while (type is not null && method is null)
+        {
+            method = type.GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            type = type.BaseType;
+        }
+        if (method is null) throw new MissingMethodException($"Method '{methodName}' không tồn tại trên {target.GetType().Name}.");
+        method.Invoke(target, args);
+    }
+
+    private static async Task Test_SaveReloadAndExport_SessionPlcTimingsAsync()
+    {
+        string tempDir = CreateTempHistoryDir();
+        try
+        {
+            string sessionId;
+            InspectionSessionRecord endedSession;
+            IReadOnlyList<InspectionPartRecord> parts;
+
+            using (var svc = new InspectionLogService(tempDir))
+            {
+                var session = await svc.StartSessionAsync("TimingProd", "job.json", "SUS");
+                sessionId = session.Id;
+
+                svc.UpdateCurrentSessionPlcTiming(
+                    TimeSpan.FromSeconds(125),
+                    TimeSpan.FromSeconds(42),
+                    TimeSpan.FromSeconds(18));
+                svc.EnqueueInspectionResult(CreateOkResult(12.31), new VisionConfig { PixelsPerMm = 10.0 }, 1);
+
+                endedSession = (await svc.EndSessionAsync())!;
+                if (endedSession == null) throw new Exception("EndSessionAsync returned null.");
+            }
+
+            // Nạp lại từ đĩa bằng service mới
+            using (var svc2 = new InspectionLogService(tempDir))
+            {
+                var reloaded = (await svc2.GetAllSessionsAsync()).First(s => s.Id == sessionId);
+                if (Math.Abs(reloaded.PureRunSeconds - 125.0) > 0.01 ||
+                    Math.Abs(reloaded.IdleSeconds - 42.0) > 0.01 ||
+                    Math.Abs(reloaded.StopWithErrorSeconds - 18.0) > 0.01)
+                {
+                    throw new Exception($"Reloaded PLC seconds mismatch: Pure={reloaded.PureRunSeconds}, Idle={reloaded.IdleSeconds}, Stop={reloaded.StopWithErrorSeconds}");
+                }
+
+                if (reloaded.FormattedPureRunDuration != "00:02:05" ||
+                    reloaded.FormattedIdleDuration != "00:00:42" ||
+                    reloaded.FormattedStopWithErrorDuration != "00:00:18")
+                {
+                    throw new Exception($"Formatted PLC durations mismatch: {reloaded.FormattedPureRunDuration} / {reloaded.FormattedIdleDuration} / {reloaded.FormattedStopWithErrorDuration}");
+                }
+
+                parts = await svc2.GetPartsForSessionAsync(sessionId);
+            }
+
+            // Kiểm chứng tương thích ngược JSON cũ thiếu 3 trường mới
+            string legacyJson = """[{"Id":"LEGACY_01","SessionCode":"SES-LEGACY","ProductName":"OldProd","TotalParts":5,"PassParts":5,"FailParts":0,"IsRunning":false}]""";
+            var legacyList = System.Text.Json.JsonSerializer.Deserialize<List<InspectionSessionRecord>>(legacyJson)!;
+            var legacy = legacyList[0];
+            if (legacy.PureRunSeconds != 0 || legacy.IdleSeconds != 0 || legacy.StopWithErrorSeconds != 0 ||
+                legacy.FormattedPureRunDuration != "00:00:00" ||
+                legacy.FormattedIdleDuration != "00:00:00" ||
+                legacy.FormattedStopWithErrorDuration != "00:00:00")
+            {
+                throw new Exception("Legacy JSON without PLC timing fields must default to 0 / 00:00:00.");
+            }
+
+            // Kiểm chứng xuất JSON / CSV / Excel
+            string jsonPath = Path.Combine(tempDir, "timing_out.json");
+            string csvPath = Path.Combine(tempDir, "timing_out.csv");
+            string xlsPath = Path.Combine(tempDir, "timing_out.xls");
+            InspectionLogExporter.ExportToJson(endedSession, parts, null, jsonPath);
+            InspectionLogExporter.ExportToCsv(endedSession, parts, csvPath);
+            InspectionLogExporter.ExportToExcel(endedSession, parts, null, xlsPath);
+
+            string jsonText = File.ReadAllText(jsonPath);
+            if (!jsonText.Contains("00:02:05") || !jsonText.Contains("00:00:42") || !jsonText.Contains("00:00:18"))
+                throw new Exception("ExportToJson missing formatted PLC timing fields.");
+
+            string csvText = File.ReadAllText(csvPath);
+            if (!csvText.Contains("Pure Run Time,00:02:05") ||
+                !csvText.Contains("Idle Time,00:00:42") ||
+                !csvText.Contains("Stop Time (Error),00:00:18"))
+            {
+                throw new Exception("ExportToCsv missing Pure Run / Idle / Stop Time rows.");
+            }
+
+            string xlsText = File.ReadAllText(xlsPath);
+            if (!xlsText.Contains("00:02:05") || !xlsText.Contains("00:00:42") || !xlsText.Contains("00:00:18"))
+                throw new Exception("ExportToExcel missing Pure Run / Idle / Stop Time cells.");
+        }
+        finally
+        {
+            SafeDeleteDir(tempDir);
+        }
+    }
+
+    private static async Task Test_ViewModelAndXaml_DisplaysSessionPlcTimingsAsync()
+    {
+        string root = FindRepoRoot();
+        string xamlPath = Path.Combine(root, "VisionInspectionApp.UI", "Views", "InspectionLogWindow.xaml");
+        string xamlText = File.ReadAllText(xamlPath);
+        var doc = XDocument.Parse(xamlText);
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+        XElement? FindByName(string name) => doc.Descendants().FirstOrDefault(e => e.Attribute(x + "Name")?.Value == name);
+
+        if (FindByName("SessionsDataGrid") == null ||
+            FindByName("SelectedSessionTimingBar") == null ||
+            FindByName("TxtLogSessionDuration") == null ||
+            FindByName("TxtLogSessionPureRun") == null ||
+            FindByName("TxtLogSessionIdle") == null ||
+            FindByName("TxtLogSessionStopTime") == null)
+        {
+            throw new Exception("InspectionLogWindow.xaml thiếu các phần tử UI hiển thị thời gian PLC của phiên.");
+        }
+
+        if (!xamlText.Contains("FormattedPureRunDuration") ||
+            !xamlText.Contains("FormattedIdleDuration") ||
+            !xamlText.Contains("FormattedStopWithErrorDuration"))
+        {
+            throw new Exception("InspectionLogWindow.xaml thiếu binding cột PureRun/Idle/StopWithError.");
+        }
+
+        string tempDir = CreateTempHistoryDir();
+        try
+        {
+            string closedSessionId;
+            using (var seedSvc = new InspectionLogService(tempDir))
+            {
+                var closed = await seedSvc.StartSessionAsync("ClosedProd", "", "-");
+                closedSessionId = closed.Id;
+                seedSvc.UpdateCurrentSessionPlcTiming(
+                    TimeSpan.FromSeconds(65),
+                    TimeSpan.FromSeconds(12),
+                    TimeSpan.FromSeconds(5));
+                await seedSvc.EndSessionAsync();
+            }
+
+            Exception? staEx = null;
+            var staThread = new Thread(() =>
+            {
+                try
+                {
+                    using var svc = new InspectionLogService(tempDir);
+                    using var vm = new InspectionLogViewModel(svc);
+                    Thread.Sleep(150);
+
+                    var closedSession = vm.Sessions.First(s => s.Id == closedSessionId);
+                    vm.SelectedSession = closedSession;
+
+                    if (!vm.HasSelectedSession ||
+                        vm.SelectedSessionPureRunText != "00:01:05" ||
+                        vm.SelectedSessionIdleText != "00:00:12" ||
+                        vm.SelectedSessionStopTimeText != "00:00:05")
+                    {
+                        throw new Exception($"Closed session timing summary mismatch: Pure={vm.SelectedSessionPureRunText}, Idle={vm.SelectedSessionIdleText}, Stop={vm.SelectedSessionStopTimeText}");
+                    }
+
+                    // Live-update cho phiên đang chạy
+                    Thread.Sleep(25);
+                    var liveSession = svc.StartSessionAsync("LiveProd", "", "-").GetAwaiter().GetResult();
+                    Thread.Sleep(350);
+
+                    var liveInVm = vm.Sessions.FirstOrDefault(s => s.Id == liveSession.Id);
+                    if (liveInVm == null) throw new Exception("Live session was not added to ViewModel.Sessions.");
+                    vm.SelectedSession = liveInVm;
+
+                    svc.UpdateCurrentSessionPlcTiming(
+                        TimeSpan.FromSeconds(9),
+                        TimeSpan.FromSeconds(4),
+                        TimeSpan.FromSeconds(2));
+                    Thread.Sleep(350);
+
+                    if (vm.SelectedSessionPureRunText != "00:00:09" ||
+                        vm.SelectedSessionIdleText != "00:00:04" ||
+                        vm.SelectedSessionStopTimeText != "00:00:02")
+                    {
+                        throw new Exception($"Live-update timing summary mismatch: Pure={vm.SelectedSessionPureRunText}, Idle={vm.SelectedSessionIdleText}, Stop={vm.SelectedSessionStopTimeText}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    staEx = ex;
+                }
+            });
+            staThread.SetApartmentState(ApartmentState.STA);
+            staThread.Start();
+            staThread.Join();
+
+            if (staEx != null) throw staEx;
+        }
+        finally
+        {
+            SafeDeleteDir(tempDir);
+        }
+    }
+
+    private static async Task Test_ToolEditorViewModel_PersistsPlcTimingsIntoInspectionLogAndHandlesShiftRestartAsync()
+    {
+        string tempDir = CreateTempHistoryDir();
+        try
+        {
+            long fakeTicks = 0;
+            var fakeTimer = new PlcContinuousSessionTimer(() => fakeTicks, TimeSpan.TicksPerSecond);
+
+            using (var logSvc = new InspectionLogService(tempDir))
+            {
+                var vm = new ToolEditorViewModel();
+                InjectField(vm, "_inspectionLogService", logSvc);
+                vm.SetPlcSessionTimerForTest(fakeTimer);
+
+                var sw = (System.Diagnostics.Stopwatch)GetField(vm, "_continuousStopwatch")!;
+                sw.Restart();
+                InjectField(vm, "_isRunningFolderFlow", true);
+                InvokeMethod(vm, "StartPlcSessionTiming");
+                InvokeMethod(vm, "EnsureInspectionLogSession");
+
+                // Phiên 1: RUN 15s -> IDLE 4s -> STOP không lỗi 10s -> STOP+ERROR 6s
+                vm.IsPlcRunActive = true;
+                fakeTicks += TimeSpan.FromSeconds(15).Ticks;
+                InvokeMethod(vm, "UpdateContinuousStats");
+
+                vm.IsPlcRunActive = false;
+                vm.IsPlcIdleActive = true;
+                fakeTicks += TimeSpan.FromSeconds(4).Ticks;
+                InvokeMethod(vm, "UpdateContinuousStats");
+
+                vm.IsPlcIdleActive = false;
+                vm.IsPlcStopActive = true;
+                vm.IsPlcErrorActive = false;
+                fakeTicks += TimeSpan.FromSeconds(10).Ticks;
+                InvokeMethod(vm, "UpdateContinuousStats");
+
+                vm.IsPlcStopActive = true;
+                vm.IsPlcErrorActive = true;
+                fakeTicks += TimeSpan.FromSeconds(6).Ticks;
+                InvokeMethod(vm, "UpdateContinuousStats");
+
+                // Chốt phiên 1 và mở phiên 2 giữa ca chạy (Reset Phiên)
+                await Task.Delay(25);
+                await vm.RestartInspectionLogSessionAsync();
+
+                // Phiên 2: RUN 8s
+                vm.IsPlcStopActive = false;
+                vm.IsPlcErrorActive = false;
+                vm.IsPlcRunActive = true;
+                fakeTicks += TimeSpan.FromSeconds(8).Ticks;
+                InvokeMethod(vm, "UpdateContinuousStats");
+
+                // Dừng chạy liên tục -> flush & đóng phiên 2
+                InvokeMethod(vm, "StopContinuousFlow");
+                var deadline = DateTime.UtcNow.AddSeconds(3);
+                while (logSvc.CurrentSession != null && DateTime.UtcNow < deadline)
+                {
+                    await Task.Delay(20);
+                }
+                if (logSvc.CurrentSession != null)
+                {
+                    await logSvc.EndSessionAsync();
+                }
+            }
+
+            // Nạp lại từ đĩa kiểm chứng cả 2 phiên
+            using (var verifySvc = new InspectionLogService(tempDir))
+            {
+                var sessions = (await verifySvc.GetAllSessionsAsync())
+                    .OrderBy(s => s.StartTime)
+                    .ToList();
+                if (sessions.Count != 2)
+                    throw new Exception($"Expected 2 persisted sessions, got {sessions.Count}");
+
+                var s1 = sessions[0];
+                var s2 = sessions[1];
+
+                if (Math.Abs(s1.PureRunSeconds - 15.0) > 0.01 ||
+                    Math.Abs(s1.IdleSeconds - 4.0) > 0.01 ||
+                    Math.Abs(s1.StopWithErrorSeconds - 6.0) > 0.01)
+                {
+                    throw new Exception($"Session 1 timing mismatch: Pure={s1.PureRunSeconds}, Idle={s1.IdleSeconds}, Stop={s1.StopWithErrorSeconds}");
+                }
+
+                if (Math.Abs(s2.PureRunSeconds - 8.0) > 0.01 ||
+                    Math.Abs(s2.IdleSeconds - 0.0) > 0.01 ||
+                    Math.Abs(s2.StopWithErrorSeconds - 0.0) > 0.01)
+                {
+                    throw new Exception($"Session 2 timing mismatch (must not include Session 1): Pure={s2.PureRunSeconds}, Idle={s2.IdleSeconds}, Stop={s2.StopWithErrorSeconds}");
+                }
+            }
+        }
+        finally
+        {
+            SafeDeleteDir(tempDir);
+        }
     }
 }

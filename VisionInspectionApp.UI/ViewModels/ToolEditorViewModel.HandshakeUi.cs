@@ -117,19 +117,43 @@ public sealed partial class ToolEditorViewModel : ObservableObject
 
     private bool _isBatchUpdatingPlcMachineState;
 
+    partial void OnIsPlcRunActiveChanged(bool value)
+    {
+        if (!_isBatchUpdatingPlcMachineState)
+        {
+            SyncPlcSessionTimerStateFromFlags();
+        }
+    }
+
+    partial void OnIsPlcIdleActiveChanged(bool value)
+    {
+        if (!_isBatchUpdatingPlcMachineState)
+        {
+            SyncPlcSessionTimerStateFromFlags();
+        }
+    }
+
     partial void OnIsPlcStopActiveChanged(bool value)
     {
-        if (!_isBatchUpdatingPlcMachineState && !EnableRecentSlotCanvasRendering)
+        if (!_isBatchUpdatingPlcMachineState)
         {
-            RefreshRecentSlotPreviewForRenderModeChange(autoFitOnRealRender: true);
+            SyncPlcSessionTimerStateFromFlags();
+            if (!EnableRecentSlotCanvasRendering)
+            {
+                RefreshRecentSlotPreviewForRenderModeChange(autoFitOnRealRender: true);
+            }
         }
     }
 
     partial void OnIsPlcErrorActiveChanged(bool value)
     {
-        if (!_isBatchUpdatingPlcMachineState && !EnableRecentSlotCanvasRendering)
+        if (!_isBatchUpdatingPlcMachineState)
         {
-            RefreshRecentSlotPreviewForRenderModeChange(autoFitOnRealRender: true);
+            SyncPlcSessionTimerStateFromFlags();
+            if (!EnableRecentSlotCanvasRendering)
+            {
+                RefreshRecentSlotPreviewForRenderModeChange(autoFitOnRealRender: true);
+            }
         }
     }
 
@@ -541,6 +565,8 @@ public sealed partial class ToolEditorViewModel : ObservableObject
         {
             _isBatchUpdatingPlcMachineState = false;
         }
+
+        SyncPlcSessionTimerStateFromFlags();
 
         // Chip 1: Đang chạy (RUN)
         if (runActive)

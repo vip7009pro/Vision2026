@@ -94,7 +94,7 @@
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <!-- Cột Trái: Danh sách Lịch sử (Sessions) -->
-                <ColumnDefinition Width="460" MinWidth="320" />
+                <ColumnDefinition Width="560" MinWidth="320" />
                 <!-- Splitter Dọc -->
                 <ColumnDefinition Width="6" />
                 <!-- Cột Phải: Chi tiết từng con hàng & 4 Biểu đồ CPK -->
@@ -128,7 +128,8 @@
                     </Border>
 
                     <!-- DataGrid Danh Sách Phiên -->
-                    <DataGrid Grid.Row="2"
+                    <DataGrid x:Name="SessionsDataGrid"
+                              Grid.Row="2"
                               ItemsSource="{Binding Sessions}"
                               SelectedItem="{Binding SelectedSession}"
                               AutoGenerateColumns="False"
@@ -142,7 +143,7 @@
                               RowHeaderWidth="0">
                         <DataGrid.Columns>
                             <!-- Start Time -->
-                            <DataGridTextColumn Header="Bắt Đầu" Binding="{Binding FormattedStartTime}" Width="135" />
+                            <DataGridTextColumn Header="Bắt Đầu" Binding="{Binding FormattedStartTime}" Width="126" />
                             
                             <!-- Product Name -->
                             <DataGridTemplateColumn Header="Sản Phẩm" Width="*">
@@ -154,10 +155,10 @@
                             </DataGridTemplateColumn>
 
                             <!-- Total -->
-                            <DataGridTextColumn Header="Tổng" Binding="{Binding TotalParts}" Width="50" />
+                            <DataGridTextColumn Header="Tổng" Binding="{Binding TotalParts}" Width="46" />
 
                             <!-- OK -->
-                            <DataGridTemplateColumn Header="OK" Width="50">
+                            <DataGridTemplateColumn Header="OK" Width="44">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding PassParts}" Foreground="#10B981" FontWeight="Bold"/>
@@ -166,7 +167,7 @@
                             </DataGridTemplateColumn>
 
                             <!-- NG -->
-                            <DataGridTemplateColumn Header="NG" Width="45">
+                            <DataGridTemplateColumn Header="NG" Width="42">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding FailParts}" Foreground="#EF4444" FontWeight="Bold"/>
@@ -175,10 +176,37 @@
                             </DataGridTemplateColumn>
 
                             <!-- Yield -->
-                            <DataGridTemplateColumn Header="Yield" Width="60">
+                            <DataGridTemplateColumn Header="Yield" Width="52">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding FormattedYield}" FontWeight="Bold" Foreground="#3B82F6"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <!-- Pure Run Time -->
+                            <DataGridTemplateColumn Header="Pure Run" Width="64">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding FormattedPureRunDuration}" Foreground="#10B981" FontWeight="SemiBold"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <!-- Idle Time -->
+                            <DataGridTemplateColumn Header="Idle" Width="60">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding FormattedIdleDuration}" Foreground="#F59E0B" FontWeight="SemiBold"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <!-- Stop Time (có lỗi) -->
+                            <DataGridTemplateColumn Header="Stop Lỗi" Width="64">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding FormattedStopWithErrorDuration}" Foreground="#EF4444" FontWeight="SemiBold"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
@@ -209,6 +237,7 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
@@ -235,8 +264,44 @@
                             </StackPanel>
                         </DockPanel>
 
+                        <!-- Tóm tắt thời gian PLC của phiên đang chọn -->
+                        <Border x:Name="SelectedSessionTimingBar"
+                                Grid.Row="1"
+                                Visibility="{Binding HasSelectedSession, Converter={StaticResource BoolToVis}}"
+                                Background="{DynamicResource WindowBackgroundBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="10,5"
+                                Margin="0,0,0,6">
+                            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                                    <TextBlock Text="⏱️ Tổng phiên:" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <TextBlock x:Name="TxtLogSessionDuration" Text="{Binding SelectedSessionDurationText}" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                                    <Ellipse Width="7" Height="7" Fill="#10B981" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <TextBlock Text="Pure Run Time:" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <TextBlock x:Name="TxtLogSessionPureRun" Text="{Binding SelectedSessionPureRunText}" FontSize="11.5" FontWeight="Bold" Foreground="#10B981" VerticalAlignment="Center"/>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                                    <Ellipse Width="7" Height="7" Fill="#F59E0B" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <TextBlock Text="Idle:" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <TextBlock x:Name="TxtLogSessionIdle" Text="{Binding SelectedSessionIdleText}" FontSize="11.5" FontWeight="Bold" Foreground="#F59E0B" VerticalAlignment="Center"/>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Ellipse Width="7" Height="7" Fill="#EF4444" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <TextBlock Text="Stop Time (Lỗi):" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <TextBlock x:Name="TxtLogSessionStopTime" Text="{Binding SelectedSessionStopTimeText}" FontSize="11.5" FontWeight="Bold" Foreground="#EF4444" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </WrapPanel>
+                        </Border>
+
                         <!-- Thông báo khi phiên cũ không có file chi tiết parts_*.json trên đĩa -->
-                        <Border Grid.Row="1"
+                        <Border Grid.Row="2"
                                 Visibility="{Binding HasMissingPartsNotice, Converter={StaticResource BoolToVis}}"
                                 Background="#FEF3C7"
                                 BorderBrush="#F59E0B"
@@ -256,7 +321,7 @@
                         </Border>
 
                         <!-- Split List Parts và Bảng Chi Tiết Phép Đo của con hàng được chọn -->
-                        <Grid Grid.Row="2">
+                        <Grid Grid.Row="3">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="220" MinWidth="160" />
                                 <ColumnDefinition Width="4" />

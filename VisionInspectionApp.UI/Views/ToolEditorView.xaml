@@ -6754,6 +6754,36 @@
                 </Border>
             </StatusBarItem>
 
+            <!-- Right-aligned: PLC Session Timing Chip (Pure Run Time / Idle / Stop Time có lỗi) -->
+            <StatusBarItem DockPanel.Dock="Right" Margin="6,0,0,0" VerticalAlignment="Center">
+                <Border x:Name="PlcSessionTimingChip"
+                        Background="{DynamicResource PanelBackgroundBrush}"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="7,2"
+                        VerticalAlignment="Center"
+                        ToolTip="{Binding PlcSessionTimingToolTip}">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="6" Height="6" Fill="{Binding PlcPureRunDotBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        <TextBlock Text="Pure Run Time:" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                        <TextBlock x:Name="TxtPlcPureRunTime" Text="{Binding PlcPureRunTimeText}" FontSize="10.5" FontWeight="Bold" Foreground="#10B981" VerticalAlignment="Center"/>
+
+                        <Rectangle Width="1" Height="12" Fill="{DynamicResource BorderBrush}" Margin="6,0"/>
+
+                        <Ellipse Width="6" Height="6" Fill="{Binding PlcIdleTimeDotBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        <TextBlock Text="Idle:" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                        <TextBlock x:Name="TxtPlcIdleTime" Text="{Binding PlcIdleTimeText}" FontSize="10.5" FontWeight="Bold" Foreground="#F59E0B" VerticalAlignment="Center"/>
+
+                        <Rectangle Width="1" Height="12" Fill="{DynamicResource BorderBrush}" Margin="6,0"/>
+
+                        <Ellipse Width="6" Height="6" Fill="{Binding PlcStopTimeDotBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        <TextBlock Text="Stop Time:" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                        <TextBlock x:Name="TxtPlcStopTime" Text="{Binding PlcStopTimeText}" FontSize="10.5" FontWeight="Bold" Foreground="#EF4444" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </StatusBarItem>
+
             <!-- Right-aligned: PLC Handshake Status Chip (Deterministic 24/7 Protocol) -->
             <StatusBarItem DockPanel.Dock="Right" Margin="6,0,0,0" VerticalAlignment="Center">
                 <Border x:Name="PlcHandshakeStatusChip"

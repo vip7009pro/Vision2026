@@ -27,6 +27,11 @@ public interface IInspectionLogService : IDisposable
     Task<InspectionSessionRecord?> EndSessionAsync();
 
     /// <summary>
+    /// Cập nhật thời gian hoạt động thực tế theo trạng thái PLC (Pure Run Time, Idle, Stop Time có lỗi) cho phiên hiện tại
+    /// </summary>
+    void UpdateCurrentSessionPlcTiming(TimeSpan pureRunTime, TimeSpan idleTime, TimeSpan stopWithErrorTime);
+
+    /// <summary>
     /// Ghi nhận kết quả kiểm tra 1 frame (Đẩy vào Channel Background không chặn luồng Vision)
     /// </summary>
     void EnqueueInspectionResult(InspectionResult result, VisionConfig? config, int partIndex);

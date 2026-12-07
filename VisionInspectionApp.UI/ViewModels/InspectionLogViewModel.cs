@@ -109,6 +109,21 @@ public partial class InspectionLogViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _missingPartsNotice = "";
 
+    [ObservableProperty]
+    private bool _hasSelectedSession;
+
+    [ObservableProperty]
+    private string _selectedSessionDurationText = "00:00:00";
+
+    [ObservableProperty]
+    private string _selectedSessionPureRunText = "00:00:00";
+
+    [ObservableProperty]
+    private string _selectedSessionIdleText = "00:00:00";
+
+    [ObservableProperty]
+    private string _selectedSessionStopTimeText = "00:00:00";
+
     // ─── Chart Geometries for Canvas Binding ─────────────────────────
 
     [ObservableProperty]
@@ -199,8 +214,29 @@ public partial class InspectionLogViewModel : ObservableObject, IDisposable
 
     // ─── Change Handlers ─────────────────────────────────────────────
 
+    private void UpdateSelectedSessionTimingSummary(InspectionSessionRecord? session)
+    {
+        if (session == null)
+        {
+            HasSelectedSession = false;
+            SelectedSessionDurationText = "00:00:00";
+            SelectedSessionPureRunText = "00:00:00";
+            SelectedSessionIdleText = "00:00:00";
+            SelectedSessionStopTimeText = "00:00:00";
+            return;
+        }
+
+        HasSelectedSession = true;
+        SelectedSessionDurationText = session.FormattedDuration;
+        SelectedSessionPureRunText = session.FormattedPureRunDuration;
+        SelectedSessionIdleText = session.FormattedIdleDuration;
+        SelectedSessionStopTimeText = session.FormattedStopWithErrorDuration;
+    }
+
     partial void OnSelectedSessionChanged(InspectionSessionRecord? value)
     {
+        UpdateSelectedSessionTimingSummary(value);
+
         if (_suppressSessionReload) return;
 
         if (value != null)
@@ -900,6 +936,7 @@ public partial class InspectionLogViewModel : ObservableObject, IDisposable
                     if (wasSelected)
                     {
                         SelectedSession = updatedSession;
+                        UpdateSelectedSessionTimingSummary(updatedSession);
                     }
                 }
                 finally

@@ -3618,6 +3618,14 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 ContinuousElapsedAndSpeedText = "Time: 00:00:00 (0.0 pcs/s • 0 EA/h • 0 EA/day)";
                 InstantaneousSpeedText = "0.0";
+                if (_plcSessionTimer.IsSessionActive)
+                {
+                    StopPlcSessionTiming();
+                }
+                else
+                {
+                    RefreshPlcSessionTimingProperties(forceToolTipRefresh: false);
+                }
                 return;
             }
 
@@ -3627,6 +3635,7 @@ namespace VisionInspectionApp.UI.ViewModels
             double speedEaHour = speedPcs * 3600.0;
             double speedEaDay = speedEaHour * 24.0;
             ContinuousElapsedAndSpeedText = $"Time: {elapsed:hh\\:mm\\:ss} ({speedPcs:F1} pcs/s • {speedEaHour:N0} EA/h • {speedEaDay:N0} EA/day)";
+            UpdatePlcSessionTimingStats();
 
             // Tính toán tốc độ tức thời (Instantaneous Speed pcs/s) theo rolling window
             double instantSpeed = 0.0;
@@ -4360,6 +4369,7 @@ namespace VisionInspectionApp.UI.ViewModels
                         _plcManagerService?.AcquirePollingLock("RunContinuousMode");
                         ResetContinuousCounters();
                         _continuousStopwatch.Restart();
+                        StartPlcSessionTiming();
                         _continuousStatsTimer?.Start();
                         ResetInstantaneousSpeed();
                         UpdateContinuousStats();
@@ -4373,6 +4383,7 @@ namespace VisionInspectionApp.UI.ViewModels
                         Interlocked.Exchange(ref _slotPreviewDirtyPending, 0);
                         _plcManagerService?.ReleasePollingLock("RunContinuousMode");
                         _continuousStopwatch.Reset();
+                        StopPlcSessionTiming();
                         _continuousStatsTimer?.Stop();
                         ResetContinuousCounters();
                         ResetInstantaneousSpeed();
@@ -4853,8 +4864,10 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 if (_inspectionLogService is null) return;
 
+                FlushFinalPlcTimingToInspectionLog();
                 await _inspectionLogService.EndSessionAsync();
                 await _inspectionLogService.StartSessionAsync(GetEffectiveProductName(), CurrentJobFilePath, "-");
+                ResetLogSessionPlcTimingBaseline(useCurrentSnapshot: true);
             }
             catch (Exception ex)
             {
@@ -4870,6 +4883,7 @@ namespace VisionInspectionApp.UI.ViewModels
             var token = _folderFlowCts.Token;
             IsRunningFolderFlow = true;
             _continuousStopwatch.Restart();
+            StartPlcSessionTiming();
             _continuousStatsTimer?.Start();
             ResetContinuousCounters();
             _droppedContinuousFramesCount = 0;
@@ -5450,6 +5464,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
         private void StopContinuousFlow()
         {
+            FlushFinalPlcTimingToInspectionLog();
             IsRunningFolderFlow = false;
 
             // ✅ Dọn hàng đợi Shift Register (Reject tracking). Nếu Encoder không tiến (PLC offline /
@@ -5511,6 +5526,7 @@ namespace VisionInspectionApp.UI.ViewModels
             }
 
             _continuousStopwatch.Reset();
+            StopPlcSessionTiming();
             _continuousStatsTimer?.Stop();
             ResetContinuousCounters();
             ResetInstantaneousSpeed();

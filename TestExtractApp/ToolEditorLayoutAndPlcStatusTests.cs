@@ -37,8 +37,11 @@ public static class ToolEditorLayoutAndPlcStatusTests
         Test_04_ContinuousNoRender_PlcStopAndError_FollowsSelectedSlotOkNg();
         Test_05_ContinuousNoRender_PlcRunNoError_ShowsStaticOkRealTime();
         Test_06_PlcMachineStateChips_ReflectConnectedPlcTags();
+        Test_07_PlcContinuousSessionTimer_AccumulatesRunIdleStopError_AndFormatsOver24h();
+        Test_08_ToolEditorViewModel_PlcSessionTiming_TracksPlcTagsAndResetsOnStop();
+        Test_09_ToolEditorViewModel_PlcSessionTiming_ResetQueuePreservesSessionTimers();
 
-        Console.WriteLine("✅ ALL TOOL EDITOR LAYOUT & PLC STATUS TESTS PASSED (6/6)!");
+        Console.WriteLine("✅ ALL TOOL EDITOR LAYOUT & PLC STATUS TESTS PASSED (9/9)!");
         Console.WriteLine("=========================================================\n");
     }
 
@@ -135,11 +138,19 @@ public static class ToolEditorLayoutAndPlcStatusTests
         var statusBar = FindByName(toolDoc, "ToolEditorStatusBar");
         var plcHandshakeChip = FindByName(toolDoc, "PlcHandshakeStatusChip");
         var timeSpeedChip = FindByName(toolDoc, "ContinuousTimeSpeedChip");
+        var plcSessionTimingChip = FindByName(toolDoc, "PlcSessionTimingChip");
+        var txtPureRunTime = FindByName(toolDoc, "TxtPlcPureRunTime");
+        var txtIdleTime = FindByName(toolDoc, "TxtPlcIdleTime");
+        var txtStopTime = FindByName(toolDoc, "TxtPlcStopTime");
         var sysMonChip = FindByName(toolDoc, "SystemMonitorChip");
 
         Assert(statusBar != null, "ToolEditorStatusBar phải tồn tại");
         Assert(IsDescendantOf(plcHandshakeChip, statusBar), "PlcHandshakeStatusChip phải nằm trong ToolEditorStatusBar");
         Assert(IsDescendantOf(timeSpeedChip, statusBar), "ContinuousTimeSpeedChip phải nằm trong ToolEditorStatusBar");
+        Assert(IsDescendantOf(plcSessionTimingChip, statusBar), "PlcSessionTimingChip phải nằm trong ToolEditorStatusBar");
+        Assert(IsDescendantOf(txtPureRunTime, plcSessionTimingChip), "TxtPlcPureRunTime phải nằm trong PlcSessionTimingChip");
+        Assert(IsDescendantOf(txtIdleTime, plcSessionTimingChip), "TxtPlcIdleTime phải nằm trong PlcSessionTimingChip");
+        Assert(IsDescendantOf(txtStopTime, plcSessionTimingChip), "TxtPlcStopTime phải nằm trong PlcSessionTimingChip");
         Assert(IsDescendantOf(sysMonChip, statusBar), "SystemMonitorChip phải nằm trong ToolEditorStatusBar");
 
         var productChip = FindByName(toolDoc, "ProductCodeInputChip");
@@ -370,6 +381,205 @@ public static class ToolEditorLayoutAndPlcStatusTests
         {
             try { if (File.Exists(tempCfg)) File.Delete(tempCfg); } catch { }
         }
+
+        Console.WriteLine("PASSED");
+    }
+
+    private static void Test_07_PlcContinuousSessionTimer_AccumulatesRunIdleStopError_AndFormatsOver24h()
+    {
+        Console.Write("--- [7/9] Kiểm tra PlcContinuousSessionTimer tích lũy PureRun/Idle/StopWithError, ưu tiên & >= 24h... ");
+
+        long fakeTicks = 0;
+        var timer = new PlcContinuousSessionTimer(() => fakeTicks, TimeSpan.TicksPerSecond);
+
+        // Chưa bắt đầu phiên -> bỏ qua cập nhật
+        timer.UpdateState(isRun: true, isIdle: false, isStop: false, isError: false);
+        fakeTicks += TimeSpan.FromSeconds(10).Ticks;
+        var snap = timer.GetSnapshot();
+        Assert(!snap.IsSessionActive, "Phiên chưa start phải có IsSessionActive = false");
+        Assert(snap.PureRunTime == TimeSpan.Zero && snap.IdleTime == TimeSpan.Zero && snap.StopWithErrorTime == TimeSpan.Zero,
+            "Chưa start phiên thì các bộ đếm phải bằng 0");
+
+        // Bắt đầu phiên ở trạng thái PureRun
+        timer.StartSession(isRun: true, isIdle: false, isStop: false, isError: false);
+        fakeTicks += TimeSpan.FromSeconds(15).Ticks;
+
+        // Chuyển sang Idle
+        timer.UpdateState(isRun: false, isIdle: true, isStop: false, isError: false);
+        fakeTicks += TimeSpan.FromSeconds(7).Ticks;
+
+        // Dừng KHÔNG có lỗi -> KHÔNG cộng vào StopWithError
+        timer.UpdateState(isRun: false, isIdle: false, isStop: true, isError: false);
+        fakeTicks += TimeSpan.FromSeconds(20).Ticks;
+
+        // Dừng CÓ lỗi chồng lấn với Run & Idle -> ưu tiên StopWithError
+        timer.UpdateState(isRun: true, isIdle: true, isStop: true, isError: true);
+        fakeTicks += TimeSpan.FromSeconds(9).Ticks;
+
+        // Run chồng lấn Idle -> ưu tiên PureRun
+        timer.UpdateState(isRun: true, isIdle: true, isStop: false, isError: false);
+        fakeTicks += TimeSpan.FromHours(26).Ticks + TimeSpan.FromMinutes(5).Ticks + TimeSpan.FromSeconds(4).Ticks;
+
+        snap = timer.GetSnapshot();
+        Assert(snap.IsSessionActive, "Phiên đang chạy phải active");
+        Assert(snap.PureRunTime == TimeSpan.FromHours(26) + TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(19),
+            $"PureRunTime không khớp: {snap.PureRunTime}");
+        Assert(snap.IdleTime == TimeSpan.FromSeconds(7), $"IdleTime không khớp: {snap.IdleTime}");
+        Assert(snap.StopWithErrorTime == TimeSpan.FromSeconds(9), $"StopWithErrorTime không khớp: {snap.StopWithErrorTime}");
+        Assert(PlcContinuousSessionTimer.FormatDuration(snap.PureRunTime) == "26:05:19",
+            $"FormatDuration >= 24h phải là '26:05:19', thực tế: {PlcContinuousSessionTimer.FormatDuration(snap.PureRunTime)}");
+
+        // Dừng phiên & reset
+        timer.StopSession(resetToZero: true);
+        snap = timer.GetSnapshot();
+        Assert(!snap.IsSessionActive, "Sau StopSession phải inactive");
+        Assert(snap.PureRunTime == TimeSpan.Zero && snap.IdleTime == TimeSpan.Zero && snap.StopWithErrorTime == TimeSpan.Zero,
+            "Sau StopSession(resetToZero: true) cả 3 bộ đếm phải về 0");
+
+        Console.WriteLine("PASSED");
+    }
+
+    private static void Test_08_ToolEditorViewModel_PlcSessionTiming_TracksPlcTagsAndResetsOnStop()
+    {
+        Console.Write("--- [8/9] Kiểm tra tích hợp ToolEditorViewModel: đếm PureRun/Idle/Stop+Error theo PLC & reset khi Stop... ");
+
+        string tempCfg = Path.Combine(Path.GetTempPath(), $"plc_session_timing_test_{Guid.NewGuid():N}.json");
+        try
+        {
+            using var plcService = new PlcManagerService(tempCfg);
+            var plc = new PlcModel
+            {
+                Id = "PLC_TIMING",
+                Name = "PLC_TIMING",
+                DriverType = PlcDriverType.Mitsubishi,
+                IPAddress = "127.0.0.1",
+                Port = 5000,
+                Enabled = true,
+                State = PlcConnectionState.Connected
+            };
+            plcService.LoadConfig(new[] { plc }, Array.Empty<PlcTag>());
+            var driver = (MitsubishiDriver)plcService.GetDriver("PLC_TIMING")!;
+            driver.ForceSimulationMode = true;
+
+            plcService.IndustrialConfig.Handshake.PlcId = "PLC_TIMING";
+            plcService.IndustrialConfig.Handshake.PlcRunTagName = "Y2";
+            plcService.IndustrialConfig.Handshake.PlcIdleTagName = "Y3";
+            plcService.IndustrialConfig.Handshake.PlcStopTagName = "M10";
+            plcService.IndustrialConfig.Handshake.PlcErrorTagName = "Y4";
+            plcService.EnsureIndustrialTagsRegistered();
+
+            using var sm = new IndustrialHandshakeStateMachine(plcService, "PLC_TIMING");
+            sm.ApplyConfig(plcService.IndustrialConfig.Handshake);
+
+            long fakeTicks = 0;
+            var fakeTimer = new PlcContinuousSessionTimer(() => fakeTicks, TimeSpan.TicksPerSecond);
+
+            var vm = new ToolEditorViewModel();
+            InjectField(vm, "_plcManagerService", plcService);
+            InjectField(vm, "_handshakeStateMachine", sm);
+            vm.SetPlcSessionTimerForTest(fakeTimer);
+
+            var sw = (System.Diagnostics.Stopwatch)GetField(vm, "_continuousStopwatch")!;
+            sw.Restart();
+            InvokeMethod(vm, "StartPlcSessionTiming");
+
+            // 1. Chưa bật trạng thái nào -> cả 3 đứng yên 00:00:00
+            fakeTicks += TimeSpan.FromSeconds(10).Ticks;
+            InvokeMethod(vm, "UpdateContinuousStats");
+            Assert(vm.PlcPureRunTimeText == "00:00:00" && vm.PlcIdleTimeText == "00:00:00" && vm.PlcStopTimeText == "00:00:00",
+                "Khi PLC chưa bật RUN/IDLE/STOP+ERROR thì cả 3 bộ đếm phải là 00:00:00");
+
+            // 2. Bật Y2 (RUN=1) + tiến 12s
+            plcService.WriteTagValueAsync("PLC_TIMING", "Y2", true).GetAwaiter().GetResult();
+            InvokeMethod(vm, "UpdateHandshakeUiCore");
+            fakeTicks += TimeSpan.FromSeconds(12).Ticks;
+            InvokeMethod(vm, "UpdateContinuousStats");
+            Assert(vm.PlcPureRunTimeText == "00:00:12" && vm.PlcIdleTimeText == "00:00:00" && vm.PlcStopTimeText == "00:00:00",
+                $"Sau 12s RUN phải là 00:00:12 / 00:00:00 / 00:00:00, thực tế: {vm.PlcPureRunTimeText} / {vm.PlcIdleTimeText} / {vm.PlcStopTimeText}");
+
+            // 3. Chuyển sang Y3 (IDLE=1) + tiến 5s
+            plcService.WriteTagValueAsync("PLC_TIMING", "Y2", false).GetAwaiter().GetResult();
+            plcService.WriteTagValueAsync("PLC_TIMING", "Y3", true).GetAwaiter().GetResult();
+            InvokeMethod(vm, "UpdateHandshakeUiCore");
+            fakeTicks += TimeSpan.FromSeconds(5).Ticks;
+            InvokeMethod(vm, "UpdateContinuousStats");
+            Assert(vm.PlcPureRunTimeText == "00:00:12" && vm.PlcIdleTimeText == "00:00:05" && vm.PlcStopTimeText == "00:00:00",
+                $"Sau 5s IDLE phải là 00:00:12 / 00:00:05 / 00:00:00, thực tế: {vm.PlcPureRunTimeText} / {vm.PlcIdleTimeText} / {vm.PlcStopTimeText}");
+
+            // 4. Chuyển sang M10 (STOP=1, ERROR=0) + tiến 8s -> không cộng vào bất kỳ bộ đếm nào
+            plcService.WriteTagValueAsync("PLC_TIMING", "Y3", false).GetAwaiter().GetResult();
+            plcService.WriteTagValueAsync("PLC_TIMING", "M10", true).GetAwaiter().GetResult();
+            InvokeMethod(vm, "UpdateHandshakeUiCore");
+            fakeTicks += TimeSpan.FromSeconds(8).Ticks;
+            InvokeMethod(vm, "UpdateContinuousStats");
+            Assert(vm.PlcPureRunTimeText == "00:00:12" && vm.PlcIdleTimeText == "00:00:05" && vm.PlcStopTimeText == "00:00:00",
+                $"STOP không có ERROR không được tăng StopTime, thực tế: {vm.PlcStopTimeText}");
+
+            // 5. Bật thêm Y4 (STOP=1, ERROR=1) + tiến 9s -> StopTime tăng 9s
+            plcService.WriteTagValueAsync("PLC_TIMING", "Y4", true).GetAwaiter().GetResult();
+            InvokeMethod(vm, "UpdateHandshakeUiCore");
+            fakeTicks += TimeSpan.FromSeconds(9).Ticks;
+            InvokeMethod(vm, "UpdateContinuousStats");
+            Assert(vm.PlcPureRunTimeText == "00:00:12" && vm.PlcIdleTimeText == "00:00:05" && vm.PlcStopTimeText == "00:00:09",
+                $"Sau 9s STOP+ERROR phải là 00:00:12 / 00:00:05 / 00:00:09, thực tế: {vm.PlcPureRunTimeText} / {vm.PlcIdleTimeText} / {vm.PlcStopTimeText}");
+
+            // 6. Mất kết nối PLC + tiến 6s -> không tăng bộ đếm nào
+            driver.ForceSimulationMode = false;
+            plc.State = PlcConnectionState.Disconnected;
+            InvokeMethod(vm, "UpdateHandshakeUiCore");
+            fakeTicks += TimeSpan.FromSeconds(6).Ticks;
+            InvokeMethod(vm, "UpdateContinuousStats");
+            Assert(vm.PlcPureRunTimeText == "00:00:12" && vm.PlcIdleTimeText == "00:00:05" && vm.PlcStopTimeText == "00:00:09",
+                "Khi PLC mất kết nối không được tăng bất kỳ bộ đếm nào");
+
+            // 7. Dừng chạy liên tục -> reset toàn bộ về 00:00:00
+            InvokeMethod(vm, "StopContinuousFlow");
+            Assert(vm.PlcPureRunTimeText == "00:00:00" && vm.PlcIdleTimeText == "00:00:00" && vm.PlcStopTimeText == "00:00:00",
+                "Sau StopContinuousFlow() cả 3 chuỗi thời gian phải reset về 00:00:00");
+            Assert(vm.PlcPureRunElapsed == TimeSpan.Zero && vm.PlcIdleElapsed == TimeSpan.Zero && vm.PlcStopWithErrorElapsed == TimeSpan.Zero,
+                "Sau StopContinuousFlow() cả 3 TimeSpan phải bằng TimeSpan.Zero");
+        }
+        finally
+        {
+            try { if (File.Exists(tempCfg)) File.Delete(tempCfg); } catch { }
+        }
+
+        Console.WriteLine("PASSED");
+    }
+
+    private static void Test_09_ToolEditorViewModel_PlcSessionTiming_ResetQueuePreservesSessionTimers()
+    {
+        Console.Write("--- [9/9] Kiểm tra ResetQueueAndCounters trong phiên đang chạy giữ nguyên PureRun/Idle/StopTime... ");
+
+        long fakeTicks = 0;
+        var fakeTimer = new PlcContinuousSessionTimer(() => fakeTicks, TimeSpan.TicksPerSecond);
+
+        var vm = new ToolEditorViewModel();
+        vm.SetPlcSessionTimerForTest(fakeTimer);
+
+        var sw = (System.Diagnostics.Stopwatch)GetField(vm, "_continuousStopwatch")!;
+        sw.Restart();
+        InjectField(vm, "_isRunningFolderFlow", true);
+
+        vm.IsPlcRunActive = true;
+        fakeTicks += TimeSpan.FromSeconds(14).Ticks;
+        vm.IsPlcRunActive = false;
+        vm.IsPlcIdleActive = true;
+        fakeTicks += TimeSpan.FromSeconds(6).Ticks;
+        vm.IsPlcIdleActive = false;
+        vm.IsPlcStopActive = true;
+        vm.IsPlcErrorActive = true;
+        fakeTicks += TimeSpan.FromSeconds(3).Ticks;
+
+        vm.ResetQueueAndCounters();
+
+        Assert(vm.PlcPureRunTimeText == "00:00:14", $"ResetQueue không được xóa PureRunTime, thực tế: {vm.PlcPureRunTimeText}");
+        Assert(vm.PlcIdleTimeText == "00:00:06", $"ResetQueue không được xóa IdleTime, thực tế: {vm.PlcIdleTimeText}");
+        Assert(vm.PlcStopTimeText == "00:00:03", $"ResetQueue không được xóa StopTime, thực tế: {vm.PlcStopTimeText}");
+
+        InvokeMethod(vm, "StopContinuousFlow");
+        Assert(vm.PlcPureRunTimeText == "00:00:00" && vm.PlcIdleTimeText == "00:00:00" && vm.PlcStopTimeText == "00:00:00",
+            "Khi kết thúc phiên phải reset cả 3 bộ đếm");
 
         Console.WriteLine("PASSED");
     }

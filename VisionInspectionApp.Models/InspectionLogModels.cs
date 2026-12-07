@@ -23,11 +23,29 @@ public sealed class InspectionSessionRecord
     public bool IsRunning { get; set; } = true;
     public string Notes { get; set; } = "";
 
+    public double PureRunSeconds { get; set; }
+    public double IdleSeconds { get; set; }
+    public double StopWithErrorSeconds { get; set; }
+
     public TimeSpan Duration => (EndTime ?? DateTime.Now) - StartTime;
-    public string FormattedDuration => $"{(int)Duration.TotalHours:D2}:{Duration.Minutes:D2}:{Duration.Seconds:D2}";
+    public TimeSpan PureRunDuration => TimeSpan.FromSeconds(Math.Max(0, PureRunSeconds));
+    public TimeSpan IdleDuration => TimeSpan.FromSeconds(Math.Max(0, IdleSeconds));
+    public TimeSpan StopWithErrorDuration => TimeSpan.FromSeconds(Math.Max(0, StopWithErrorSeconds));
+
+    public string FormattedDuration => FormatSessionDuration(Duration);
+    public string FormattedPureRunDuration => FormatSessionDuration(PureRunDuration);
+    public string FormattedIdleDuration => FormatSessionDuration(IdleDuration);
+    public string FormattedStopWithErrorDuration => FormatSessionDuration(StopWithErrorDuration);
     public string FormattedStartTime => StartTime.ToString("yyyy-MM-dd HH:mm:ss");
     public string FormattedEndTime => EndTime?.ToString("yyyy-MM-dd HH:mm:ss") ?? "Đang chạy...";
     public string FormattedYield => $"{YieldPercent:F1}%";
+
+    private static string FormatSessionDuration(TimeSpan duration)
+    {
+        if (duration < TimeSpan.Zero) duration = TimeSpan.Zero;
+        long totalHours = (long)duration.TotalHours;
+        return $"{totalHours:D2}:{duration.Minutes:D2}:{duration.Seconds:D2}";
+    }
 }
 
 /// <summary>
