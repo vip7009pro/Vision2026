@@ -854,94 +854,170 @@ public sealed class CameraService : IDisposable
         return false;
     }
 
+    public async Task<bool> EnsureActiveDriverGrabbingAsync()
+    {
+        if (_isDisposed) return false;
+
+        try
+        {
+            await _cameraLock.WaitAsync();
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (_isDisposed || _activeDriver == null || !_activeDriver.IsOpened)
+            {
+                return false;
+            }
+
+            if (!_activeDriver.IsGrabbing)
+            {
+                bool started = await _activeDriver.StartGrabbingAsync();
+                _isRunning = _activeDriver.IsOpened;
+                return started;
+            }
+
+            _isRunning = _activeDriver.IsOpened;
+            return true;
+        }
+        finally
+        {
+            try { _cameraLock.Release(); } catch { }
+        }
+    }
+
     public async Task ApplyParametersAsync(CameraParameters parameters)
     {
-        _currentParameters = parameters.Clone();
-        if (string.IsNullOrWhiteSpace(_currentParameters.CustomImagePath) && !string.IsNullOrWhiteSpace(_simulatorCustomImagePath))
-        {
-            _currentParameters.CustomImagePath = _simulatorCustomImagePath;
-        }
-        if (!_currentParameters.EnableRandomTransform && _simulatorEnableRandomTransform)
-        {
-            _currentParameters.EnableRandomTransform = _simulatorEnableRandomTransform;
-        }
+        if (_isDisposed) return;
 
-        // Nếu đang có bên đăng ký xem Live Stream (ví dụ OQC Scanner hoặc Camera Settings),
-        // bắt buộc duy trì TriggerMode là Off và IsLiveViewEnabled là true để luồng Live Stream không bị gián đoạn.
-        bool hasActiveLiveConsumers = HasActiveLiveConsumers;
-        if (hasActiveLiveConsumers)
+        try
         {
-            _currentParameters.TriggerMode = CameraTriggerMode.Off;
-            _currentParameters.IsLiveViewEnabled = true;
+            await _cameraLock.WaitAsync();
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
         }
 
-        _brightness = parameters.Brightness;
-        _contrast = parameters.Contrast;
-        _isGrayscale = parameters.IsGrayscale;
-        _desiredWidth = parameters.Width;
-        _desiredHeight = parameters.Height;
-        _desiredFps = parameters.TargetFps;
-
-        lock (_lastFrameGate)
+        try
         {
-            _lastFrame?.Dispose();
-            _lastFrame = null;
-        }
+            if (_isDisposed) return;
 
-        if (_activeDriver != null && _activeDriver.IsOpened)
-        {
-            await _activeDriver.ApplyParametersAsync(_currentParameters);
-
-            // Nếu đang có consumer xem live mà driver chưa grabbing, lập tức kích hoạt lại grabbing
-            if (hasActiveLiveConsumers && !_activeDriver.IsGrabbing)
+            _currentParameters = parameters.Clone();
+            if (string.IsNullOrWhiteSpace(_currentParameters.CustomImagePath) && !string.IsNullOrWhiteSpace(_simulatorCustomImagePath))
             {
-                await _activeDriver.StartGrabbingAsync();
+                _currentParameters.CustomImagePath = _simulatorCustomImagePath;
             }
-            _isRunning = _activeDriver.IsOpened;
+            if (!_currentParameters.EnableRandomTransform && _simulatorEnableRandomTransform)
+            {
+                _currentParameters.EnableRandomTransform = _simulatorEnableRandomTransform;
+            }
+
+            // Nếu đang có bên đăng ký xem Live Stream (ví dụ OQC Scanner hoặc Camera Settings),
+            // bắt buộc duy trì TriggerMode là Off và IsLiveViewEnabled là true để luồng Live Stream không bị gián đoạn.
+            bool hasActiveLiveConsumers = HasActiveLiveConsumers;
+            if (hasActiveLiveConsumers)
+            {
+                _currentParameters.TriggerMode = CameraTriggerMode.Off;
+                _currentParameters.IsLiveViewEnabled = true;
+            }
+
+            _brightness = parameters.Brightness;
+            _contrast = parameters.Contrast;
+            _isGrayscale = parameters.IsGrayscale;
+            _desiredWidth = parameters.Width;
+            _desiredHeight = parameters.Height;
+            _desiredFps = parameters.TargetFps;
+
+            lock (_lastFrameGate)
+            {
+                _lastFrame?.Dispose();
+                _lastFrame = null;
+            }
+
+            if (_activeDriver != null && _activeDriver.IsOpened)
+            {
+                await _activeDriver.ApplyParametersAsync(_currentParameters);
+
+                // Nếu đang có consumer xem live mà driver chưa grabbing, lập tức kích hoạt lại grabbing
+                if (hasActiveLiveConsumers && !_activeDriver.IsGrabbing)
+                {
+                    await _activeDriver.StartGrabbingAsync();
+                }
+                _isRunning = _activeDriver.IsOpened;
+            }
+        }
+        finally
+        {
+            try { _cameraLock.Release(); } catch { }
         }
     }
 
     public async Task SaveSystemParametersAsync(CameraParameters parameters)
     {
-        _systemParameters = parameters.Clone();
-        _currentParameters = parameters.Clone();
-        if (string.IsNullOrWhiteSpace(_currentParameters.CustomImagePath) && !string.IsNullOrWhiteSpace(_simulatorCustomImagePath))
+        if (_isDisposed) return;
+
+        try
         {
-            _currentParameters.CustomImagePath = _simulatorCustomImagePath;
-            _systemParameters.CustomImagePath = _simulatorCustomImagePath;
+            await _cameraLock.WaitAsync();
         }
-        if (!_currentParameters.EnableRandomTransform && _simulatorEnableRandomTransform)
+        catch (ObjectDisposedException)
         {
-            _currentParameters.EnableRandomTransform = _simulatorEnableRandomTransform;
-            _systemParameters.EnableRandomTransform = _simulatorEnableRandomTransform;
+            return;
         }
 
-        bool hasActiveLiveConsumers = HasActiveLiveConsumers;
-        if (hasActiveLiveConsumers)
+        try
         {
-            _currentParameters.TriggerMode = CameraTriggerMode.Off;
-            _currentParameters.IsLiveViewEnabled = true;
-            _systemParameters.TriggerMode = CameraTriggerMode.Off;
-            _systemParameters.IsLiveViewEnabled = true;
-        }
+            if (_isDisposed) return;
 
-        _brightness = parameters.Brightness;
-        _contrast = parameters.Contrast;
-        _isGrayscale = parameters.IsGrayscale;
-        _desiredWidth = parameters.Width;
-        _desiredHeight = parameters.Height;
-        _desiredFps = parameters.TargetFps;
-        SaveSettings();
-
-        if (_activeDriver != null && _activeDriver.IsOpened)
-        {
-            await _activeDriver.ApplyParametersAsync(_currentParameters);
-
-            if (hasActiveLiveConsumers && !_activeDriver.IsGrabbing)
+            _systemParameters = parameters.Clone();
+            _currentParameters = parameters.Clone();
+            if (string.IsNullOrWhiteSpace(_currentParameters.CustomImagePath) && !string.IsNullOrWhiteSpace(_simulatorCustomImagePath))
             {
-                await _activeDriver.StartGrabbingAsync();
+                _currentParameters.CustomImagePath = _simulatorCustomImagePath;
+                _systemParameters.CustomImagePath = _simulatorCustomImagePath;
             }
-            _isRunning = _activeDriver.IsOpened;
+            if (!_currentParameters.EnableRandomTransform && _simulatorEnableRandomTransform)
+            {
+                _currentParameters.EnableRandomTransform = _simulatorEnableRandomTransform;
+                _systemParameters.EnableRandomTransform = _simulatorEnableRandomTransform;
+            }
+
+            bool hasActiveLiveConsumers = HasActiveLiveConsumers;
+            if (hasActiveLiveConsumers)
+            {
+                _currentParameters.TriggerMode = CameraTriggerMode.Off;
+                _currentParameters.IsLiveViewEnabled = true;
+                _systemParameters.TriggerMode = CameraTriggerMode.Off;
+                _systemParameters.IsLiveViewEnabled = true;
+            }
+
+            _brightness = parameters.Brightness;
+            _contrast = parameters.Contrast;
+            _isGrayscale = parameters.IsGrayscale;
+            _desiredWidth = parameters.Width;
+            _desiredHeight = parameters.Height;
+            _desiredFps = parameters.TargetFps;
+            SaveSettings();
+
+            if (_activeDriver != null && _activeDriver.IsOpened)
+            {
+                await _activeDriver.ApplyParametersAsync(_currentParameters);
+
+                if (hasActiveLiveConsumers && !_activeDriver.IsGrabbing)
+                {
+                    await _activeDriver.StartGrabbingAsync();
+                }
+                _isRunning = _activeDriver.IsOpened;
+            }
+        }
+        finally
+        {
+            try { _cameraLock.Release(); } catch { }
         }
     }
 

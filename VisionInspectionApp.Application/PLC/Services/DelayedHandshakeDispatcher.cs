@@ -55,6 +55,7 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
 
     private CancellationTokenSource _batchResetCts = new();
     private DelayedHandshakeItem? _activeItem;
+    private TaskCompletionSource? _activeExecutionDoneTcs;
     private long _currentEpoch;
     private int _pendingCount;
     private bool _workerStarted;
@@ -143,6 +144,38 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
         _onPendingCountChanged?.Invoke(currentPending);
     }
 
+    /// <summary>
+    /// Chờ cho lượt gửi tín hiệu PLC đang thực thi dở (in-flight) hoàn tất, tối đa timeoutMs.
+    /// </summary>
+    public async Task WaitForInFlightIdleAsync(int timeoutMs = 300)
+    {
+        Task? waitTask;
+        lock (_syncLock)
+        {
+            waitTask = _activeExecutionDoneTcs?.Task;
+        }
+
+        if (waitTask == null || waitTask.IsCompleted)
+        {
+            return;
+        }
+
+        try
+        {
+            await waitTask.WaitAsync(TimeSpan.FromMilliseconds(Math.Max(10, timeoutMs))).ConfigureAwait(false);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Xả sạch hàng đợi chờ và đợi lượt gửi PLC đang chạy dở kết thúc an toàn.
+    /// </summary>
+    public async Task ClearAndWaitInFlightAsync(int timeoutMs = 300)
+    {
+        Clear();
+        await WaitForInFlightIdleAsync(timeoutMs).ConfigureAwait(false);
+    }
+
     private int ClearLocked()
     {
         _currentEpoch++;
@@ -194,6 +227,7 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
                     }
 
                     bool result = false;
+                    TaskCompletionSource? executionDoneTcs = null;
                     try
                     {
                         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
@@ -202,7 +236,21 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
                             _disposeCts.Token);
 
                         bool ready = !item.IsDelayed || await WaitUntilDueAsync(item.DueTimestampTicks, linkedCts.Token).ConfigureAwait(false);
-                        if (ready && IsItemValid(item))
+                        bool canExecute = false;
+                        if (ready)
+                        {
+                            lock (_syncLock)
+                            {
+                                if (IsItemValidLocked(item))
+                                {
+                                    executionDoneTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                                    _activeExecutionDoneTcs = executionDoneTcs;
+                                    canExecute = true;
+                                }
+                            }
+                        }
+
+                        if (canExecute)
                         {
                             result = await _executeAsync(item.IsPass, item.IsDelayed, linkedCts.Token).ConfigureAwait(false);
                         }
@@ -218,6 +266,17 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
                     }
                     finally
                     {
+                        if (executionDoneTcs != null)
+                        {
+                            lock (_syncLock)
+                            {
+                                if (ReferenceEquals(_activeExecutionDoneTcs, executionDoneTcs))
+                                {
+                                    _activeExecutionDoneTcs = null;
+                                }
+                            }
+                            executionDoneTcs.TrySetResult();
+                        }
                         FinishItem(item, result);
                     }
                 }
@@ -260,11 +319,16 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
     {
         lock (_syncLock)
         {
-            return !_disposed
-                   && item.BatchEpoch == _currentEpoch
-                   && !item.CallerToken.IsCancellationRequested
-                   && !item.BatchResetToken.IsCancellationRequested;
+            return IsItemValidLocked(item);
         }
+    }
+
+    private bool IsItemValidLocked(DelayedHandshakeItem item)
+    {
+        return !_disposed
+               && item.BatchEpoch == _currentEpoch
+               && !item.CallerToken.IsCancellationRequested
+               && !item.BatchResetToken.IsCancellationRequested;
     }
 
     private void FinishItem(DelayedHandshakeItem item, bool result)

@@ -166,6 +166,9 @@ public sealed partial class ToolEditorViewModel
 
     private void HandshakeStateMachine_OnResetQueueRequested(object? sender, EventArgs e)
     {
+        // Ngắt ngay lập tức mọi frame của epoch cũ đang chạy dở trên worker trước khi chờ UI Dispatcher
+        AbortPendingContinuousFramesAndHandshakeForReset();
+
         void ApplyPlcResetQueue()
         {
             ResetQueueAndCounters();

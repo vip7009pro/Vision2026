@@ -294,6 +294,22 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
         _delayedDispatcher.Clear();
     }
 
+    /// <summary>
+    /// Xả sạch hàng đợi Delay Time và chờ lượt ghi PLC đang thực thi dở kết thúc an toàn.
+    /// </summary>
+    public Task ClearDelayedQueueAndWaitAsync(int timeoutMs = 300)
+    {
+        return _delayedDispatcher.ClearAndWaitInFlightAsync(timeoutMs);
+    }
+
+    /// <summary>
+    /// Chờ lượt ghi kết quả PLC đang thực thi dở hoàn tất trước khi phát tín hiệu điều khiển kế tiếp.
+    /// </summary>
+    public Task WaitForInFlightHandshakeIdleAsync(int timeoutMs = 300)
+    {
+        return _delayedDispatcher.WaitForInFlightIdleAsync(timeoutMs);
+    }
+
     private void PlcManager_OnTagChanged(object? sender, TagChangedEventArgs e)
     {
         if (e == null || !IsEnabled) return;
@@ -369,6 +385,12 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
     /// </summary>
     public async Task<bool> SendResetQueuePulseAsync(CancellationToken ct = default)
     {
+        if (!CanSendResetQueuePulse() || _plcManager == null)
+        {
+            return false;
+        }
+
+        await _delayedDispatcher.WaitForInFlightIdleAsync(300).ConfigureAwait(false);
         if (!CanSendResetQueuePulse() || _plcManager == null)
         {
             return false;
@@ -1219,6 +1241,12 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
                 }
             }
 
+            // Kiểm tra hủy ngay trước bước dựng xung DONE (M103) để Reset/Stop kịp thời chặn xung mới
+            if (ct.IsCancellationRequested || _disposed)
+            {
+                return false;
+            }
+
             // Ghi tín hiệu DONE (M103) sau khi D240/Pass/NG đã ghi xong xuống PLC
             bool doneEmitted = false;
             if (isNonBlocking && !string.IsNullOrEmpty(doneTag))
@@ -1262,18 +1290,6 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
             else
             {
                 await EmitSignalAsync(doneTag, DoneSignalType, true, ct);
-            }
-
-            // Chỉ ghi nấc buồng chụp hàng đợi (M200) khi không ở chế độ thuần Thanh ghi số nguyên
-            if (ResultOutputMode != PlcResultOutputMode.NumericInt16 &&
-                !string.IsNullOrEmpty(QueueRegisterStart) &&
-                _plcManager != null)
-            {
-                try
-                {
-                    await _plcManager.WriteTagValueAsync(_plcId, QueueRegisterStart, !isPass, ct);
-                }
-                catch { }
             }
 
             // 2. Chế độ Bắt tay Bất Đồng Bộ Non-Blocking (Pipelined Continuous Conveyor):
@@ -1440,7 +1456,7 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
     {
         _isInspecting = false;
         Interlocked.Increment(ref _globalSignalEpoch);
-        _delayedDispatcher.Clear();
+        await _delayedDispatcher.ClearAndWaitInFlightAsync(300).ConfigureAwait(false);
         CurrentState = HandshakeState.Idle;
         if (!IsEnabled || _plcManager == null || !_plcManager.IsPlcConnected(_plcId))
         {

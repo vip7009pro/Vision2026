@@ -2333,14 +2333,8 @@ namespace VisionInspectionApp.UI.ViewModels
                         System.Windows.Threading.DispatcherPriority.Background,
                         new Action(() =>
                         {
-                            try
-                            {
-                                UpdateQueueVisualsDirect();
-                            }
-                            finally
-                            {
-                                Interlocked.Exchange(ref _isQueueVisualUpdatePending, 0);
-                            }
+                            Interlocked.Exchange(ref _isQueueVisualUpdatePending, 0);
+                            UpdateQueueVisualsDirect();
                         }));
                 }
                 return;
@@ -2905,14 +2899,8 @@ namespace VisionInspectionApp.UI.ViewModels
                         System.Windows.Threading.DispatcherPriority.Background,
                         new Action(() =>
                         {
-                            try
-                            {
-                                UpdateRecentPartsVisualsDirect();
-                            }
-                            finally
-                            {
-                                Interlocked.Exchange(ref _isRecentPartsVisualUpdatePending, 0);
-                            }
+                            Interlocked.Exchange(ref _isRecentPartsVisualUpdatePending, 0);
+                            UpdateRecentPartsVisualsDirect();
                         }));
                 }
                 return;
@@ -4330,6 +4318,9 @@ namespace VisionInspectionApp.UI.ViewModels
         private CancellationTokenSource? _folderFlowCts;
         private int _folderImageIndex = 0;
         private bool _isRunningFolderFlow;
+        private long _continuousStartGeneration;
+        private Task _pendingStopCameraTask = Task.CompletedTask;
+        private Task _pendingStopHandshakeTask = Task.CompletedTask;
         public bool IsRunningContinuous => _isRunningFolderFlow;
 
         public bool IsRunningFolderFlow
@@ -4802,6 +4793,11 @@ namespace VisionInspectionApp.UI.ViewModels
             ResetQueueAndCounters();
             _ = RestartInspectionLogSessionAsync();
 
+            if (_handshakeStateMachine != null)
+            {
+                await _handshakeStateMachine.ClearDelayedQueueAndWaitAsync(300);
+            }
+
             if (_handshakeStateMachine != null && _handshakeStateMachine.CanSendResetQueuePulse())
             {
                 string? resetTag = _handshakeStateMachine.GetEffectiveResetQueueTag();
@@ -4816,14 +4812,19 @@ namespace VisionInspectionApp.UI.ViewModels
             return false;
         }
 
-        /// <summary>
-        /// Xả sạch hàng đợi frame đang chờ + đưa mọi bộ đếm/thanh trạng thái về 0.
-        /// Có thể gọi trực tiếp (không hỏi xác nhận) từ code hoặc test.
-        /// </summary>
-        public void ResetQueueAndCounters()
+        internal void AbortPendingContinuousFramesAndHandshakeForReset()
+        {
+            lock (_continuousCommitResetLock)
+            {
+                AbortPendingContinuousFramesAndHandshakeForReset_Locked();
+            }
+        }
+
+        private void AbortPendingContinuousFramesAndHandshakeForReset_Locked()
         {
             try
             {
+                _orderedContinuousReassembler?.ResetEpoch();
                 var channel = _industrialCameraFrameChannel;
                 if (channel is not null)
                 {
@@ -4834,19 +4835,31 @@ namespace VisionInspectionApp.UI.ViewModels
                         pendingEnvelope.Dispose();
                     }
                 }
-                _orderedContinuousReassembler?.ResetEpoch();
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[ResetQueueAndCounters] Xả hàng đợi: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"[AbortPendingContinuousFramesAndHandshakeForReset] Xả hàng đợi: {ex.Message}");
+            }
+
+            _handshakeStateMachine?.ClearDelayedQueue();
+        }
+
+        /// <summary>
+        /// Xả sạch hàng đợi frame đang chờ + đưa mọi bộ đếm/thanh trạng thái về 0.
+        /// Có thể gọi trực tiếp (không hỏi xác nhận) từ code hoặc test.
+        /// </summary>
+        public void ResetQueueAndCounters()
+        {
+            lock (_continuousCommitResetLock)
+            {
+                AbortPendingContinuousFramesAndHandshakeForReset_Locked();
+                ResetRecentPartsHistory();
             }
 
             Interlocked.Exchange(ref _droppedContinuousFramesCount, 0);
-            _handshakeStateMachine?.ClearDelayedQueue();
             ResetContinuousCounters();
             QueueCurrentCount = 0;
             UpdateQueueVisuals();
-            ResetRecentPartsHistory();
             if (IsRunningContinuous)
             {
                 SelectJobStopPointSlotForContinuousPreview(autoFit: true);
@@ -4875,10 +4888,63 @@ namespace VisionInspectionApp.UI.ViewModels
             }
         }
 
+        private bool IsContinuousStartStillActive(long expectedGeneration, CancellationToken token)
+        {
+            return !token.IsCancellationRequested
+                   && IsRunningFolderFlow
+                   && Volatile.Read(ref _continuousStartGeneration) == expectedGeneration;
+        }
+
+        private static async Task WaitPendingTaskSafeAsync(Task task, CancellationToken ct)
+        {
+            if (task == null || task.IsCompleted)
+            {
+                return;
+            }
+
+            try
+            {
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeoutCts.CancelAfter(1500);
+                await task.WaitAsync(timeoutCts.Token);
+            }
+            catch { }
+        }
+
+        private async Task PrepareHandshakeForContinuousStartAsync(long startGen, CancellationToken token)
+        {
+            try
+            {
+                await WaitPendingTaskSafeAsync(_pendingStopHandshakeTask, token);
+                if (!IsContinuousStartStillActive(startGen, token))
+                {
+                    return;
+                }
+
+                await SendJobRunParametersToPlcAsync(token);
+                if (!IsContinuousStartStillActive(startGen, token))
+                {
+                    return;
+                }
+
+                if (_handshakeStateMachine != null)
+                {
+                    _handshakeStateMachine.NonBlockingMode = true;
+                    await _handshakeStateMachine.SetReadyAsync(token);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[ContinuousStart] PrepareHandshake warning: {ex.Message}");
+            }
+        }
+
         private async Task StartContinuousCameraFlow(ImageSourceDefinition sourceDef)
         {
             StopContinuousFlow();
 
+            long myGen = Interlocked.Increment(ref _continuousStartGeneration);
             _folderFlowCts = new CancellationTokenSource();
             var token = _folderFlowCts.Token;
             IsRunningFolderFlow = true;
@@ -4942,7 +5008,14 @@ namespace VisionInspectionApp.UI.ViewModels
                 EnsureTemplatePathsAbsolute(_config);
             }
 
-            // 1. Khởi động Camera stream/grabbing nếu chưa chạy (MỞ + GRAB TRƯỚC)
+            // Chờ tác vụ dừng camera của phiên trước hoàn tất để tránh ghi đè ngược TriggerMode=Off
+            await WaitPendingTaskSafeAsync(_pendingStopCameraTask, token);
+            if (!IsContinuousStartStillActive(myGen, token))
+            {
+                return;
+            }
+
+            // 1. Khởi động Camera stream/grabbing nếu chưa chạy (MỞ TRƯỚC)
             if (_cameraService != null && !_cameraService.IsRunning)
             {
                 var allDevices = CameraDriverFactory.ScanAllDevices();
@@ -4978,14 +5051,12 @@ namespace VisionInspectionApp.UI.ViewModels
                 await _cameraService.StartDriverCameraAsync(targetDevice, _cameraService.CurrentParameters);
             }
 
-            // Đảm bảo camera đang grabbing (bắt buộc cho SoftTrigger continuous)
-            if (_cameraService?.ActiveDriver != null && !_cameraService.ActiveDriver.IsGrabbing)
+            if (!IsContinuousStartStillActive(myGen, token))
             {
-                await _cameraService.ActiveDriver.StartGrabbingAsync();
+                return;
             }
 
-            // 2. Áp dụng tham số TriggerMode/Source SAU KHI camera đã mở + grabbing
-            //    Điều này đảm bảo lệnh TriggerMode=On được gửi xuống thiết bị thực tế hoặc Simulator
+            // 2. Áp dụng tham số TriggerMode = On TRƯỚC khi StartGrabbing để camera không bao giờ chạy Free-Run trước khi khóa trigger
             if (_cameraService != null)
             {
                 var p = _cameraService.CurrentParameters.Clone();
@@ -5002,8 +5073,24 @@ namespace VisionInspectionApp.UI.ViewModels
                 await _cameraService.ApplyParametersAsync(p);
             }
 
+            if (!IsContinuousStartStillActive(myGen, token))
+            {
+                return;
+            }
+
+            // Chờ tác vụ SetIdleAsync của lần dừng trước hoàn tất trước khi gửi tham số Job và bật Vision Ready
+            await WaitPendingTaskSafeAsync(_pendingStopHandshakeTask, token);
+            if (!IsContinuousStartStillActive(myGen, token))
+            {
+                return;
+            }
+
             // Truyền một lần tham số Điểm dừng & Bước nhảy theo Job xuống PLC trước khi bật Vision Ready
             await SendJobRunParametersToPlcAsync(token);
+            if (!IsContinuousStartStillActive(myGen, token))
+            {
+                return;
+            }
 
             // Đưa máy trạng thái Handshake vào trạng thái sẵn sàng nhận Trigger từ PLC (Y1 = 1)
             if (_handshakeStateMachine != null)
@@ -5013,6 +5100,11 @@ namespace VisionInspectionApp.UI.ViewModels
                 // tuyệt đối không chờ PLC Ack làm chậm trễ hàng đợi 16 nấc.
                 _handshakeStateMachine.NonBlockingMode = true;
                 await _handshakeStateMachine.SetReadyAsync(token);
+            }
+
+            if (!IsContinuousStartStillActive(myGen, token))
+            {
+                return;
             }
 
             // 3. Khởi tạo Pipeline Hàng Đợi (Bounded Channel) Thống Nhất + Multi-Worker + Ordered FIFO Reassembler
@@ -5043,9 +5135,9 @@ namespace VisionInspectionApp.UI.ViewModels
             var channel = pipeline.Channel;
             var reassembler = pipeline.Reassembler;
 
-            _continuousFrameHandler = (sender, frame) =>
+            EventHandler<Mat> frameHandler = (sender, frame) =>
             {
-                if (token.IsCancellationRequested || frame == null || frame.IsDisposed || frame.Empty())
+                if (token.IsCancellationRequested || !IsRunningFolderFlow || frame == null || frame.IsDisposed || frame.Empty())
                     return;
 
                 // 1. Drop-Before-Clone: Nếu hàng đợi đầy, chủ động lấy frame cũ ra, Skip sequence và Dispose() TRƯỚC
@@ -5086,9 +5178,37 @@ namespace VisionInspectionApp.UI.ViewModels
                 UpdateQueueCountFromWorker(channel.Reader.Count);
             };
 
+            lock (_continuousCommitResetLock)
+            {
+                if (!IsContinuousStartStillActive(myGen, token))
+                {
+                    return;
+                }
+
+                _continuousFrameHandler = frameHandler;
+                if (_cameraService != null)
+                {
+                    _cameraService.FrameCaptured += _continuousFrameHandler;
+                }
+            }
+
+            // 4. Chỉ bật grabbing SAU KHI đã đặt TriggerMode = On và gắn handler pipeline
             if (_cameraService != null)
             {
-                _cameraService.FrameCaptured += _continuousFrameHandler;
+                await _cameraService.EnsureActiveDriverGrabbingAsync();
+            }
+
+            if (!IsContinuousStartStillActive(myGen, token))
+            {
+                lock (_continuousCommitResetLock)
+                {
+                    if (_continuousFrameHandler != null && _cameraService != null)
+                    {
+                        _cameraService.FrameCaptured -= _continuousFrameHandler;
+                        _continuousFrameHandler = null;
+                    }
+                }
+                return;
             }
 
             // 5. Điều khiển nguồn kích phát (Trigger Generator)
@@ -5227,13 +5347,14 @@ namespace VisionInspectionApp.UI.ViewModels
 
             StopContinuousFlow();
 
+            long myGen = Interlocked.Increment(ref _continuousStartGeneration);
             _folderFlowCts = new CancellationTokenSource();
             IsRunningFolderFlow = true;
             // ✅ FIX: tạo phiên Lịch sử kiểm tra cho nguồn File / URL (trước đây chỉ Camera mới có)
             EnsureInspectionLogSession();
 
             var token = _folderFlowCts.Token;
-            _ = SendJobRunParametersToPlcAsync(token);
+            _ = PrepareHandshakeForContinuousStartAsync(myGen, token);
             Task.Run(async () =>
             {
                 int interval = Math.Max(0, sourceDef.FolderIntervalMs);
@@ -5348,7 +5469,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 case PlcTriggerEdge.RisingEdge:
                     bool oldBoolRising = ToBoolValue(e.OldValue);
                     bool newBoolRising = ToBoolValue(e.NewValue);
-                    isTriggered = (e.OldValue == null && newBoolRising) || (!oldBoolRising && newBoolRising);
+                    // Chỉ kích khi có sườn 0 -> 1 thực sự; tránh kích chụp giả nếu bit đã ở mức 1 ở mẫu đầu tiên
+                    isTriggered = e.OldValue != null && !oldBoolRising && newBoolRising;
                     break;
 
                 case PlcTriggerEdge.FallingEdge:
@@ -5464,7 +5586,15 @@ namespace VisionInspectionApp.UI.ViewModels
 
         private void StopContinuousFlow()
         {
+            Interlocked.Increment(ref _continuousStartGeneration);
             FlushFinalPlcTimingToInspectionLog();
+
+            try
+            {
+                _folderFlowCts?.Cancel();
+            }
+            catch { }
+
             IsRunningFolderFlow = false;
 
             // ✅ Dọn hàng đợi Shift Register (Reject tracking). Nếu Encoder không tiến (PLC offline /
@@ -5476,28 +5606,33 @@ namespace VisionInspectionApp.UI.ViewModels
                 _ = _inspectionLogService.EndSessionAsync();
             }
 
-            if (_continuousFrameHandler != null && _cameraService != null)
+            lock (_continuousCommitResetLock)
             {
-                _cameraService.FrameCaptured -= _continuousFrameHandler;
-                _continuousFrameHandler = null;
-            }
-
-            if (_industrialCameraFrameChannel != null)
-            {
-                _industrialCameraFrameChannel.Writer.TryComplete();
-                while (_industrialCameraFrameChannel.Reader.TryRead(out var leftover))
+                if (_continuousFrameHandler != null && _cameraService != null)
                 {
-                    _orderedContinuousReassembler?.Skip(leftover.SequenceId, leftover.Epoch);
-                    leftover.Dispose();
+                    _cameraService.FrameCaptured -= _continuousFrameHandler;
+                    _continuousFrameHandler = null;
                 }
-                _industrialCameraFrameChannel = null;
-            }
 
-            if (_orderedContinuousReassembler != null)
-            {
-                _orderedContinuousReassembler.ResetEpoch();
-                _orderedContinuousReassembler.Dispose();
-                _orderedContinuousReassembler = null;
+                if (_industrialCameraFrameChannel != null)
+                {
+                    _industrialCameraFrameChannel.Writer.TryComplete();
+                    while (_industrialCameraFrameChannel.Reader.TryRead(out var leftover))
+                    {
+                        _orderedContinuousReassembler?.Skip(leftover.SequenceId, leftover.Epoch);
+                        leftover.Dispose();
+                    }
+                    _industrialCameraFrameChannel = null;
+                }
+
+                if (_orderedContinuousReassembler != null)
+                {
+                    _orderedContinuousReassembler.ResetEpoch();
+                    _orderedContinuousReassembler.Dispose();
+                    _orderedContinuousReassembler = null;
+                }
+
+                _handshakeStateMachine?.ClearDelayedQueue();
             }
             RestoreOpenCvThreadBudget();
 
@@ -5506,12 +5641,11 @@ namespace VisionInspectionApp.UI.ViewModels
 
             if (_handshakeStateMachine != null)
             {
-                _ = _handshakeStateMachine.SetIdleAsync();
+                _pendingStopHandshakeTask = _handshakeStateMachine.SetIdleAsync();
             }
 
             try
             {
-                _folderFlowCts?.Cancel();
                 _folderFlowCts?.Dispose();
             }
             catch { }
@@ -5522,7 +5656,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
             if (_cameraService?.ActiveDriver != null && _cameraService.ActiveDriver.IsOpened)
             {
-                _ = _cameraService.StopContinuousCaptureAsync();
+                _pendingStopCameraTask = _cameraService.StopContinuousCaptureAsync();
             }
 
             _continuousStopwatch.Reset();

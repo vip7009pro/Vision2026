@@ -294,6 +294,12 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && (args[0].Equals("queue-sync", StringComparison.OrdinalIgnoreCase) || args[0].Equals("sync-queue", StringComparison.OrdinalIgnoreCase)))
+        {
+            ContinuousQueueSyncRegressionTests.RunAllTests();
+            return;
+        }
+
         HikApiTest.PrintApi();
         CameraTest.TestCameraParametersJobSerialization();
         CameraTest.TestNativeMatPoolAndMetadata();
@@ -372,5 +378,6 @@ class Program
         JobCameraHardwareRoiTests.RunAllTests();
         GraphNodeLayoutAndStatusTests.RunAllTests();
         ParallelPerformancePipelineTests.RunAllTests();
+        ContinuousQueueSyncRegressionTests.RunAllTests();
     }
 }

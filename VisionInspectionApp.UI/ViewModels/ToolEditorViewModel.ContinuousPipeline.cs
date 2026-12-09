@@ -31,6 +31,7 @@ namespace VisionInspectionApp.UI.ViewModels
             }
         }
 
+        private readonly object _continuousCommitResetLock = new();
         private OrderedFrameReassembler<CompletedContinuousFrameItem>? _orderedContinuousReassembler;
         private int _activeContinuousWorkers;
         private int _activeContinuousWorkerPoolSize = 1;
@@ -196,10 +197,6 @@ namespace VisionInspectionApp.UI.ViewModels
 
                 if (item.IsCancelled || !IsRunningFolderFlow || token.IsCancellationRequested)
                 {
-                    if (inspectionResult != null && _handshakeStateMachine != null && _handshakeStateMachine.IsEnabled)
-                    {
-                        _ = _handshakeStateMachine.CompleteHandshakeAsync(false, token);
-                    }
                     return;
                 }
 
@@ -217,17 +214,27 @@ namespace VisionInspectionApp.UI.ViewModels
                     _rollDefectManager.RecordDefectsFromInspectionResult(inspectionResult, inspectionResult.Metadata);
                     _shiftRegisterTracker.ProcessMotionUpdate(_motionSyncService.CurrentWebPositionMm);
 
-                    // Gửi tín hiệu bắt tay PLC (PASS/NG/D240/DONE) vào hàng đợi tuần tự Single-Reader FIFO
-                    if (_handshakeStateMachine != null && _handshakeStateMachine.IsEnabled)
-                    {
-                        _ = _handshakeStateMachine.CompleteHandshakeAsync(inspectionResult.Pass, token);
-                    }
-
                     // ImageSource runtime chỉ đo thời gian chuẩn bị ảnh (< 1ms)
                     ApplySourceAndPreprocessTimings(inspectionResult, item.SourceNodeName, item.ImageSourceMs, item.ConfigSnapshot);
 
-                    // Đẩy kết quả vào Background Logging Worker + thanh 20 con hàng gần nhất (gọi 1 lần)
-                    PublishInspectionResult(inspectionResult, frameMat, item.Envelope.SourceFilePath);
+                    lock (_continuousCommitResetLock)
+                    {
+                        if (!IsRunningFolderFlow || token.IsCancellationRequested ||
+                            (item.Envelope.SequenceId > 0 && _orderedContinuousReassembler != null &&
+                             item.Envelope.Epoch != _orderedContinuousReassembler.CurrentEpoch))
+                        {
+                            return;
+                        }
+
+                        // Đẩy kết quả vào Background Logging Worker + thanh 20 con hàng gần nhất (gọi 1 lần)
+                        PublishInspectionResult(inspectionResult, frameMat, item.Envelope.SourceFilePath);
+
+                        // Gửi tín hiệu bắt tay PLC (PASS/NG/D240/DONE) vào hàng đợi tuần tự Single-Reader FIFO
+                        if (_handshakeStateMachine != null && _handshakeStateMachine.IsEnabled)
+                        {
+                            _ = _handshakeStateMachine.CompleteHandshakeAsync(inspectionResult.Pass, token);
+                        }
+                    }
                 }
                 else
                 {
@@ -235,9 +242,27 @@ namespace VisionInspectionApp.UI.ViewModels
                     {
                         _lastRunError = item.ErrorMessage;
                     }
-                    if (_handshakeStateMachine != null && _handshakeStateMachine.IsEnabled)
+
+                    lock (_continuousCommitResetLock)
                     {
-                        _ = _handshakeStateMachine.CompleteHandshakeAsync(false, token);
+                        if (!IsRunningFolderFlow || token.IsCancellationRequested ||
+                            (item.Envelope.SequenceId > 0 && _orderedContinuousReassembler != null &&
+                             item.Envelope.Epoch != _orderedContinuousReassembler.CurrentEpoch))
+                        {
+                            return;
+                        }
+
+                        PushRecentPartInspectionResult(
+                            isOk: false,
+                            savedImagePath: null,
+                            currentFrame: frameMat,
+                            result: null,
+                            ngReason: item.ErrorMessage ?? "Lỗi khi chạy Flow");
+
+                        if (_handshakeStateMachine != null && _handshakeStateMachine.IsEnabled)
+                        {
+                            _ = _handshakeStateMachine.CompleteHandshakeAsync(false, token);
+                        }
                     }
                 }
 
@@ -470,6 +495,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 return;
             }
 
+            long myGen = Interlocked.Increment(ref _continuousStartGeneration);
             _folderFlowCts = new CancellationTokenSource();
             var token = _folderFlowCts.Token;
             IsRunningFolderFlow = true;
@@ -487,12 +513,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 EnsureTemplatePathsAbsolute(_config);
             }
 
-            if (_handshakeStateMachine != null)
-            {
-                _handshakeStateMachine.NonBlockingMode = true;
-                _ = _handshakeStateMachine.SetReadyAsync(token);
-            }
-            _ = SendJobRunParametersToPlcAsync(token);
+            _ = PrepareHandshakeForContinuousStartAsync(myGen, token);
 
             int interval = Math.Max(0, sourceDef.FolderIntervalMs);
             var pipeline = InitializeMultiWorkerContinuousPipeline(sourceDef.Name, cachedMat.Width, cachedMat.Height, token);
@@ -671,6 +692,7 @@ namespace VisionInspectionApp.UI.ViewModels
             firstMat?.Dispose();
             firstMat = null;
 
+            long myGen = Interlocked.Increment(ref _continuousStartGeneration);
             _folderFlowCts = new CancellationTokenSource();
             var token = _folderFlowCts.Token;
             IsRunningFolderFlow = true;
@@ -688,12 +710,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 EnsureTemplatePathsAbsolute(_config);
             }
 
-            if (_handshakeStateMachine != null)
-            {
-                _handshakeStateMachine.NonBlockingMode = true;
-                _ = _handshakeStateMachine.SetReadyAsync(token);
-            }
-            _ = SendJobRunParametersToPlcAsync(token);
+            _ = PrepareHandshakeForContinuousStartAsync(myGen, token);
 
             int interval = Math.Max(0, sourceDef.FolderIntervalMs);
             bool loop = sourceDef.LoopFolder;

@@ -763,12 +763,13 @@ public sealed class HikCameraDriver : CameraDriverBase
             {
                 try
                 {
-                // Invalidate cached continuous frame from old parameters and discard 2 in-flight hardware FIFO frames
+                // Invalidate cached continuous frame from old parameters; only discard 2 in-flight frames in Free-Run mode
+                // (in TriggerMode.On, hardware/software triggers must never be silently swallowed).
                 lock (_latestContinuousFrameLock)
                 {
                     _latestContinuousFrame?.Dispose();
                     _latestContinuousFrame = null;
-                    _discardFramesCount = 2;
+                    _discardFramesCount = parameters.TriggerMode == CameraTriggerMode.Off ? 2 : 0;
                 }
 
                 try
@@ -991,6 +992,10 @@ public sealed class HikCameraDriver : CameraDriverBase
                 }
                 finally
                 {
+                    if (parameters.TriggerMode == CameraTriggerMode.On)
+                    {
+                        try { _camera.MV_CC_ClearImageBuffer_NET(); } catch { }
+                    }
                     if (wasGrabbing)
                     {
                         try { _camera.MV_CC_StartGrabbing_NET(); } catch { }
