@@ -22,7 +22,7 @@ public static class JobCameraHardwareRoiTests
         Console.WriteLine("=================================================================");
 
         int passed = 0;
-        int total = 8;
+        int total = 12;
 
         RunTest("Test_01_EnableHardwareRoi_OnFullSensor_EntersVisualEditModeWithoutCroppingCamera", () => Test_01().GetAwaiter().GetResult(), ref passed);
         RunTest("Test_02_DragDrawSliderCenterAndExposureChange_WhileEditing_KeepCameraAtFullSize", () => Test_02().GetAwaiter().GetResult(), ref passed);
@@ -32,6 +32,10 @@ public static class JobCameraHardwareRoiTests
         RunTest("Test_06_SaveWhileEditingOnFullSize_SavesAndAppliesHardwareRoiToCamera", () => Test_06().GetAwaiter().GetResult(), ref passed);
         RunTest("Test_07_CancelOrDisposeWithoutSave_RestoresOriginalCameraParameters", () => Test_07().GetAwaiter().GetResult(), ref passed);
         RunTest("Test_08_XamlBindingsAndOverlayIntegrityCheck", Test_08, ref passed);
+        RunTest("Test_09_GenICamIntStepAlignment_And_FloatRangeClamping", Test_09, ref passed);
+        RunTest("Test_10_HardwareCapabilitiesSync_AlignsRoiToDriverStep_And_UpdatesGainGammaBounds", () => Test_10().GetAwaiter().GetResult(), ref passed);
+        RunTest("Test_11_ApplyHardwareRoi_WhenDriverRejectsRoi_RevertsToEditingAndShowsError", () => Test_11().GetAwaiter().GetResult(), ref passed);
+        RunTest("Test_12_XamlGainGammaDynamicRangeBindingsCheck", Test_12, ref passed);
 
         Console.WriteLine("-----------------------------------------------------------------");
         Console.WriteLine($"  SUMMARY: {passed}/{total} PASSED");
@@ -391,5 +395,268 @@ public static class JobCameraHardwareRoiTests
         Assert(xaml.Contains("BtnSwitchToFullSensorForRoiEdit") && xaml.Contains("SwitchToFullSensorForRoiEditCommand"), "XAML must expose SwitchToFullSensorForRoiEdit button.");
         Assert(xaml.Contains("ShowCrosshair=\"{Binding ShowCrosshair}\""), "Crosshair binding must stay intact.");
         Assert(xaml.Contains("UpdateSourceTrigger=LostFocus") && xaml.Contains("OnRoiTextBoxKeyDown"), "ROI TextBoxes must use LostFocus + Enter commit.");
+    }
+
+    private static void Test_09()
+    {
+        // Camera 25MP giả định: WidthMin=64, WidthInc=32, OffsetXInc=16, HeightMin=32, HeightInc=8
+        Assert(CameraHardwareCapabilities.AlignIntToGenICamStep(1000, 64, 5120, 32) == 992,
+            "1000 aligned to min=64, inc=32 must be 992 (64 + 29*32).");
+        Assert(CameraHardwareCapabilities.AlignIntToGenICamStep(10, 64, 5120, 32) == 64,
+            "Values below min must clamp to min=64.");
+        Assert(CameraHardwareCapabilities.AlignIntToGenICamStep(5200, 64, 5120, 32) == 5120,
+            "Values above max=5120 (exact multiple 64+158*32=5120) must clamp to 5120.");
+        Assert(CameraHardwareCapabilities.AlignIntToGenICamStep(5110, 64, 5120, 32) == 5088,
+            "5110 aligned to min=64, inc=32 must align down to 64+157*32=5088.");
+        Assert(CameraHardwareCapabilities.AlignIntToGenICamStep(125, 0, 4128, 16) == 112,
+            "OffsetX=125 with min=0, inc=16 must align to 112.");
+
+        // Gain & Gamma float clamping
+        Assert(Math.Abs(CameraHardwareCapabilities.ClampFloatToRange(0.0f, 7.97f, 13.99f) - 7.97f) < 0.001f,
+            "Gain below fMin must clamp to 7.97 dB.");
+        Assert(Math.Abs(CameraHardwareCapabilities.ClampFloatToRange(24.0f, 7.97f, 13.99f) - 13.99f) < 0.001f,
+            "Gain above fMax must clamp to 13.99 dB.");
+        Assert(Math.Abs(CameraHardwareCapabilities.ClampFloatToRange(float.NaN, 0.2f, 3.5f) - 0.2f) < 0.001f,
+            "NaN float must safely fallback to min.");
+    }
+
+    private sealed class FakeGenICamDriver : CameraDriverBase
+    {
+        private readonly CameraHardwareCapabilities _caps;
+        public bool RejectRoi { get; set; }
+
+        public FakeGenICamDriver(CameraHardwareCapabilities caps)
+        {
+            _caps = caps.Clone();
+            _isOpened = true;
+        }
+
+        public override bool TryGetSensorMaxSize(out int width, out int height)
+        {
+            width = _caps.SensorMaxWidth;
+            height = _caps.SensorMaxHeight;
+            return width > 0 && height > 0;
+        }
+
+        public override bool TryGetHardwareCapabilities(out CameraHardwareCapabilities capabilities)
+        {
+            capabilities = _caps.Clone();
+            return true;
+        }
+
+        public override Task<bool> OpenAsync(CameraDeviceInfo device)
+        {
+            _deviceInfo = device;
+            _isOpened = true;
+            return Task.FromResult(true);
+        }
+
+        public override Task CloseAsync()
+        {
+            _isOpened = false;
+            return Task.CompletedTask;
+        }
+
+        public override Task<bool> StartGrabbingAsync()
+        {
+            _isGrabbing = true;
+            return Task.FromResult(true);
+        }
+
+        public override Task StopGrabbingAsync()
+        {
+            _isGrabbing = false;
+            return Task.CompletedTask;
+        }
+
+        public override Task<Mat?> GrabFrameAsync(int timeoutMs = 1000)
+        {
+            int w = (_parameters.EnableHardwareRoi && !RejectRoi && _parameters.RoiWidth > 0)
+                ? _parameters.RoiWidth
+                : _caps.SensorMaxWidth;
+            int h = (_parameters.EnableHardwareRoi && !RejectRoi && _parameters.RoiHeight > 0)
+                ? _parameters.RoiHeight
+                : _caps.SensorMaxHeight;
+            return Task.FromResult<Mat?>(new Mat(h, w, MatType.CV_8UC3, new Scalar(20, 30, 40)));
+        }
+
+        public override Task<bool> ExecuteSoftwareTriggerAsync() => Task.FromResult(true);
+
+        public override async Task ApplyParametersAsync(CameraParameters parameters)
+        {
+            await base.ApplyParametersAsync(parameters);
+
+            float clampedGain = CameraHardwareCapabilities.ClampFloatToRange(parameters.GainDb, _caps.GainMinDb, _caps.GainMaxDb);
+            float clampedGamma = CameraHardwareCapabilities.ClampFloatToRange(parameters.Gamma, _caps.GammaMin, _caps.GammaMax);
+
+            var report = new CameraParameterApplyReport
+            {
+                RoiRequested = parameters.EnableHardwareRoi,
+                GainApplied = true,
+                AppliedGainDb = clampedGain,
+                GammaApplied = true,
+                AppliedGamma = clampedGamma
+            };
+
+            if (parameters.EnableHardwareRoi)
+            {
+                if (RejectRoi)
+                {
+                    report.RoiApplied = false;
+                    report.AppliedRoiWidth = _caps.SensorMaxWidth;
+                    report.AppliedRoiHeight = _caps.SensorMaxHeight;
+                    report.AppliedRoiOffsetX = 0;
+                    report.AppliedRoiOffsetY = 0;
+                    report.RoiMessage = $"Camera giữ {_caps.SensorMaxWidth}×{_caps.SensorMaxHeight} @ (0,0) (W=0x80000004)";
+                }
+                else
+                {
+                    int w = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(parameters.RoiWidth, _caps.RoiWidthMin, _caps.SensorMaxWidth, _caps.RoiWidthInc);
+                    int h = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(parameters.RoiHeight, _caps.RoiHeightMin, _caps.SensorMaxHeight, _caps.RoiHeightInc);
+                    int ox = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(parameters.RoiOffsetX, 0, _caps.SensorMaxWidth - w, _caps.RoiOffsetXInc);
+                    int oy = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(parameters.RoiOffsetY, 0, _caps.SensorMaxHeight - h, _caps.RoiOffsetYInc);
+
+                    lock (_lock)
+                    {
+                        _parameters.RoiWidth = w;
+                        _parameters.RoiHeight = h;
+                        _parameters.RoiOffsetX = ox;
+                        _parameters.RoiOffsetY = oy;
+                    }
+
+                    report.RoiApplied = true;
+                    report.AppliedRoiWidth = w;
+                    report.AppliedRoiHeight = h;
+                    report.AppliedRoiOffsetX = ox;
+                    report.AppliedRoiOffsetY = oy;
+                }
+            }
+            else
+            {
+                report.RoiApplied = true;
+                report.AppliedRoiWidth = _caps.SensorMaxWidth;
+                report.AppliedRoiHeight = _caps.SensorMaxHeight;
+                report.AppliedRoiOffsetX = 0;
+                report.AppliedRoiOffsetY = 0;
+            }
+
+            lock (_lock)
+            {
+                _lastApplyReport = report;
+            }
+        }
+    }
+
+    private static async Task Test_10()
+    {
+        var caps = new CameraHardwareCapabilities
+        {
+            SensorMaxWidth = 5120,
+            SensorMaxHeight = 5120,
+            RoiWidthMin = 64,
+            RoiWidthInc = 32,
+            RoiHeightMin = 32,
+            RoiHeightInc = 8,
+            RoiOffsetXInc = 16,
+            RoiOffsetYInc = 4,
+            HasGainRange = true,
+            GainMinDb = 7.97f,
+            GainMaxDb = 13.99f,
+            HasGammaRange = true,
+            GammaMin = 0.2f,
+            GammaMax = 3.5f,
+            IsGammaSupported = true
+        };
+
+        using var fakeDriver = new FakeGenICamDriver(caps);
+        using var camService = new CameraService();
+        var initialParams = new CameraParameters { EnableHardwareRoi = false, GainDb = 0.0f, Gamma = 1.0f };
+        camService.AttachTestDriver(fakeDriver, new CameraDeviceInfo
+        {
+            Vendor = CameraVendor.Hikrobot,
+            InterfaceType = CameraInterfaceType.GigE,
+            ModelName = "MV-CH250-90GC Test"
+        }, initialParams);
+
+        using var vm = new JobCameraSettingsViewModel(camService, initialParams, "JobROI_25MP");
+        await Task.Delay(50);
+
+        Assert(vm.SensorMaxWidth == 5120 && vm.SensorMaxHeight == 5120, "Sensor max must sync to 5120x5120.");
+        Assert(vm.RoiWidthMin == 64 && vm.RoiWidthStep == 32, "ROI Width min/step must sync to 64/32.");
+        Assert(vm.RoiHeightMin == 32 && vm.RoiHeightStep == 8, "ROI Height min/step must sync to 32/8.");
+        Assert(vm.RoiOffsetXStep == 16 && vm.RoiOffsetYStep == 4, "ROI Offset step must sync to 16/4.");
+        Assert(Math.Abs(vm.GainMinDb - 7.97f) < 0.01f && Math.Abs(vm.GainMaxDb - 13.99f) < 0.01f, "Gain slider range must sync to 7.97..13.99.");
+        Assert(Math.Abs(vm.GammaMin - 0.2f) < 0.01f && Math.Abs(vm.GammaMax - 3.5f) < 0.01f, "Gamma slider range must sync to 0.2..3.5.");
+        Assert(Math.Abs(vm.GainDb - 7.97f) < 0.05f, $"Initial out-of-range GainDb=0 must clamp to hardware min 7.97, got {vm.GainDb}.");
+
+        vm.EnableHardwareRoi = true;
+        vm.RoiSelectedCommand.Execute(MakeRoi(105, 103, 1005, 805));
+        // Expected alignment: W: 64 + ((1005-64)/32)*32 = 992; H: 32 + ((805-32)/8)*8 = 800; OX: (105/16)*16 = 96; OY: (103/4)*4 = 100
+        Assert(vm.RoiWidth == 992 && vm.RoiHeight == 800 && vm.RoiOffsetX == 96 && vm.RoiOffsetY == 100,
+            $"Expected aligned (96,100,992,800), got ({vm.RoiOffsetX},{vm.RoiOffsetY},{vm.RoiWidth},{vm.RoiHeight}).");
+
+        await vm.ApplyHardwareRoiCommand.ExecuteAsync(null);
+        Assert(vm.IsHardwareRoiAppliedToCamera, "Hardware ROI must mark applied when driver confirms.");
+        Assert(camService.LastApplyReport?.AppliedRoiWidth == 992 && camService.LastApplyReport?.AppliedRoiHeight == 800,
+            "LastApplyReport must record applied 992x800.");
+    }
+
+    private static async Task Test_11()
+    {
+        var caps = new CameraHardwareCapabilities
+        {
+            SensorMaxWidth = 5120,
+            SensorMaxHeight = 5120,
+            RoiWidthMin = 64,
+            RoiWidthInc = 32,
+            RoiHeightMin = 32,
+            RoiHeightInc = 8,
+            RoiOffsetXInc = 16,
+            RoiOffsetYInc = 4
+        };
+
+        using var fakeDriver = new FakeGenICamDriver(caps) { RejectRoi = true };
+        using var camService = new CameraService();
+        var initialParams = new CameraParameters { EnableHardwareRoi = false };
+        camService.AttachTestDriver(fakeDriver, new CameraDeviceInfo
+        {
+            Vendor = CameraVendor.Hikrobot,
+            InterfaceType = CameraInterfaceType.GigE,
+            ModelName = "MV-CH250-90GC RejectTest"
+        }, initialParams);
+
+        using var vm = new JobCameraSettingsViewModel(camService, initialParams, "JobROI_Reject");
+        await Task.Delay(30);
+
+        vm.EnableHardwareRoi = true;
+        vm.RoiSelectedCommand.Execute(MakeRoi(160, 120, 1024, 768));
+        await vm.ApplyHardwareRoiCommand.ExecuteAsync(null);
+
+        Assert(!vm.IsHardwareRoiAppliedToCamera, "When driver rejects ROI, IsHardwareRoiAppliedToCamera must revert to false.");
+        Assert(vm.CanEditRoiOnPreview, "Preview ROI editing must remain unlocked after rejection.");
+        Assert(vm.OverlayItems.Any(o => o is OverlayRectItem r && r.Label == "CamROI"), "CamROI overlay must stay visible after rejection.");
+        Assert(vm.StatusMessage.Contains("Không thể áp dụng Hardware ROI"), $"Expected failure StatusMessage, got '{vm.StatusMessage}'.");
+    }
+
+    private static void Test_12()
+    {
+        string xamlPath = Path.GetFullPath(Path.Combine(
+            AppDomain.CurrentDomain.BaseDirectory,
+            "..", "..", "..", "..",
+            "VisionInspectionApp.UI", "Views", "JobCameraSettingsWindow.xaml"));
+
+        Assert(File.Exists(xamlPath), $"JobCameraSettingsWindow.xaml not found at {xamlPath}");
+        string xaml = File.ReadAllText(xamlPath);
+
+        Assert(xaml.Contains("Minimum=\"{Binding GainMinDb}\"") && xaml.Contains("Maximum=\"{Binding GainMaxDb}\""),
+            "Gain slider must bind dynamically to GainMinDb/GainMaxDb.");
+        Assert(xaml.Contains("Minimum=\"{Binding GammaMin}\"") && xaml.Contains("Maximum=\"{Binding GammaMax}\""),
+            "Gamma slider must bind dynamically to GammaMin/GammaMax.");
+        Assert(xaml.Contains("Minimum=\"{Binding RoiWidthMin}\"") && xaml.Contains("Minimum=\"{Binding RoiHeightMin}\""),
+            "ROI Width/Height sliders must bind dynamically to RoiWidthMin/RoiHeightMin.");
+        Assert(xaml.Contains("GainDb, StringFormat='{}{0:F1}', UpdateSourceTrigger=LostFocus"),
+            "Gain TextBox must use LostFocus + Enter commit.");
+        Assert(xaml.Contains("Gamma, StringFormat='{}{0:F2}', UpdateSourceTrigger=LostFocus"),
+            "Gamma TextBox must use LostFocus + Enter commit.");
     }
 }

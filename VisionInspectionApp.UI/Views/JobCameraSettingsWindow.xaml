@@ -349,14 +349,15 @@
                                         <TextBlock Text="Độ khuếch đại (Gain dB):" FontSize="11" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
                                         <CheckBox Content="Auto" IsChecked="{Binding AutoGain}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" />
                                     </DockPanel>
-                                    <Grid Margin="0,0,0,6">
+                                    <Grid Margin="0,0,0,2">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="65" />
                                         </Grid.ColumnDefinitions>
-                                        <Slider Grid.Column="0" Minimum="0" Maximum="24" Value="{Binding GainDb}" IsEnabled="{Binding AutoGain, Converter={StaticResource InverseBoolConverter}}" VerticalAlignment="Center" />
-                                        <TextBox Grid.Column="1" Text="{Binding GainDb, StringFormat='{}{0:F1}', UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding AutoGain, Converter={StaticResource InverseBoolConverter}}" Margin="6,0,0,0" Padding="4,2" TextAlignment="Right" />
+                                        <Slider Grid.Column="0" Minimum="{Binding GainMinDb}" Maximum="{Binding GainMaxDb}" Value="{Binding GainDb}" IsEnabled="{Binding AutoGain, Converter={StaticResource InverseBoolConverter}}" VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1" Text="{Binding GainDb, StringFormat='{}{0:F1}', UpdateSourceTrigger=LostFocus}" KeyDown="OnRoiTextBoxKeyDown" IsEnabled="{Binding AutoGain, Converter={StaticResource InverseBoolConverter}}" Margin="6,0,0,0" Padding="4,2" TextAlignment="Right" />
                                     </Grid>
+                                    <TextBlock Text="{Binding GainRangeHintText}" Visibility="{Binding HasGainRangeHint, Converter={StaticResource BoolToVis}}" FontSize="9.5" Foreground="#888" Margin="0,0,0,4" />
 
                                     <TextBlock Text="Gamma Correction:" FontSize="11" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,2" />
                                     <Grid Margin="0,0,0,2">
@@ -364,9 +365,10 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="65" />
                                         </Grid.ColumnDefinitions>
-                                        <Slider Grid.Column="0" Minimum="0.1" Maximum="4.0" Value="{Binding Gamma}" VerticalAlignment="Center" />
-                                        <TextBox Grid.Column="1" Text="{Binding Gamma, StringFormat='{}{0:F2}', UpdateSourceTrigger=PropertyChanged}" Margin="6,0,0,0" Padding="4,2" TextAlignment="Right" />
+                                        <Slider Grid.Column="0" Minimum="{Binding GammaMin}" Maximum="{Binding GammaMax}" Value="{Binding Gamma}" VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1" Text="{Binding Gamma, StringFormat='{}{0:F2}', UpdateSourceTrigger=LostFocus}" KeyDown="OnRoiTextBoxKeyDown" Margin="6,0,0,0" Padding="4,2" TextAlignment="Right" />
                                     </Grid>
+                                    <TextBlock Text="{Binding GammaRangeHintText}" Visibility="{Binding HasGammaRangeHint, Converter={StaticResource BoolToVis}}" FontSize="9.5" Foreground="#888" Margin="0,0,0,2" />
                                 </StackPanel>
                             </GroupBox>
 
@@ -488,7 +490,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="65" />
                                         </Grid.ColumnDefinitions>
-                                        <Slider Grid.Column="0" Minimum="0" Maximum="{Binding MaxRoiOffsetX}" Value="{Binding RoiOffsetX}" IsEnabled="{Binding CanEditRoiOnPreview}" SmallChange="4" LargeChange="16" VerticalAlignment="Center" />
+                                        <Slider Grid.Column="0" Minimum="0" Maximum="{Binding MaxRoiOffsetX}" Value="{Binding RoiOffsetX}" IsEnabled="{Binding CanEditRoiOnPreview}" SmallChange="{Binding RoiOffsetXStep}" LargeChange="16" VerticalAlignment="Center" />
                                         <TextBox Grid.Column="1" Text="{Binding RoiOffsetX, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding CanEditRoiOnPreview}" KeyDown="OnRoiTextBoxKeyDown" Margin="4,0,0,0" Padding="2" TextAlignment="Right" FontSize="11" />
                                     </Grid>
 
@@ -498,7 +500,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="65" />
                                         </Grid.ColumnDefinitions>
-                                        <Slider Grid.Column="0" Minimum="0" Maximum="{Binding MaxRoiOffsetY}" Value="{Binding RoiOffsetY}" IsEnabled="{Binding CanEditRoiOnPreview}" SmallChange="2" LargeChange="8" VerticalAlignment="Center" />
+                                        <Slider Grid.Column="0" Minimum="0" Maximum="{Binding MaxRoiOffsetY}" Value="{Binding RoiOffsetY}" IsEnabled="{Binding CanEditRoiOnPreview}" SmallChange="{Binding RoiOffsetYStep}" LargeChange="8" VerticalAlignment="Center" />
                                         <TextBox Grid.Column="1" Text="{Binding RoiOffsetY, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding CanEditRoiOnPreview}" KeyDown="OnRoiTextBoxKeyDown" Margin="4,0,0,0" Padding="2" TextAlignment="Right" FontSize="11" />
                                     </Grid>
 
@@ -508,7 +510,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="65" />
                                         </Grid.ColumnDefinitions>
-                                        <Slider Grid.Column="0" Minimum="32" Maximum="{Binding SensorMaxWidth}" Value="{Binding RoiWidth}" IsEnabled="{Binding CanEditRoiOnPreview}" SmallChange="4" LargeChange="16" VerticalAlignment="Center" />
+                                        <Slider Grid.Column="0" Minimum="{Binding RoiWidthMin}" Maximum="{Binding SensorMaxWidth}" Value="{Binding RoiWidth}" IsEnabled="{Binding CanEditRoiOnPreview}" SmallChange="{Binding RoiWidthStep}" LargeChange="16" VerticalAlignment="Center" />
                                         <TextBox Grid.Column="1" Text="{Binding RoiWidth, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding CanEditRoiOnPreview}" KeyDown="OnRoiTextBoxKeyDown" Margin="4,0,0,0" Padding="2" TextAlignment="Right" FontSize="11" />
                                     </Grid>
 
@@ -518,7 +520,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="65" />
                                         </Grid.ColumnDefinitions>
-                                        <Slider Grid.Column="0" Minimum="32" Maximum="{Binding SensorMaxHeight}" Value="{Binding RoiHeight}" IsEnabled="{Binding CanEditRoiOnPreview}" SmallChange="2" LargeChange="8" VerticalAlignment="Center" />
+                                        <Slider Grid.Column="0" Minimum="{Binding RoiHeightMin}" Maximum="{Binding SensorMaxHeight}" Value="{Binding RoiHeight}" IsEnabled="{Binding CanEditRoiOnPreview}" SmallChange="{Binding RoiHeightStep}" LargeChange="8" VerticalAlignment="Center" />
                                         <TextBox Grid.Column="1" Text="{Binding RoiHeight, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding CanEditRoiOnPreview}" KeyDown="OnRoiTextBoxKeyDown" Margin="4,0,0,0" Padding="2" TextAlignment="Right" FontSize="11" />
                                     </Grid>
                                 </StackPanel>

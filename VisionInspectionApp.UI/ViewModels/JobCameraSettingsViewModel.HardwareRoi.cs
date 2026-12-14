@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.Input;
 using VisionInspectionApp.Models;
 using VisionInspectionApp.UI.Controls;
 using VisionInspectionApp.UI.Services;
+using VisionInspectionApp.UI.Services.Camera;
 
 namespace VisionInspectionApp.UI.ViewModels;
 
@@ -44,6 +45,12 @@ public sealed partial class JobCameraSettingsViewModel
 
     private int _sensorMaxWidth = DefaultSensorWidth;
     private int _sensorMaxHeight = DefaultSensorHeight;
+    private int _roiWidthMin = MinHardwareRoiSize;
+    private int _roiWidthStep = 4;
+    private int _roiHeightMin = MinHardwareRoiSize;
+    private int _roiHeightStep = 2;
+    private int _roiOffsetXStep = 4;
+    private int _roiOffsetYStep = 2;
     private bool _hasAuthoritativeSensorMaxSize;
     private bool _isHardwareRoiAppliedToCamera;
     private bool _isApplyingHardwareRoiTransition;
@@ -89,8 +96,58 @@ public sealed partial class JobCameraSettingsViewModel
         }
     }
 
-    public int MaxRoiOffsetX => Math.Max(0, SensorMaxWidth - MinHardwareRoiSize);
-    public int MaxRoiOffsetY => Math.Max(0, SensorMaxHeight - MinHardwareRoiSize);
+    public int RoiWidthMin
+    {
+        get => _roiWidthMin;
+        private set
+        {
+            int normalized = Math.Clamp(value, 1, Math.Max(1, SensorMaxWidth));
+            if (SetProperty(ref _roiWidthMin, normalized))
+            {
+                OnPropertyChanged(nameof(MaxRoiOffsetX));
+            }
+        }
+    }
+
+    public int RoiWidthStep
+    {
+        get => _roiWidthStep;
+        private set => SetProperty(ref _roiWidthStep, Math.Max(1, value));
+    }
+
+    public int RoiHeightMin
+    {
+        get => _roiHeightMin;
+        private set
+        {
+            int normalized = Math.Clamp(value, 1, Math.Max(1, SensorMaxHeight));
+            if (SetProperty(ref _roiHeightMin, normalized))
+            {
+                OnPropertyChanged(nameof(MaxRoiOffsetY));
+            }
+        }
+    }
+
+    public int RoiHeightStep
+    {
+        get => _roiHeightStep;
+        private set => SetProperty(ref _roiHeightStep, Math.Max(1, value));
+    }
+
+    public int RoiOffsetXStep
+    {
+        get => _roiOffsetXStep;
+        private set => SetProperty(ref _roiOffsetXStep, Math.Max(1, value));
+    }
+
+    public int RoiOffsetYStep
+    {
+        get => _roiOffsetYStep;
+        private set => SetProperty(ref _roiOffsetYStep, Math.Max(1, value));
+    }
+
+    public int MaxRoiOffsetX => Math.Max(0, SensorMaxWidth - Math.Min(RoiWidthMin, SensorMaxWidth));
+    public int MaxRoiOffsetY => Math.Max(0, SensorMaxHeight - Math.Min(RoiHeightMin, SensorMaxHeight));
 
     /// <summary>
     /// True khi cấu hình Hardware ROI đã được áp dụng xuống phần cứng camera (ảnh preview đang là ảnh đã cắt ROI).
@@ -223,10 +280,10 @@ public sealed partial class JobCameraSettingsViewModel
             }
 
             int maxW = SensorMaxWidth;
-            int minW = Math.Min(MinHardwareRoiSize, maxW);
+            int minW = Math.Min(RoiWidthMin, maxW);
             int curW = Math.Clamp(_cameraParams.RoiWidth, minW, maxW);
             int maxOx = Math.Max(0, maxW - curW);
-            int clamped = Math.Clamp((Math.Max(0, value) / 4) * 4, 0, maxOx);
+            int clamped = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(Math.Max(0, value), 0, maxOx, RoiOffsetXStep);
 
             if (_cameraParams.RoiOffsetX != clamped)
             {
@@ -253,10 +310,10 @@ public sealed partial class JobCameraSettingsViewModel
             }
 
             int maxH = SensorMaxHeight;
-            int minH = Math.Min(MinHardwareRoiSize, maxH);
+            int minH = Math.Min(RoiHeightMin, maxH);
             int curH = Math.Clamp(_cameraParams.RoiHeight, minH, maxH);
             int maxOy = Math.Max(0, maxH - curH);
-            int clamped = Math.Clamp((Math.Max(0, value) / 2) * 2, 0, maxOy);
+            int clamped = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(Math.Max(0, value), 0, maxOy, RoiOffsetYStep);
 
             if (_cameraParams.RoiOffsetY != clamped)
             {
@@ -283,10 +340,10 @@ public sealed partial class JobCameraSettingsViewModel
             }
 
             int maxW = SensorMaxWidth;
-            int minW = Math.Min(MinHardwareRoiSize, maxW);
-            int clamped = Math.Clamp(AlignDown(Math.Max(minW, value), 4, minW), minW, maxW);
-            int newOx = Math.Min(_cameraParams.RoiOffsetX, Math.Max(0, maxW - clamped));
-            newOx = (newOx / 4) * 4;
+            int minW = Math.Min(RoiWidthMin, maxW);
+            int clamped = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(value, minW, maxW, RoiWidthStep);
+            int maxOx = Math.Max(0, maxW - clamped);
+            int newOx = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(_cameraParams.RoiOffsetX, 0, maxOx, RoiOffsetXStep);
 
             bool widthChanged = _cameraParams.RoiWidth != clamped;
             bool offsetChanged = _cameraParams.RoiOffsetX != newOx;
@@ -317,10 +374,10 @@ public sealed partial class JobCameraSettingsViewModel
             }
 
             int maxH = SensorMaxHeight;
-            int minH = Math.Min(MinHardwareRoiSize, maxH);
-            int clamped = Math.Clamp(AlignDown(Math.Max(minH, value), 2, minH), minH, maxH);
-            int newOy = Math.Min(_cameraParams.RoiOffsetY, Math.Max(0, maxH - clamped));
-            newOy = (newOy / 2) * 2;
+            int minH = Math.Min(RoiHeightMin, maxH);
+            int clamped = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(value, minH, maxH, RoiHeightStep);
+            int maxOy = Math.Max(0, maxH - clamped);
+            int newOy = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(_cameraParams.RoiOffsetY, 0, maxOy, RoiOffsetYStep);
 
             bool heightChanged = _cameraParams.RoiHeight != clamped;
             bool offsetChanged = _cameraParams.RoiOffsetY != newOy;
@@ -390,6 +447,11 @@ public sealed partial class JobCameraSettingsViewModel
 
     private bool TryUpdateSensorMaxSizeFromDriver()
     {
+        if (SyncHardwareCapabilitiesFromDriver())
+        {
+            return true;
+        }
+
         if (_cameraService.TryGetSensorMaxSize(out int w, out int h) && w > 0 && h > 0)
         {
             _hasAuthoritativeSensorMaxSize = true;
@@ -404,6 +466,74 @@ public sealed partial class JobCameraSettingsViewModel
         }
 
         return false;
+    }
+
+    private bool SyncHardwareCapabilitiesFromDriver()
+    {
+        if (!_cameraService.TryGetHardwareCapabilities(out var caps))
+        {
+            return false;
+        }
+
+        bool sizeChanged = false;
+        if (caps.SensorMaxWidth > 0 && caps.SensorMaxHeight > 0)
+        {
+            _hasAuthoritativeSensorMaxSize = true;
+            sizeChanged = SensorMaxWidth != caps.SensorMaxWidth || SensorMaxHeight != caps.SensorMaxHeight;
+            SensorMaxWidth = caps.SensorMaxWidth;
+            SensorMaxHeight = caps.SensorMaxHeight;
+        }
+
+        int newWMin = Math.Clamp(caps.RoiWidthMin, 1, Math.Max(1, SensorMaxWidth));
+        int newHMin = Math.Clamp(caps.RoiHeightMin, 1, Math.Max(1, SensorMaxHeight));
+        int newWStep = Math.Max(1, caps.RoiWidthInc);
+        int newHStep = Math.Max(1, caps.RoiHeightInc);
+        int newOxStep = Math.Max(1, caps.RoiOffsetXInc);
+        int newOyStep = Math.Max(1, caps.RoiOffsetYInc);
+
+        bool stepChanged = _roiWidthMin != newWMin || _roiWidthStep != newWStep ||
+                           _roiHeightMin != newHMin || _roiHeightStep != newHStep ||
+                           _roiOffsetXStep != newOxStep || _roiOffsetYStep != newOyStep;
+
+        RoiWidthMin = newWMin;
+        RoiWidthStep = newWStep;
+        RoiHeightMin = newHMin;
+        RoiHeightStep = newHStep;
+        RoiOffsetXStep = newOxStep;
+        RoiOffsetYStep = newOyStep;
+
+        if (caps.HasGainRange && caps.GainMaxDb >= caps.GainMinDb)
+        {
+            GainMinDb = caps.GainMinDb;
+            GainMaxDb = caps.GainMaxDb;
+            GainRangeHintText = $"Dải phần cứng: {caps.GainMinDb:F2} – {caps.GainMaxDb:F2} dB";
+        }
+        else
+        {
+            GainRangeHintText = string.Empty;
+        }
+
+        if (!caps.IsGammaSupported)
+        {
+            GammaRangeHintText = "⚠️ Camera không hỗ trợ Gamma phần cứng";
+        }
+        else if (caps.HasGammaRange && caps.GammaMax > caps.GammaMin)
+        {
+            GammaMin = caps.GammaMin;
+            GammaMax = caps.GammaMax;
+            GammaRangeHintText = $"Dải phần cứng: {caps.GammaMin:F2} – {caps.GammaMax:F2}";
+        }
+        else
+        {
+            GammaRangeHintText = string.Empty;
+        }
+
+        if ((sizeChanged || stepChanged) && !IsHardwareRoiAppliedToCamera)
+        {
+            ClampAndAlignRoiToSensorBounds();
+        }
+
+        return true;
     }
 
     private bool UpdateSensorMaxSizeFromObservedFrame(int frameW, int frameH)
@@ -449,16 +579,14 @@ public sealed partial class JobCameraSettingsViewModel
     {
         int maxW = SensorMaxWidth;
         int maxH = SensorMaxHeight;
-        int minW = Math.Min(MinHardwareRoiSize, maxW);
-        int minH = Math.Min(MinHardwareRoiSize, maxH);
+        int minW = Math.Min(RoiWidthMin, maxW);
+        int minH = Math.Min(RoiHeightMin, maxH);
 
-        int w = AlignDown((int)Math.Round(maxW * 0.6), 4, minW);
-        int h = AlignDown((int)Math.Round(maxH * 0.6), 2, minH);
-        w = Math.Clamp(w, minW, maxW);
-        h = Math.Clamp(h, minH, maxH);
+        int w = (int)CameraHardwareCapabilities.AlignIntToGenICamStep((long)Math.Round(maxW * 0.6), minW, maxW, RoiWidthStep);
+        int h = (int)CameraHardwareCapabilities.AlignIntToGenICamStep((long)Math.Round(maxH * 0.6), minH, maxH, RoiHeightStep);
 
-        int ox = Math.Clamp(((maxW - w) / 8) * 4, 0, Math.Max(0, maxW - w));
-        int oy = Math.Clamp(((maxH - h) / 4) * 2, 0, Math.Max(0, maxH - h));
+        int ox = (int)CameraHardwareCapabilities.AlignIntToGenICamStep((maxW - w) / 2, 0, Math.Max(0, maxW - w), RoiOffsetXStep);
+        int oy = (int)CameraHardwareCapabilities.AlignIntToGenICamStep((maxH - h) / 2, 0, Math.Max(0, maxH - h), RoiOffsetYStep);
 
         SetRoiFieldsInternal(ox, oy, w, h);
     }
@@ -467,16 +595,16 @@ public sealed partial class JobCameraSettingsViewModel
     {
         int maxW = SensorMaxWidth;
         int maxH = SensorMaxHeight;
-        int minW = Math.Min(MinHardwareRoiSize, maxW);
-        int minH = Math.Min(MinHardwareRoiSize, maxH);
+        int minW = Math.Min(RoiWidthMin, maxW);
+        int minH = Math.Min(RoiHeightMin, maxH);
 
         int rawW = _cameraParams.RoiWidth > 0 ? _cameraParams.RoiWidth : maxW;
         int rawH = _cameraParams.RoiHeight > 0 ? _cameraParams.RoiHeight : maxH;
-        int w = Math.Clamp(AlignDown(Math.Max(minW, rawW), 4, minW), minW, maxW);
-        int h = Math.Clamp(AlignDown(Math.Max(minH, rawH), 2, minH), minH, maxH);
+        int w = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(rawW, minW, maxW, RoiWidthStep);
+        int h = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(rawH, minH, maxH, RoiHeightStep);
 
-        int ox = Math.Clamp((Math.Max(0, _cameraParams.RoiOffsetX) / 4) * 4, 0, Math.Max(0, maxW - w));
-        int oy = Math.Clamp((Math.Max(0, _cameraParams.RoiOffsetY) / 2) * 2, 0, Math.Max(0, maxH - h));
+        int ox = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(Math.Max(0, _cameraParams.RoiOffsetX), 0, Math.Max(0, maxW - w), RoiOffsetXStep);
+        int oy = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(Math.Max(0, _cameraParams.RoiOffsetY), 0, Math.Max(0, maxH - h), RoiOffsetYStep);
 
         SetRoiFieldsInternal(ox, oy, w, h);
     }
@@ -526,18 +654,18 @@ public sealed partial class JobCameraSettingsViewModel
         {
             int maxW = SensorMaxWidth;
             int maxH = SensorMaxHeight;
-            int minW = Math.Min(MinHardwareRoiSize, maxW);
-            int minH = Math.Min(MinHardwareRoiSize, maxH);
+            int minW = Math.Min(RoiWidthMin, maxW);
+            int minH = Math.Min(RoiHeightMin, maxH);
 
             int ox = Math.Max(0, (int)Math.Round((double)roi.X));
             int oy = Math.Max(0, (int)Math.Round((double)roi.Y));
             int w = Math.Max(minW, (int)Math.Round((double)roi.Width));
             int h = Math.Max(minH, (int)Math.Round((double)roi.Height));
 
-            w = Math.Clamp(AlignDown(w, 4, minW), minW, maxW);
-            h = Math.Clamp(AlignDown(h, 2, minH), minH, maxH);
-            ox = Math.Clamp((ox / 4) * 4, 0, Math.Max(0, maxW - w));
-            oy = Math.Clamp((oy / 2) * 2, 0, Math.Max(0, maxH - h));
+            w = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(w, minW, maxW, RoiWidthStep);
+            h = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(h, minH, maxH, RoiHeightStep);
+            ox = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(ox, 0, Math.Max(0, maxW - w), RoiOffsetXStep);
+            oy = (int)CameraHardwareCapabilities.AlignIntToGenICamStep(oy, 0, Math.Max(0, maxH - h), RoiOffsetYStep);
 
             SetRoiFieldsInternal(ox, oy, w, h);
             RefreshOverlayItems();
@@ -576,10 +704,10 @@ public sealed partial class JobCameraSettingsViewModel
             return;
         }
 
-        int fullW = Math.Max(MinHardwareRoiSize, SensorMaxWidth);
-        int fullH = Math.Max(MinHardwareRoiSize, SensorMaxHeight);
-        int minW = Math.Min(MinHardwareRoiSize, fullW);
-        int minH = Math.Min(MinHardwareRoiSize, fullH);
+        int fullW = Math.Max(RoiWidthMin, SensorMaxWidth);
+        int fullH = Math.Max(RoiHeightMin, SensorMaxHeight);
+        int minW = Math.Min(RoiWidthMin, fullW);
+        int minH = Math.Min(RoiHeightMin, fullH);
 
         int w = Math.Clamp(RoiWidth, minW, fullW);
         int h = Math.Clamp(RoiHeight, minH, fullH);
@@ -683,6 +811,27 @@ public sealed partial class JobCameraSettingsViewModel
 
             await ApplyCameraParametersAsync(forceApplyConfiguredRoi: true);
 
+            var report = _cameraService.LastApplyReport;
+            if (report != null && report.RoiRequested)
+            {
+                if (!report.RoiApplied)
+                {
+                    IsHardwareRoiAppliedToCamera = false;
+                    RefreshOverlayItems();
+                    StatusMessage = $"❌ Không thể áp dụng Hardware ROI xuống camera: {report.RoiMessage ?? "Phần cứng từ chối thông số ROI."}";
+                    return;
+                }
+
+                if (report.AppliedRoiWidth > 0 && report.AppliedRoiHeight > 0)
+                {
+                    SetRoiFieldsInternal(
+                        report.AppliedRoiOffsetX,
+                        report.AppliedRoiOffsetY,
+                        report.AppliedRoiWidth,
+                        report.AppliedRoiHeight);
+                }
+            }
+
             bool canAutoCaptureStandby = IsCameraRunning
                                       && !IsLiveViewing
                                       && (!TriggerModeOn || SelectedTriggerSource == CameraTriggerSource.Software);
@@ -692,7 +841,18 @@ public sealed partial class JobCameraSettingsViewModel
                 await CaptureSnapshotToPreviewAsync(updateStatusOnSuccess: false);
             }
 
-            StatusMessage = $"✂️ Đã áp dụng Hardware ROI ({RoiWidth}×{RoiHeight} tại {RoiOffsetX}, {RoiOffsetY}) xuống camera. Muốn chỉnh lại hãy bấm 'Về Full Size Để Chỉnh ROI'.";
+            if (report != null && !string.IsNullOrWhiteSpace(report.RoiMessage))
+            {
+                StatusMessage = $"✂️ Đã áp dụng Hardware ROI ({RoiWidth}×{RoiHeight} tại {RoiOffsetX}, {RoiOffsetY}). {report.RoiMessage}";
+            }
+            else if (IsCameraRunning && !IsLiveViewing && TriggerModeOn && SelectedTriggerSource != CameraTriggerSource.Software)
+            {
+                StatusMessage = $"✂️ Đã áp dụng Hardware ROI ({RoiWidth}×{RoiHeight} tại {RoiOffsetX}, {RoiOffsetY}). Kích hoạt Trigger hoặc bấm 'Chụp Thử'/'Bật Live View' để xem ảnh đã cắt.";
+            }
+            else
+            {
+                StatusMessage = $"✂️ Đã áp dụng Hardware ROI ({RoiWidth}×{RoiHeight} tại {RoiOffsetX}, {RoiOffsetY}) xuống camera. Muốn chỉnh lại hãy bấm 'Về Full Size Để Chỉnh ROI'.";
+            }
         }
         finally
         {
@@ -753,14 +913,14 @@ public sealed partial class JobCameraSettingsViewModel
 
         int sensorW = SensorMaxWidth;
         int sensorH = SensorMaxHeight;
-        int minW = Math.Min(MinHardwareRoiSize, sensorW);
-        int minH = Math.Min(MinHardwareRoiSize, sensorH);
+        int minW = Math.Min(RoiWidthMin, sensorW);
+        int minH = Math.Min(RoiHeightMin, sensorH);
 
-        int targetW = _cameraParams.RoiWidth > 0 ? Math.Clamp(AlignDown(_cameraParams.RoiWidth, 4, minW), minW, sensorW) : Math.Min(1920, sensorW);
-        int targetH = _cameraParams.RoiHeight > 0 ? Math.Clamp(AlignDown(_cameraParams.RoiHeight, 2, minH), minH, sensorH) : Math.Min(1080, sensorH);
+        int targetW = _cameraParams.RoiWidth > 0 ? (int)CameraHardwareCapabilities.AlignIntToGenICamStep(_cameraParams.RoiWidth, minW, sensorW, RoiWidthStep) : Math.Min(1920, sensorW);
+        int targetH = _cameraParams.RoiHeight > 0 ? (int)CameraHardwareCapabilities.AlignIntToGenICamStep(_cameraParams.RoiHeight, minH, sensorH, RoiHeightStep) : Math.Min(1080, sensorH);
 
-        int ox = Math.Clamp(((sensorW - targetW) / 8) * 4, 0, Math.Max(0, sensorW - targetW));
-        int oy = Math.Clamp(((sensorH - targetH) / 4) * 2, 0, Math.Max(0, sensorH - targetH));
+        int ox = (int)CameraHardwareCapabilities.AlignIntToGenICamStep((sensorW - targetW) / 2, 0, Math.Max(0, sensorW - targetW), RoiOffsetXStep);
+        int oy = (int)CameraHardwareCapabilities.AlignIntToGenICamStep((sensorH - targetH) / 2, 0, Math.Max(0, sensorH - targetH), RoiOffsetYStep);
 
         SetRoiFieldsInternal(ox, oy, targetW, targetH);
         RefreshOverlayItems();

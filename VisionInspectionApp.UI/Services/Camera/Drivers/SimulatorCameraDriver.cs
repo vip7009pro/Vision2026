@@ -85,6 +85,7 @@ public sealed class SimulatorCameraDriver : CameraDriverBase
 
     public override Task ApplyParametersAsync(CameraParameters parameters)
     {
+        CameraParameters appliedCopy;
         lock (_lock)
         {
             var p = parameters.Clone();
@@ -100,16 +101,97 @@ public sealed class SimulatorCameraDriver : CameraDriverBase
                 }
             }
             _parameters = p;
+            appliedCopy = p;
         }
 
+        int sensorW = 0;
+        int sensorH = 0;
         lock (_imageLock)
         {
             _cachedBaseMat?.Dispose();
             _cachedBaseMat = null;
             _cachedImagePath = string.Empty;
+
+            var baseMat = GetOrLoadBaseMat(appliedCopy.CustomImagePath?.Trim() ?? "");
+            if (baseMat != null && !baseMat.IsDisposed && !baseMat.Empty())
+            {
+                sensorW = baseMat.Width;
+                sensorH = baseMat.Height;
+            }
+        }
+
+        var report = new CameraParameterApplyReport
+        {
+            RoiRequested = appliedCopy.EnableHardwareRoi,
+            RoiApplied = true,
+            GainApplied = true,
+            AppliedGainDb = appliedCopy.GainDb,
+            GammaApplied = true,
+            AppliedGamma = appliedCopy.Gamma
+        };
+
+        if (sensorW > 0 && sensorH > 0)
+        {
+            if (appliedCopy.EnableHardwareRoi && appliedCopy.RoiWidth > 0 && appliedCopy.RoiHeight > 0)
+            {
+                int minW = Math.Min(32, sensorW);
+                int minH = Math.Min(32, sensorH);
+                int w = Math.Clamp(appliedCopy.RoiWidth, minW, sensorW);
+                int h = Math.Clamp(appliedCopy.RoiHeight, minH, sensorH);
+                int ox = Math.Clamp(appliedCopy.RoiOffsetX, 0, Math.Max(0, sensorW - w));
+                int oy = Math.Clamp(appliedCopy.RoiOffsetY, 0, Math.Max(0, sensorH - h));
+                report.AppliedRoiWidth = w;
+                report.AppliedRoiHeight = h;
+                report.AppliedRoiOffsetX = ox;
+                report.AppliedRoiOffsetY = oy;
+            }
+            else
+            {
+                report.AppliedRoiWidth = sensorW;
+                report.AppliedRoiHeight = sensorH;
+                report.AppliedRoiOffsetX = 0;
+                report.AppliedRoiOffsetY = 0;
+            }
+        }
+
+        lock (_lock)
+        {
+            _lastApplyReport = report;
         }
 
         return Task.CompletedTask;
+    }
+
+    public override bool TryGetHardwareCapabilities(out CameraHardwareCapabilities capabilities)
+    {
+        if (TryGetSensorMaxSize(out int w, out int h))
+        {
+            capabilities = new CameraHardwareCapabilities
+            {
+                SensorMaxWidth = w,
+                SensorMaxHeight = h,
+                RoiWidthMin = Math.Min(32, w),
+                RoiWidthInc = 4,
+                RoiHeightMin = Math.Min(32, h),
+                RoiHeightInc = 2,
+                RoiOffsetXInc = 4,
+                RoiOffsetYInc = 2,
+                HasExposureRange = true,
+                ExposureMinUs = 100.0f,
+                ExposureMaxUs = 100000.0f,
+                HasGainRange = true,
+                GainMinDb = 0.0f,
+                GainMaxDb = 24.0f,
+                HasGammaRange = true,
+                GammaMin = 0.1f,
+                GammaMax = 4.0f,
+                IsGammaSupported = true
+            };
+            return true;
+        }
+
+        capabilities = new CameraHardwareCapabilities();
+        return false;
     }
 
     public override bool TryGetSensorMaxSize(out int width, out int height)

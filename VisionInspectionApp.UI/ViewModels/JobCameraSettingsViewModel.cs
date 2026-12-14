@@ -457,14 +457,74 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
         }
     }
 
+    private float _gainMinDb = 0.0f;
+    private float _gainMaxDb = 24.0f;
+    private string _gainRangeHintText = string.Empty;
+    private float _gammaMin = 0.1f;
+    private float _gammaMax = 4.0f;
+    private string _gammaRangeHintText = string.Empty;
+
+    public float GainMinDb
+    {
+        get => _gainMinDb;
+        private set => SetProperty(ref _gainMinDb, value);
+    }
+
+    public float GainMaxDb
+    {
+        get => _gainMaxDb;
+        private set => SetProperty(ref _gainMaxDb, Math.Max(_gainMinDb, value));
+    }
+
+    public string GainRangeHintText
+    {
+        get => _gainRangeHintText;
+        private set
+        {
+            if (SetProperty(ref _gainRangeHintText, value))
+            {
+                OnPropertyChanged(nameof(HasGainRangeHint));
+            }
+        }
+    }
+
+    public bool HasGainRangeHint => !string.IsNullOrWhiteSpace(GainRangeHintText);
+
+    public float GammaMin
+    {
+        get => _gammaMin;
+        private set => SetProperty(ref _gammaMin, value);
+    }
+
+    public float GammaMax
+    {
+        get => _gammaMax;
+        private set => SetProperty(ref _gammaMax, Math.Max(_gammaMin + 0.01f, value));
+    }
+
+    public string GammaRangeHintText
+    {
+        get => _gammaRangeHintText;
+        private set
+        {
+            if (SetProperty(ref _gammaRangeHintText, value))
+            {
+                OnPropertyChanged(nameof(HasGammaRangeHint));
+            }
+        }
+    }
+
+    public bool HasGammaRangeHint => !string.IsNullOrWhiteSpace(GammaRangeHintText);
+
     public float GainDb
     {
         get => _cameraParams.GainDb;
         set
         {
-            if (Math.Abs(_cameraParams.GainDb - value) > 0.001f)
+            float clamped = CameraHardwareCapabilities.ClampFloatToRange(value, GainMinDb, GainMaxDb);
+            if (Math.Abs(_cameraParams.GainDb - clamped) > 0.001f)
             {
-                _cameraParams.GainDb = value;
+                _cameraParams.GainDb = clamped;
                 OnPropertyChanged();
                 ScheduleApplyParameters();
             }
@@ -490,9 +550,10 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
         get => _cameraParams.Gamma;
         set
         {
-            if (Math.Abs(_cameraParams.Gamma - value) > 0.001f)
+            float clamped = CameraHardwareCapabilities.ClampFloatToRange(value, GammaMin, GammaMax);
+            if (Math.Abs(_cameraParams.Gamma - clamped) > 0.001f)
             {
-                _cameraParams.Gamma = value;
+                _cameraParams.Gamma = clamped;
                 OnPropertyChanged();
                 ScheduleApplyParameters();
             }
@@ -1115,6 +1176,35 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
         try
         {
             await _cameraService.ApplyParametersAsync(BuildEffectiveParametersForCamera(forceApplyConfiguredRoi));
+            SyncHardwareCapabilitiesFromDriver();
+
+            if (!_isApplyingHardwareRoiTransition)
+            {
+                var report = _cameraService.LastApplyReport;
+                if (report != null)
+                {
+                    if (report.GainApplied && report.AppliedGainDb.HasValue && !AutoGain && Math.Abs(_cameraParams.GainDb - report.AppliedGainDb.Value) > 0.05f)
+                    {
+                        _cameraParams.GainDb = report.AppliedGainDb.Value;
+                        OnPropertyChanged(nameof(GainDb));
+                    }
+
+                    if (report.GammaApplied && report.AppliedGamma.HasValue && Math.Abs(_cameraParams.Gamma - report.AppliedGamma.Value) > 0.02f)
+                    {
+                        _cameraParams.Gamma = report.AppliedGamma.Value;
+                        OnPropertyChanged(nameof(Gamma));
+                    }
+
+                    if (!report.GainApplied || !report.GammaApplied || !string.IsNullOrWhiteSpace(report.GainMessage) || !string.IsNullOrWhiteSpace(report.GammaMessage))
+                    {
+                        var warn = string.Join(" | ", new[] { report.GainMessage, report.GammaMessage }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                        if (!string.IsNullOrWhiteSpace(warn))
+                        {
+                            StatusMessage = $"⚠️ {warn}";
+                        }
+                    }
+                }
+            }
         }
         catch { }
     }

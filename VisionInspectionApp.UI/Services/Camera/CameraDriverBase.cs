@@ -17,6 +17,7 @@ public abstract class CameraDriverBase : ICameraDriver
 
     protected bool _hardwareReverseXApplied;
     protected bool _hardwareReverseYApplied;
+    protected CameraParameterApplyReport _lastApplyReport = new();
 
     public CameraDeviceInfo DeviceInfo => _deviceInfo;
     public bool IsOpened => _isOpened;
@@ -29,6 +30,20 @@ public abstract class CameraDriverBase : ICameraDriver
         width = 0;
         height = 0;
         return false;
+    }
+
+    public virtual bool TryGetHardwareCapabilities(out CameraHardwareCapabilities capabilities)
+    {
+        capabilities = new CameraHardwareCapabilities();
+        return false;
+    }
+
+    public virtual CameraParameterApplyReport? GetLastApplyReport()
+    {
+        lock (_lock)
+        {
+            return _lastApplyReport.Clone();
+        }
     }
 
     public event EventHandler<Mat>? FrameCaptured;

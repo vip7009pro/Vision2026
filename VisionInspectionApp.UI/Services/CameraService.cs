@@ -85,6 +85,29 @@ public sealed class CameraService : IDisposable
         return false;
     }
 
+    public bool TryGetHardwareCapabilities(out CameraHardwareCapabilities capabilities)
+    {
+        if (_activeDriver is CameraDriverBase driverBase && driverBase.TryGetHardwareCapabilities(out capabilities))
+        {
+            return true;
+        }
+        capabilities = new CameraHardwareCapabilities();
+        return false;
+    }
+
+    public CameraParameterApplyReport? LastApplyReport => (_activeDriver as CameraDriverBase)?.GetLastApplyReport();
+
+    internal void AttachTestDriver(ICameraDriver driver, CameraDeviceInfo deviceInfo, CameraParameters? initialParameters = null)
+    {
+        _activeDriver = driver;
+        _activeDeviceInfo = deviceInfo;
+        _isRunning = driver.IsOpened;
+        if (initialParameters != null)
+        {
+            _currentParameters = initialParameters.Clone();
+        }
+    }
+
     public string SimulatorCustomImagePath
     {
         get => _simulatorCustomImagePath;

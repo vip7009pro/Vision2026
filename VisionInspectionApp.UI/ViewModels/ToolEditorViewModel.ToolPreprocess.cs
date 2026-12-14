@@ -1941,14 +1941,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 {
                     def.CameraParams = updatedCamera.Clone();
                     def.LightingParams = updatedLighting.Clone();
-                    _ = _cameraService.ApplyParametersAsync(def.CameraParams);
                     SyncLightingChannelViewModels(def);
-                    RequestAutoSave();
-                },
-                onSaveCallback: (updatedParams) =>
-                {
-                    def.CameraParams = updatedParams.Clone();
-                    _ = _cameraService.ApplyParametersAsync(def.CameraParams);
                     RequestAutoSave();
                 },
                 settingsService: settingsService);

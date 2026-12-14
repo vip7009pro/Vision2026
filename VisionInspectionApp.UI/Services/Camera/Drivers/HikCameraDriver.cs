@@ -13,7 +13,7 @@ namespace VisionInspectionApp.UI.Services.Camera.Drivers;
 /// Hỗ trợ cả 2 chuẩn giao tiếp GigE Vision & USB3 Vision.
 /// Tự động cách ly an toàn nếu chưa cài đặt MVS SDK runtime trên máy tính.
 /// </summary>
-public sealed class HikCameraDriver : CameraDriverBase
+public sealed partial class HikCameraDriver : CameraDriverBase
 {
     private MyCamera? _camera;
     private static bool? _isMvSdkAvailable;
@@ -29,6 +29,8 @@ public sealed class HikCameraDriver : CameraDriverBase
     private CameraFrameMetadata? _latestMetadata;
     private int _sensorMaxWidth;
     private int _sensorMaxHeight;
+    private CameraHardwareCapabilities _cachedCapabilities = new();
+    private bool _hasCapabilities;
 
     public long HardwareDroppedFrames => Interlocked.Read(ref _hardwareDroppedFrames);
     public CameraFrameMetadata? LatestMetadata => _latestMetadata;
@@ -54,6 +56,11 @@ public sealed class HikCameraDriver : CameraDriverBase
                 {
                     _sensorMaxWidth = (int)stWidthMax.nCurValue;
                     _sensorMaxHeight = (int)stHeightMax.nCurValue;
+                    lock (_lock)
+                    {
+                        _cachedCapabilities.SensorMaxWidth = _sensorMaxWidth;
+                        _cachedCapabilities.SensorMaxHeight = _sensorMaxHeight;
+                    }
                     width = _sensorMaxWidth;
                     height = _sensorMaxHeight;
                     return true;
@@ -415,6 +422,8 @@ public sealed class HikCameraDriver : CameraDriverBase
                 }
                 catch { }
 
+                RefreshHardwareCapabilitiesInternal();
+
                 return true;
             }
             catch (Exception ex)
@@ -453,6 +462,11 @@ public sealed class HikCameraDriver : CameraDriverBase
         _isOpened = false;
         _hardwareReverseXApplied = false;
         _hardwareReverseYApplied = false;
+        lock (_lock)
+        {
+            _hasCapabilities = false;
+            _cachedCapabilities = new CameraHardwareCapabilities();
+        }
     }
 
     public override async Task<bool> StartGrabbingAsync()
@@ -472,6 +486,7 @@ public sealed class HikCameraDriver : CameraDriverBase
                 }
 
                 _isGrabbing = true;
+                _cts?.Dispose();
                 _cts = new CancellationTokenSource();
                 _isFirstFrame = true;
 
@@ -508,7 +523,7 @@ public sealed class HikCameraDriver : CameraDriverBase
 
         if (_grabThread != null)
         {
-            _grabThread.Join(500);
+            _grabThread.Join(1000);
             _grabThread = null;
         }
 
@@ -525,6 +540,75 @@ public sealed class HikCameraDriver : CameraDriverBase
         }
 
         await Task.CompletedTask;
+    }
+
+    private bool StopGrabbingForReconfig()
+    {
+        if (!_isGrabbing)
+        {
+            return false;
+        }
+
+        _isGrabbing = false;
+        try { _cts?.Cancel(); } catch { }
+
+        if (_grabThread != null)
+        {
+            try { _grabThread.Join(1000); } catch { }
+            _grabThread = null;
+        }
+
+        if (_pConvertBuffer != IntPtr.Zero)
+        {
+            try { Marshal.FreeHGlobal(_pConvertBuffer); } catch { }
+            _pConvertBuffer = IntPtr.Zero;
+            _convertBufferSize = 0;
+        }
+
+        if (_camera != null && IsMvSdkAvailable())
+        {
+            try { _camera.MV_CC_StopGrabbing_NET(); } catch { }
+        }
+
+        return true;
+    }
+
+    private void ResumeGrabbingAfterReconfig(bool clearBuffer)
+    {
+        if (!_isOpened || _camera == null || !IsMvSdkAvailable() || _isGrabbing)
+        {
+            return;
+        }
+
+        if (clearBuffer)
+        {
+            try { _camera.MV_CC_ClearImageBuffer_NET(); } catch { }
+        }
+
+        int ret = _camera.MV_CC_StartGrabbing_NET();
+        if (ret != MyCamera.MV_OK)
+        {
+            System.Diagnostics.Debug.WriteLine($"[HikCameraDriver] ResumeGrabbingAfterReconfig StartGrabbing failed: 0x{ret:X8}");
+            return;
+        }
+
+        _isGrabbing = true;
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        _isFirstFrame = true;
+
+        _convertBufferSize = GetPayloadSize();
+        if (_pConvertBuffer == IntPtr.Zero && _convertBufferSize > 0)
+        {
+            _pConvertBuffer = Marshal.AllocHGlobal((int)_convertBufferSize);
+        }
+
+        _grabThread = new Thread(() => ContinuousGrabLoop(_cts.Token))
+        {
+            IsBackground = true,
+            Name = "HikCameraGrabThread"
+        };
+        _grabThread.Start();
     }
 
     private uint GetPayloadSize()
@@ -751,455 +835,7 @@ public sealed class HikCameraDriver : CameraDriverBase
         });
     }
 
-    public override async Task ApplyParametersAsync(CameraParameters parameters)
-    {
-        await base.ApplyParametersAsync(parameters);
-        if (!_isOpened || _camera == null || !IsMvSdkAvailable()) return;
-
-        await _driverGate.WaitAsync();
-        try
-        {
-            await Task.Run(() =>
-            {
-                try
-                {
-                // Invalidate cached continuous frame from old parameters; only discard 2 in-flight frames in Free-Run mode
-                // (in TriggerMode.On, hardware/software triggers must never be silently swallowed).
-                lock (_latestContinuousFrameLock)
-                {
-                    _latestContinuousFrame?.Dispose();
-                    _latestContinuousFrame = null;
-                    _discardFramesCount = parameters.TriggerMode == CameraTriggerMode.Off ? 2 : 0;
-                }
-
-                try
-                {
-                    _camera.MV_CC_ClearImageBuffer_NET();
-                }
-                catch { }
-
-                // 0. Bật chất lượng chuyển đổi Bayer tốc độ cao (0 = Fast) cho luồng trực tiếp 40+ FPS
-                try
-                {
-                    _camera.MV_CC_SetBayerCvtQuality_NET(0);
-                }
-                catch { }
-
-                // 1. Exposure Time & Auto Exposure
-                if (parameters.AutoExposure)
-                {
-                    _camera.MV_CC_SetEnumValueByString_NET("ExposureAuto", "Continuous");
-                }
-                else
-                {
-                    _camera.MV_CC_SetEnumValueByString_NET("ExposureAuto", "Off");
-                    _camera.MV_CC_SetFloatValue_NET("ExposureTime", parameters.ExposureTimeUs);
-                }
-
-                // 2. Gain & Auto Gain
-                if (parameters.AutoGain)
-                {
-                    _camera.MV_CC_SetEnumValueByString_NET("GainAuto", "Continuous");
-                }
-                else
-                {
-                    _camera.MV_CC_SetEnumValueByString_NET("GainAuto", "Off");
-                    _camera.MV_CC_SetFloatValue_NET("Gain", parameters.GainDb);
-                }
-
-                // 3. Cân Bằng Trắng (White Balance)
-                try
-                {
-                    if (parameters.AutoWhiteBalanceOnce)
-                    {
-                        _camera.MV_CC_SetEnumValueByString_NET("BalanceWhiteAuto", "Once");
-                    }
-                    else if (parameters.AutoWhiteBalance)
-                    {
-                        _camera.MV_CC_SetEnumValueByString_NET("BalanceWhiteAuto", "Continuous");
-                    }
-                    else
-                    {
-                        _camera.MV_CC_SetEnumValueByString_NET("BalanceWhiteAuto", "Off");
-                        if (parameters.RedGain > 0)
-                        {
-                            _camera.MV_CC_SetEnumValueByString_NET("BalanceRatioSelector", "Red");
-                            int redInt = (int)Math.Round(parameters.RedGain * 1024);
-                            if (_camera.MV_CC_SetIntValueEx_NET("BalanceRatio", redInt) != MyCamera.MV_OK)
-                            {
-                                _camera.MV_CC_SetFloatValue_NET("BalanceRatio", parameters.RedGain);
-                            }
-                        }
-                        if (parameters.BlueGain > 0)
-                        {
-                            _camera.MV_CC_SetEnumValueByString_NET("BalanceRatioSelector", "Blue");
-                            int blueInt = (int)Math.Round(parameters.BlueGain * 1024);
-                            if (_camera.MV_CC_SetIntValueEx_NET("BalanceRatio", blueInt) != MyCamera.MV_OK)
-                            {
-                                _camera.MV_CC_SetFloatValue_NET("BalanceRatio", parameters.BlueGain);
-                            }
-                        }
-                    }
-                }
-                catch { }
-
-                // 4. Gamma
-                try
-                {
-                    _camera.MV_CC_SetBoolValue_NET("GammaEnable", true);
-                    _camera.MV_CC_SetFloatValue_NET("Gamma", parameters.Gamma);
-                }
-                catch { }
-
-                // 5. Trigger Mode & Trigger Source
-                if (parameters.TriggerMode == CameraTriggerMode.On)
-                {
-                    _camera.MV_CC_SetEnumValueByString_NET("TriggerMode", "On");
-                    string srcStr = parameters.TriggerSource switch
-                    {
-                        CameraTriggerSource.Line0 => "Line0",
-                        CameraTriggerSource.Line1 => "Line1",
-                        CameraTriggerSource.Line2 => "Line2",
-                        _ => "Software"
-                    };
-                    _camera.MV_CC_SetEnumValueByString_NET("TriggerSource", srcStr);
-                    try { _camera.MV_CC_SetGrabStrategy_NET(MyCamera.MV_GRAB_STRATEGY.MV_GrabStrategy_OneByOne); } catch { }
-                }
-                else
-                {
-                    _camera.MV_CC_SetEnumValueByString_NET("TriggerMode", "Off");
-                    try { _camera.MV_CC_SetGrabStrategy_NET(MyCamera.MV_GRAB_STRATEGY.MV_GrabStrategy_LatestImagesOnly); } catch { }
-                }
-
-                // 6. Hardware Reverse X / Y (Flip)
-                bool hwX = false;
-                bool hwY = false;
-                try
-                {
-                    _camera.MV_CC_SetBoolValue_NET("ReverseX", parameters.ReverseX);
-                    bool actualValX = false;
-                    int getRetX = _camera.MV_CC_GetBoolValue_NET("ReverseX", ref actualValX);
-                    hwX = (getRetX == MyCamera.MV_OK) ? actualValX : parameters.ReverseX;
-                }
-                catch { hwX = false; }
-
-                try
-                {
-                    _camera.MV_CC_SetBoolValue_NET("ReverseY", parameters.ReverseY);
-                    bool actualValY = false;
-                    int getRetY = _camera.MV_CC_GetBoolValue_NET("ReverseY", ref actualValY);
-                    hwY = (getRetY == MyCamera.MV_OK) ? actualValY : parameters.ReverseY;
-                }
-                catch { hwY = false; }
-
-                lock (_lock)
-                {
-                    _hardwareReverseXApplied = hwX;
-                    _hardwareReverseYApplied = hwY;
-                }
-
-                // 7. Packet Size & Packet Delay (GigE Vision)
-                if (_deviceInfo.InterfaceType == CameraInterfaceType.GigE)
-                {
-                    try
-                    {
-                        int targetPacketSize = parameters.PacketSize;
-                        if (targetPacketSize <= 1500)
-                        {
-                            int optimalPkt = _camera.MV_CC_GetOptimalPacketSize_NET();
-                            if (optimalPkt > 0) targetPacketSize = optimalPkt;
-                        }
-
-                        if (targetPacketSize > 0)
-                        {
-                            _camera.MV_GIGE_SetGevSCPSPacketSize_NET((uint)targetPacketSize);
-                            _camera.MV_CC_SetIntValueEx_NET("GevSCPSPacketSize", targetPacketSize);
-                        }
-                        _camera.MV_CC_SetIntValueEx_NET("GevSCPD", parameters.PacketDelay);
-                    }
-                    catch { }
-                }
-
-                // 8. Định dạng điểm ảnh Pixel Format & Hardware Camera ROI
-                bool wasGrabbing = _isGrabbing;
-                if (wasGrabbing)
-                {
-                    try { _camera.MV_CC_StopGrabbing_NET(); } catch { }
-                }
-
-                try
-                {
-                    // 8.1. Áp dụng Pixel Format chuẩn MVS
-                    if (!string.IsNullOrWhiteSpace(parameters.PixelFormat))
-                    {
-                        try
-                        {
-                            uint pixelUint = MapPixelFormatToUint(parameters.PixelFormat);
-                            int ret = _camera.MV_CC_SetPixelFormat_NET(pixelUint);
-                            if (ret != MyCamera.MV_OK)
-                            {
-                                string genicamStr = MapPixelFormatToGenICam(parameters.PixelFormat);
-                                _camera.MV_CC_SetEnumValueByString_NET("PixelFormat", genicamStr);
-                            }
-                        }
-                        catch { }
-                    }
-
-                    // 8.2. Áp dụng Hardware Camera ROI (Cắt từ phần cứng)
-                    if (parameters.EnableHardwareRoi && parameters.RoiWidth > 0 && parameters.RoiHeight > 0)
-                    {
-                        var stWidthMax = new MyCamera.MVCC_INTVALUE_EX();
-                        var stHeightMax = new MyCamera.MVCC_INTVALUE_EX();
-                        _camera.MV_CC_GetIntValueEx_NET("WidthMax", ref stWidthMax);
-                        _camera.MV_CC_GetIntValueEx_NET("HeightMax", ref stHeightMax);
-
-                        if (stWidthMax.nCurValue > 0) _sensorMaxWidth = (int)stWidthMax.nCurValue;
-                        if (stHeightMax.nCurValue > 0) _sensorMaxHeight = (int)stHeightMax.nCurValue;
-
-                        long maxW = stWidthMax.nCurValue > 0 ? stWidthMax.nCurValue : 5472;
-                        long maxH = stHeightMax.nCurValue > 0 ? stHeightMax.nCurValue : 3648;
-
-                        int w = Math.Clamp((parameters.RoiWidth / 4) * 4, 32, (int)maxW);
-                        int h = Math.Clamp((parameters.RoiHeight / 2) * 2, 32, (int)maxH);
-                        int ox = Math.Clamp((parameters.RoiOffsetX / 4) * 4, 0, (int)(maxW - w));
-                        int oy = Math.Clamp((parameters.RoiOffsetY / 2) * 2, 0, (int)(maxH - h));
-
-                        _camera.MV_CC_SetIntValueEx_NET("OffsetX", 0);
-                        _camera.MV_CC_SetIntValueEx_NET("OffsetY", 0);
-                        _camera.MV_CC_SetIntValueEx_NET("Width", w);
-                        _camera.MV_CC_SetIntValueEx_NET("Height", h);
-                        _camera.MV_CC_SetIntValueEx_NET("OffsetX", ox);
-                        _camera.MV_CC_SetIntValueEx_NET("OffsetY", oy);
-                    }
-                    else if (!parameters.EnableHardwareRoi)
-                    {
-                        var stWidthMax = new MyCamera.MVCC_INTVALUE_EX();
-                        var stHeightMax = new MyCamera.MVCC_INTVALUE_EX();
-                        _camera.MV_CC_GetIntValueEx_NET("WidthMax", ref stWidthMax);
-                        _camera.MV_CC_GetIntValueEx_NET("HeightMax", ref stHeightMax);
-
-                        if (stWidthMax.nCurValue > 0) _sensorMaxWidth = (int)stWidthMax.nCurValue;
-                        if (stHeightMax.nCurValue > 0) _sensorMaxHeight = (int)stHeightMax.nCurValue;
-
-                        long maxW = stWidthMax.nCurValue > 0 ? stWidthMax.nCurValue : 5472;
-                        long maxH = stHeightMax.nCurValue > 0 ? stHeightMax.nCurValue : 3648;
-
-                        _camera.MV_CC_SetIntValueEx_NET("OffsetX", 0);
-                        _camera.MV_CC_SetIntValueEx_NET("OffsetY", 0);
-                        _camera.MV_CC_SetIntValueEx_NET("Width", maxW);
-                        _camera.MV_CC_SetIntValueEx_NET("Height", maxH);
-                    }
-                }
-                finally
-                {
-                    if (parameters.TriggerMode == CameraTriggerMode.On)
-                    {
-                        try { _camera.MV_CC_ClearImageBuffer_NET(); } catch { }
-                    }
-                    if (wasGrabbing)
-                    {
-                        try { _camera.MV_CC_StartGrabbing_NET(); } catch { }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[HikCameraDriver] Lỗi ApplyParameters: {ex.Message}");
-            }
-        });
-    }
-    finally
-    {
-        _driverGate.Release();
-    }
-}
-
-public override async Task<CameraParameters> ReadParametersAsync()
-{
-    if (!_isOpened || _camera == null || !IsMvSdkAvailable())
-    {
-        return await base.ReadParametersAsync();
-    }
-
-    return await Task.Run(() =>
-    {
-        var p = new CameraParameters();
-        lock (_lock)
-        {
-            p = _parameters.Clone();
-        }
-
-        try
-        {
-            // 1. Exposure Time & Auto
-            var stExpAuto = new MyCamera.MVCC_ENUMVALUE();
-            if (_camera.MV_CC_GetEnumValue_NET("ExposureAuto", ref stExpAuto) == MyCamera.MV_OK)
-            {
-                p.AutoExposure = (stExpAuto.nCurValue != 0);
-            }
-            var stExp = new MyCamera.MVCC_FLOATVALUE();
-            if (_camera.MV_CC_GetFloatValue_NET("ExposureTime", ref stExp) == MyCamera.MV_OK)
-            {
-                p.ExposureTimeUs = stExp.fCurValue;
-            }
-
-            // 2. Gain & Auto Gain
-            var stGainAuto = new MyCamera.MVCC_ENUMVALUE();
-            if (_camera.MV_CC_GetEnumValue_NET("GainAuto", ref stGainAuto) == MyCamera.MV_OK)
-            {
-                p.AutoGain = (stGainAuto.nCurValue != 0);
-            }
-            var stGain = new MyCamera.MVCC_FLOATVALUE();
-            if (_camera.MV_CC_GetFloatValue_NET("Gain", ref stGain) == MyCamera.MV_OK)
-            {
-                p.GainDb = stGain.fCurValue;
-            }
-
-            // 3. Gamma
-            var stGamma = new MyCamera.MVCC_FLOATVALUE();
-            if (_camera.MV_CC_GetFloatValue_NET("Gamma", ref stGamma) == MyCamera.MV_OK)
-            {
-                p.Gamma = stGamma.fCurValue;
-            }
-
-            // 4. White Balance & BalanceRatio (Red / Blue)
-            var stWb = new MyCamera.MVCC_ENUMVALUE();
-            if (_camera.MV_CC_GetEnumValue_NET("BalanceWhiteAuto", ref stWb) == MyCamera.MV_OK)
-            {
-                p.AutoWhiteBalance = (stWb.nCurValue != 0);
-            }
-            try
-            {
-                _camera.MV_CC_SetEnumValueByString_NET("BalanceRatioSelector", "Red");
-                var stRed = new MyCamera.MVCC_INTVALUE_EX();
-                if (_camera.MV_CC_GetIntValueEx_NET("BalanceRatio", ref stRed) == MyCamera.MV_OK && stRed.nCurValue > 0)
-                {
-                    p.RedGain = (float)stRed.nCurValue / 1024.0f;
-                }
-                else
-                {
-                    var stRedF = new MyCamera.MVCC_FLOATVALUE();
-                    if (_camera.MV_CC_GetFloatValue_NET("BalanceRatio", ref stRedF) == MyCamera.MV_OK)
-                        p.RedGain = stRedF.fCurValue;
-                }
-
-                _camera.MV_CC_SetEnumValueByString_NET("BalanceRatioSelector", "Blue");
-                var stBlue = new MyCamera.MVCC_INTVALUE_EX();
-                if (_camera.MV_CC_GetIntValueEx_NET("BalanceRatio", ref stBlue) == MyCamera.MV_OK && stBlue.nCurValue > 0)
-                {
-                    p.BlueGain = (float)stBlue.nCurValue / 1024.0f;
-                }
-                else
-                {
-                    var stBlueF = new MyCamera.MVCC_FLOATVALUE();
-                    if (_camera.MV_CC_GetFloatValue_NET("BalanceRatio", ref stBlueF) == MyCamera.MV_OK)
-                        p.BlueGain = stBlueF.fCurValue;
-                }
-            }
-            catch { }
-
-            // 4.1. Đọc Pixel Format hiện thời của Camera từ phần cứng
-            try
-            {
-                var stPix = new MyCamera.MVCC_ENUMVALUE();
-                if (_camera.MV_CC_GetEnumValue_NET("PixelFormat", ref stPix) == MyCamera.MV_OK)
-                {
-                    string fmt = MapUintToPixelFormat((uint)stPix.nCurValue);
-                    if (!string.IsNullOrWhiteSpace(fmt))
-                    {
-                        p.PixelFormat = fmt;
-                    }
-                }
-            }
-            catch { }
-
-            // 5. Trigger Mode & Source
-            var stTrig = new MyCamera.MVCC_ENUMVALUE();
-            if (_camera.MV_CC_GetEnumValue_NET("TriggerMode", ref stTrig) == MyCamera.MV_OK)
-            {
-                p.TriggerMode = (stTrig.nCurValue == 1) ? CameraTriggerMode.On : CameraTriggerMode.Off;
-            }
-            var stTrigSrc = new MyCamera.MVCC_ENUMVALUE();
-            if (_camera.MV_CC_GetEnumValue_NET("TriggerSource", ref stTrigSrc) == MyCamera.MV_OK)
-            {
-                p.TriggerSource = stTrigSrc.nCurValue switch
-                {
-                    0 => CameraTriggerSource.Line0,
-                    1 => CameraTriggerSource.Line1,
-                    2 => CameraTriggerSource.Line2,
-                    7 => CameraTriggerSource.Software,
-                    _ => CameraTriggerSource.Software
-                };
-            }
-
-            // 6. Reverse X / Y
-            bool hwX = false;
-            if (_camera.MV_CC_GetBoolValue_NET("ReverseX", ref hwX) == MyCamera.MV_OK)
-            {
-                p.ReverseX = hwX;
-            }
-            bool hwY = false;
-            if (_camera.MV_CC_GetBoolValue_NET("ReverseY", ref hwY) == MyCamera.MV_OK)
-            {
-                p.ReverseY = hwY;
-            }
-
-            // 7. GigE Packet Size & Delay
-            if (_deviceInfo.InterfaceType == CameraInterfaceType.GigE)
-            {
-                var stPktSize = new MyCamera.MVCC_INTVALUE_EX();
-                if (_camera.MV_CC_GetIntValueEx_NET("GevSCPSPacketSize", ref stPktSize) == MyCamera.MV_OK)
-                {
-                    p.PacketSize = (int)stPktSize.nCurValue;
-                }
-                var stPktDelay = new MyCamera.MVCC_INTVALUE_EX();
-                if (_camera.MV_CC_GetIntValueEx_NET("GevSCPD", ref stPktDelay) == MyCamera.MV_OK)
-                {
-                    p.PacketDelay = (int)stPktDelay.nCurValue;
-                }
-            }
-
-            // 8. ROI (Width, Height, OffsetX, OffsetY)
-            var stW = new MyCamera.MVCC_INTVALUE_EX();
-            var stH = new MyCamera.MVCC_INTVALUE_EX();
-            var stOx = new MyCamera.MVCC_INTVALUE_EX();
-            var stOy = new MyCamera.MVCC_INTVALUE_EX();
-            var stWmax = new MyCamera.MVCC_INTVALUE_EX();
-            var stHmax = new MyCamera.MVCC_INTVALUE_EX();
-            _camera.MV_CC_GetIntValueEx_NET("Width", ref stW);
-            _camera.MV_CC_GetIntValueEx_NET("Height", ref stH);
-            _camera.MV_CC_GetIntValueEx_NET("OffsetX", ref stOx);
-            _camera.MV_CC_GetIntValueEx_NET("OffsetY", ref stOy);
-            _camera.MV_CC_GetIntValueEx_NET("WidthMax", ref stWmax);
-            _camera.MV_CC_GetIntValueEx_NET("HeightMax", ref stHmax);
-
-            if (stWmax.nCurValue > 0 && stHmax.nCurValue > 0)
-            {
-                _sensorMaxWidth = (int)stWmax.nCurValue;
-                _sensorMaxHeight = (int)stHmax.nCurValue;
-                bool isCropped = (stW.nCurValue < stWmax.nCurValue || stH.nCurValue < stHmax.nCurValue || stOx.nCurValue > 0 || stOy.nCurValue > 0);
-                p.EnableHardwareRoi = isCropped;
-                p.RoiWidth = (int)stW.nCurValue;
-                p.RoiHeight = (int)stH.nCurValue;
-                p.RoiOffsetX = (int)stOx.nCurValue;
-                p.RoiOffsetY = (int)stOy.nCurValue;
-            }
-
-            lock (_lock)
-            {
-                _hardwareReverseXApplied = p.ReverseX;
-                _hardwareReverseYApplied = p.ReverseY;
-                _parameters = p.Clone();
-            }
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[HikCameraDriver] ReadParameters exception: {ex.Message}");
-        }
-
-        return p;
-    });
-}
+    // ApplyParametersAsync, ReadParametersAsync and GenICam parameter helpers are in HikCameraDriver.Parameters.cs
 
     private static string MapPixelFormatToGenICam(string format)
     {
