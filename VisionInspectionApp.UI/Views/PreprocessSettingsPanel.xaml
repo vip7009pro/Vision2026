@@ -1,0 +1,572 @@
+<UserControl x:Class="VisionInspectionApp.UI.Views.PreprocessSettingsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:controls="clr-namespace:VisionInspectionApp.UI.Controls"
+             xmlns:converters="clr-namespace:VisionInspectionApp.UI.Converters"
+             mc:Ignorable="d"
+             Foreground="{DynamicResource TextBrush}">
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <converters:InverseBoolToVisConverter x:Key="InverseBoolToVis"/>
+        <Style x:Key="FilterExpanderStyle" TargetType="Expander">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource WindowBackgroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+            <Setter Property="Padding" Value="6"/>
+        </Style>
+    </UserControl.Resources>
+
+    <Border Background="{DynamicResource PanelBackgroundBrush}"
+            BorderBrush="{DynamicResource AccentBrush}"
+            BorderThickness="1"
+            CornerRadius="4"
+            Padding="8">
+        <StackPanel>
+            <!-- Header + Reset + Active Summary -->
+            <Grid Margin="0,0,0,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="⚙️ Preprocessor Settings"
+                           FontWeight="Bold"
+                           FontSize="12"
+                           Foreground="{DynamicResource AccentBrush}"
+                           VerticalAlignment="Center"/>
+                <Button Grid.Column="1"
+                        Content="🔄 Reset"
+                        Command="{Binding ResetPreprocessSettingsCommand}"
+                        Padding="8,2"
+                        FontSize="10.5"
+                        ToolTip="Đưa toàn bộ bộ lọc Preprocess về mặc định"/>
+            </Grid>
+
+            <Border Background="{DynamicResource WindowBackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="3"
+                    Padding="6,3"
+                    Margin="0,0,0,6">
+                <TextBlock Text="{Binding ActivePreprocessSummaryText}"
+                           FontSize="10"
+                           Foreground="{DynamicResource TextMutedBrush}"
+                           TextWrapping="Wrap"/>
+            </Border>
+
+            <!-- 1. Color Channel & HSV Color Range Filter -->
+            <Expander Header="🎨 Kênh màu &amp; Lọc màu HSV" IsExpanded="True" Style="{StaticResource FilterExpanderStyle}">
+                <StackPanel Margin="0,4,0,0">
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="85"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Kênh màu:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                        <ComboBox Grid.Column="1"
+                                  ItemsSource="{Binding AvailableColorChannels}"
+                                  SelectedItem="{Binding ColorChannel, UpdateSourceTrigger=PropertyChanged}"
+                                  FontSize="11"
+                                  ToolTip="Trích xuất kênh màu (RGB, HSV, Lab a/b, YCrCb, Max/Min, R-G, B-R)"/>
+                    </Grid>
+
+                    <CheckBox Content="Chuyển ảnh xám (Grayscale)"
+                              IsChecked="{Binding UseGray, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,2,0,4"
+                              FontSize="11"
+                              Foreground="{DynamicResource TextBrush}"/>
+
+                    <CheckBox Content="Lọc dải màu HSV (Color Range Filter)"
+                              IsChecked="{Binding UseColorRangeFilter, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,2,0,4"
+                              FontSize="11"
+                              Foreground="{DynamicResource TextBrush}"/>
+
+                    <StackPanel Margin="8,0,0,2"
+                                IsEnabled="{Binding UseColorRangeFilter}"
+                                Visibility="{Binding UseColorRangeFilter, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="Hue Min (0 - 179, nếu Min &gt; Max sẽ vòng qua đỏ):"
+                                                     Minimum="0" Maximum="179" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                     Value="{Binding ColorRangeHueMin, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Hue Max (0 - 179):"
+                                                     Minimum="0" Maximum="179" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                     Value="{Binding ColorRangeHueMax, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Saturation Min (0 - 255):"
+                                                     Minimum="0" Maximum="255" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                     Value="{Binding ColorRangeSatMin, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Saturation Max (0 - 255):"
+                                                     Minimum="0" Maximum="255" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                     Value="{Binding ColorRangeSatMax, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Value Min (0 - 255):"
+                                                     Minimum="0" Maximum="255" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                     Value="{Binding ColorRangeValMin, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Value Max (0 - 255):"
+                                                     Minimum="0" Maximum="255" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                     Value="{Binding ColorRangeValMax, Mode=TwoWay}" Margin="0,0,0,4"/>
+                        <CheckBox Content="Xuất mặt nạ nhị phân (0/255)"
+                                  IsChecked="{Binding ColorRangeOutputBinary, UpdateSourceTrigger=PropertyChanged}"
+                                  FontSize="10.5"
+                                  Margin="0,0,0,2"
+                                  Foreground="{DynamicResource TextBrush}"/>
+                        <CheckBox Content="Đảo vùng lọc HSV (Invert)"
+                                  IsChecked="{Binding ColorRangeInvert, UpdateSourceTrigger=PropertyChanged}"
+                                  FontSize="10.5"
+                                  Foreground="{DynamicResource TextBrush}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Expander>
+
+            <!-- 2. Brightness, Contrast & Tone -->
+            <Expander Header="☀️ Độ sáng, Tương phản &amp; Tông ảnh" IsExpanded="True" Style="{StaticResource FilterExpanderStyle}">
+                <StackPanel Margin="0,4,0,0">
+                    <CheckBox Content="Độ sáng &amp; Tương phản (Brightness / Contrast)"
+                              IsChecked="{Binding UseBrightnessContrast, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,0,0,4"
+                              FontSize="11"
+                              Foreground="{DynamicResource TextBrush}"/>
+                    <StackPanel Margin="8,0,0,4"
+                                IsEnabled="{Binding UseBrightnessContrast}"
+                                Visibility="{Binding UseBrightnessContrast, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="Contrast Gain Alpha (0.1 - 5.0):"
+                                                     Minimum="0.1" Maximum="5.0" TickFrequency="0.05" SmallChange="0.05" StringFormat="0.00"
+                                                     Value="{Binding ContrastAlpha, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Brightness Offset Beta (-255 .. +255):"
+                                                     Minimum="-255" Maximum="255" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                     Value="{Binding BrightnessBeta, Mode=TwoWay}"/>
+                    </StackPanel>
+
+                    <CheckBox Content="Ngưỡng mức sáng (Intensity Levels: Black/White)"
+                              IsChecked="{Binding UseIntensityLevels, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,2,0,4"
+                              FontSize="11"
+                              Foreground="{DynamicResource TextBrush}"/>
+                    <StackPanel Margin="8,0,0,4"
+                                IsEnabled="{Binding UseIntensityLevels}"
+                                Visibility="{Binding UseIntensityLevels, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="Black Point (0 - 254):"
+                                                     Minimum="0" Maximum="254" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                     Value="{Binding LevelsBlackPoint, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="White Point (1 - 255):"
+                                                     Minimum="1" Maximum="255" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                     Value="{Binding LevelsWhitePoint, Mode=TwoWay}"/>
+                    </StackPanel>
+
+                    <CheckBox Content="Hiệu chỉnh Gamma"
+                              IsChecked="{Binding UseGamma, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,2,0,4"
+                              FontSize="11"
+                              Foreground="{DynamicResource TextBrush}"/>
+                    <StackPanel Margin="8,0,0,4"
+                                IsEnabled="{Binding UseGamma}"
+                                Visibility="{Binding UseGamma, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="Gamma (0.1 - 5.0):"
+                                                     Minimum="0.1" Maximum="5.0" TickFrequency="0.05" SmallChange="0.05" StringFormat="0.00"
+                                                     Value="{Binding GammaValue, Mode=TwoWay}"/>
+                    </StackPanel>
+
+                    <CheckBox Content="Đường cong Sigmoid (S-Curve Contrast)"
+                              IsChecked="{Binding UseSigmoidContrast, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,2,0,4"
+                              FontSize="11"
+                              Foreground="{DynamicResource TextBrush}"/>
+                    <StackPanel Margin="8,0,0,4"
+                                IsEnabled="{Binding UseSigmoidContrast}"
+                                Visibility="{Binding UseSigmoidContrast, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="Sigmoid Gain (0.5 - 20.0):"
+                                                     Minimum="0.5" Maximum="20.0" TickFrequency="0.5" SmallChange="0.5" StringFormat="0.0"
+                                                     Value="{Binding SigmoidGain, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Sigmoid Cutoff (0.05 - 0.95):"
+                                                     Minimum="0.05" Maximum="0.95" TickFrequency="0.02" SmallChange="0.02" StringFormat="0.00"
+                                                     Value="{Binding SigmoidCutoff, Mode=TwoWay}"/>
+                    </StackPanel>
+
+                    <CheckBox Content="Kéo giãn phân vị (Percentile Contrast Stretch)"
+                              IsChecked="{Binding UseContrastStretch, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,2,0,4"
+                              FontSize="11"
+                              Foreground="{DynamicResource TextBrush}"/>
+                    <StackPanel Margin="8,0,0,4"
+                                IsEnabled="{Binding UseContrastStretch}"
+                                Visibility="{Binding UseContrastStretch, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="Low Percentile % (0 - 49):"
+                                                     Minimum="0" Maximum="49" TickFrequency="0.5" SmallChange="0.5" StringFormat="0.0"
+                                                     Value="{Binding ContrastLowPercentile, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="High Percentile % (51 - 100):"
+                                                     Minimum="51" Maximum="100" TickFrequency="0.5" SmallChange="0.5" StringFormat="0.0"
+                                                     Value="{Binding ContrastHighPercentile, Mode=TwoWay}"/>
+                    </StackPanel>
+
+                    <CheckBox Content="Tự động tương phản (Auto Contrast Min-Max)"
+                              IsChecked="{Binding UseAutoContrast, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,2,0,4"
+                              FontSize="11"
+                              Foreground="{DynamicResource TextBrush}"/>
+                    <CheckBox Content="Cân bằng Histogram (Histogram Equalization)"
+                              IsChecked="{Binding UseHistogramEqualization, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,2,0,4"
+                              FontSize="11"
+                              Foreground="{DynamicResource TextBrush}"/>
+                    <CheckBox Content="Đảo âm bản (Invert Colors)"
+                              IsChecked="{Binding InvertColors, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,2,0,0"
+                              FontSize="11"
+                              Foreground="{DynamicResource TextBrush}"/>
+                </StackPanel>
+            </Expander>
+
+            <!-- 3. Illumination Profile -->
+            <Expander Header="💡 Cân bằng chiếu sáng (Illumination)" IsExpanded="True" Style="{StaticResource FilterExpanderStyle}">
+                <StackPanel Margin="0,4,0,0">
+                    <ComboBox ItemsSource="{Binding AvailableIlluminationCorrectionPresets}"
+                              SelectedItem="{Binding IlluminationCorrection, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,0,0,6"
+                              FontSize="11"/>
+
+                    <StackPanel Visibility="{Binding IsIlluminationKernelVisible, Converter={StaticResource BoolToVis}}"
+                                ToolTip="Kích thước Kernel ước lượng nền sáng">
+                        <controls:SliderNumericInput Label="Illumination Kernel Size (lẻ 3 - 401):"
+                                                     Minimum="3" Maximum="401" TickFrequency="2" IsSnapToTickEnabled="True" IsInteger="True" SnapOdd="True" StringFormat="0"
+                                                     Value="{Binding IlluminationKernel, Mode=TwoWay}"/>
+                    </StackPanel>
+
+                    <StackPanel Visibility="{Binding IsIlluminationClaheVisible, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="CLAHE Clip Limit (0.1 - 40.0):"
+                                                     Minimum="0.1" Maximum="40.0" TickFrequency="0.1" SmallChange="0.1" StringFormat="0.0"
+                                                     Value="{Binding ClaheClipLimit, Mode=TwoWay}" Margin="0,0,0,4"/>
+                        <controls:SliderNumericInput Label="CLAHE Tile Grid (2 - 32):"
+                                                     Minimum="2" Maximum="32" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                     Value="{Binding ClaheTileGrid, Mode=TwoWay}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Expander>
+
+            <!-- 4. Filters & Denoising -->
+            <Expander Header="🧹 Khử nhiễu &amp; Làm mịn (Denoising)" IsExpanded="False" Style="{StaticResource FilterExpanderStyle}">
+                <StackPanel Margin="0,4,0,0">
+                    <CheckBox Content="Gaussian Blur" IsChecked="{Binding UseGaussianBlur, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,4" FontSize="11"/>
+                    <StackPanel Margin="8,0,0,4" IsEnabled="{Binding UseGaussianBlur}" Visibility="{Binding UseGaussianBlur, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="Gaussian Kernel (lẻ 1 - 51):"
+                                                     Minimum="1" Maximum="51" TickFrequency="2" IsSnapToTickEnabled="True" IsInteger="True" SnapOdd="True" StringFormat="0"
+                                                     Value="{Binding BlurKernel, Mode=TwoWay}"/>
+                    </StackPanel>
+
+                    <CheckBox Content="Median Blur (Khử nhiễu muối tiêu)" IsChecked="{Binding UseMedianBlur, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,4" FontSize="11"/>
+                    <StackPanel Margin="8,0,0,4" IsEnabled="{Binding UseMedianBlur}" Visibility="{Binding UseMedianBlur, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="Median Kernel (lẻ 3 - 31):"
+                                                     Minimum="3" Maximum="31" TickFrequency="2" IsSnapToTickEnabled="True" IsInteger="True" SnapOdd="True" StringFormat="0"
+                                                     Value="{Binding MedianKernel, Mode=TwoWay}"/>
+                    </StackPanel>
+
+                    <CheckBox Content="Box Blur (Làm mịn trung bình nhanh)" IsChecked="{Binding UseBoxBlur, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,4" FontSize="11"/>
+                    <StackPanel Margin="8,0,0,4" IsEnabled="{Binding UseBoxBlur}" Visibility="{Binding UseBoxBlur, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="Box Kernel (lẻ 3 - 51):"
+                                                     Minimum="3" Maximum="51" TickFrequency="2" IsSnapToTickEnabled="True" IsInteger="True" SnapOdd="True" StringFormat="0"
+                                                     Value="{Binding BoxKernel, Mode=TwoWay}"/>
+                    </StackPanel>
+
+                    <CheckBox Content="Bilateral Filter (Làm mịn giữ nét biên)" IsChecked="{Binding UseBilateralFilter, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,4" FontSize="11"/>
+                    <StackPanel Margin="8,0,0,4" IsEnabled="{Binding UseBilateralFilter}" Visibility="{Binding UseBilateralFilter, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="Diameter (1 - 15):"
+                                                     Minimum="1" Maximum="15" TickFrequency="2" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                     Value="{Binding BilateralDiameter, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Sigma Color (1 - 150):"
+                                                     Minimum="1" Maximum="150" TickFrequency="5" StringFormat="0"
+                                                     Value="{Binding BilateralSigmaColor, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Sigma Space (1 - 150):"
+                                                     Minimum="1" Maximum="150" TickFrequency="5" StringFormat="0"
+                                                     Value="{Binding BilateralSigmaSpace, Mode=TwoWay}"/>
+                    </StackPanel>
+
+                    <CheckBox Content="Guided Filter (Lọc dẫn hướng giữ cạnh O(N))" IsChecked="{Binding UseGuidedFilter, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,4" FontSize="11"/>
+                    <StackPanel Margin="8,0,0,4" IsEnabled="{Binding UseGuidedFilter}" Visibility="{Binding UseGuidedFilter, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="Radius (1 - 30):"
+                                                     Minimum="1" Maximum="30" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                     Value="{Binding GuidedRadius, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Epsilon (1 - 10000):"
+                                                     Minimum="1" Maximum="10000" TickFrequency="10" StringFormat="0"
+                                                     Value="{Binding GuidedEps, Mode=TwoWay}"/>
+                    </StackPanel>
+
+                    <CheckBox Content="Non-Local Means Denoise (Khử nhiễu mạnh)" IsChecked="{Binding UseNlMeansDenoise, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,4" FontSize="11"/>
+                    <StackPanel Margin="8,0,0,2" IsEnabled="{Binding UseNlMeansDenoise}" Visibility="{Binding UseNlMeansDenoise, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="Strength h (1 - 30):"
+                                                     Minimum="1" Maximum="30" TickFrequency="0.5" SmallChange="0.5" StringFormat="0.0"
+                                                     Value="{Binding NlMeansH, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Template Window (lẻ 3 - 11):"
+                                                     Minimum="3" Maximum="11" TickFrequency="2" IsSnapToTickEnabled="True" IsInteger="True" SnapOdd="True" StringFormat="0"
+                                                     Value="{Binding NlMeansTemplateWindow, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Search Window (lẻ 7 - 31):"
+                                                     Minimum="7" Maximum="31" TickFrequency="2" IsSnapToTickEnabled="True" IsInteger="True" SnapOdd="True" StringFormat="0"
+                                                     Value="{Binding NlMeansSearchWindow, Mode=TwoWay}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Expander>
+
+            <!-- 5. Sharpen, DoG & Gabor -->
+            <Expander Header="✨ Làm nét, DoG &amp; Lọc hướng Gabor" IsExpanded="False" Style="{StaticResource FilterExpanderStyle}">
+                <StackPanel Margin="0,4,0,0">
+                    <CheckBox Content="Làm nét ảnh (Sharpen / Emphasize)" IsChecked="{Binding UseSharpen, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,4" FontSize="11"/>
+                    <StackPanel Margin="8,0,0,4" IsEnabled="{Binding UseSharpen}" Visibility="{Binding UseSharpen, Converter={StaticResource BoolToVis}}">
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="85"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Phương pháp:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableSharpenMethods}" SelectedItem="{Binding SharpenMethod, UpdateSourceTrigger=PropertyChanged}" FontSize="11"/>
+                        </Grid>
+                        <controls:SliderNumericInput Label="Amount / Độ nét (0.1 - 5.0):"
+                                                     Minimum="0.1" Maximum="5.0" TickFrequency="0.1" SmallChange="0.1" StringFormat="0.00"
+                                                     Value="{Binding SharpenAmount, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Radius / Mask Size (lẻ 3 - 31):"
+                                                     Minimum="3" Maximum="31" TickFrequency="2" IsSnapToTickEnabled="True" IsInteger="True" SnapOdd="True" StringFormat="0"
+                                                     Value="{Binding SharpenRadius, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <StackPanel Visibility="{Binding IsSharpenUnsharpMask, Converter={StaticResource BoolToVis}}">
+                            <controls:SliderNumericInput Label="Threshold bỏ qua nhiễu (0 - 100):"
+                                                         Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                         Value="{Binding SharpenThreshold, Mode=TwoWay}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <CheckBox Content="Difference of Gaussians (DoG Bandpass)" IsChecked="{Binding UseDoG, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,4" FontSize="11"/>
+                    <StackPanel Margin="8,0,0,4" IsEnabled="{Binding UseDoG}" Visibility="{Binding UseDoG, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="Sigma 1 (0.3 - 15.0):"
+                                                     Minimum="0.3" Maximum="15.0" TickFrequency="0.1" SmallChange="0.1" StringFormat="0.0"
+                                                     Value="{Binding DoGSigma1, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Sigma 2 (0.5 - 30.0):"
+                                                     Minimum="0.5" Maximum="30.0" TickFrequency="0.2" SmallChange="0.2" StringFormat="0.0"
+                                                     Value="{Binding DoGSigma2, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <CheckBox Content="Chuẩn hóa Min-Max (0..255)" IsChecked="{Binding DoGNormalize, UpdateSourceTrigger=PropertyChanged}" FontSize="10.5"/>
+                    </StackPanel>
+
+                    <CheckBox Content="Gabor Filter (Lọc vân &amp; hướng xước)" IsChecked="{Binding UseGaborFilter, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,4" FontSize="11"/>
+                    <StackPanel Margin="8,0,0,2" IsEnabled="{Binding UseGaborFilter}" Visibility="{Binding UseGaborFilter, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="Kernel Size (lẻ 3 - 51):"
+                                                     Minimum="3" Maximum="51" TickFrequency="2" IsSnapToTickEnabled="True" IsInteger="True" SnapOdd="True" StringFormat="0"
+                                                     Value="{Binding GaborKernelSize, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Góc hướng Theta (0° - 180°):"
+                                                     Minimum="0" Maximum="180" TickFrequency="5" StringFormat="0"
+                                                     Value="{Binding GaborThetaDeg, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Bước sóng Lambda (2 - 50):"
+                                                     Minimum="2" Maximum="50" TickFrequency="0.5" SmallChange="0.5" StringFormat="0.0"
+                                                     Value="{Binding GaborLambda, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Sigma (0.5 - 20.0):"
+                                                     Minimum="0.5" Maximum="20.0" TickFrequency="0.5" SmallChange="0.5" StringFormat="0.0"
+                                                     Value="{Binding GaborSigma, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Aspect Ratio Gamma (0.1 - 2.0):"
+                                                     Minimum="0.1" Maximum="2.0" TickFrequency="0.05" SmallChange="0.05" StringFormat="0.00"
+                                                     Value="{Binding GaborGamma, Mode=TwoWay}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Expander>
+
+            <!-- 6. Gradient, Canny & Auto Edge -->
+            <Expander Header="📐 Đạo hàm, Canny &amp; Auto Edge" IsExpanded="False" Style="{StaticResource FilterExpanderStyle}">
+                <StackPanel Margin="0,4,0,0">
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="85"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Gradient:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                        <ComboBox Grid.Column="1"
+                                  ItemsSource="{Binding AvailableGradientTypes}"
+                                  SelectedItem="{Binding GradientType, UpdateSourceTrigger=PropertyChanged}"
+                                  FontSize="11"/>
+                    </Grid>
+                    <StackPanel Margin="8,0,0,4" Visibility="{Binding IsGradientActive, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="Gradient Kernel (lẻ 1 - 7):"
+                                                     Minimum="1" Maximum="7" TickFrequency="2" IsSnapToTickEnabled="True" IsInteger="True" SnapOdd="True" StringFormat="0"
+                                                     Value="{Binding GradientKernel, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Gradient Scale (0.1 - 5.0):"
+                                                     Minimum="0.1" Maximum="5.0" TickFrequency="0.1" SmallChange="0.1" StringFormat="0.0"
+                                                     Value="{Binding GradientScale, Mode=TwoWay}"/>
+                    </StackPanel>
+
+                    <CheckBox Content="Canny Edge" IsChecked="{Binding UseCanny, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,4" FontSize="11"/>
+                    <StackPanel Margin="8,0,0,4" IsEnabled="{Binding UseCanny}" Visibility="{Binding UseCanny, Converter={StaticResource BoolToVis}}">
+                        <CheckBox Content="Auto Canny (Median Sigma tự động)"
+                                  IsChecked="{Binding UseAutoCanny, UpdateSourceTrigger=PropertyChanged}"
+                                  Margin="0,0,0,4"
+                                  FontSize="10.5"/>
+                        <StackPanel Visibility="{Binding UseAutoCanny, Converter={StaticResource BoolToVis}}">
+                            <controls:SliderNumericInput Label="Auto Canny Sigma (0.05 - 0.95):"
+                                                         Minimum="0.05" Maximum="0.95" TickFrequency="0.02" SmallChange="0.02" StringFormat="0.00"
+                                                         Value="{Binding AutoCannySigma, Mode=TwoWay}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding UseAutoCanny, Converter={StaticResource InverseBoolToVis}}">
+                            <controls:SliderNumericInput Label="Canny Thresh 1 (0 - 255):"
+                                                         Minimum="0" Maximum="255" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                         Value="{Binding Canny1, Mode=TwoWay}" Margin="0,0,0,3"/>
+                            <controls:SliderNumericInput Label="Canny Thresh 2 (0 - 255):"
+                                                         Minimum="0" Maximum="255" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                         Value="{Binding Canny2, Mode=TwoWay}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <CheckBox Content="⚡ Auto Edge (Tem trắng / Tương phản yếu)"
+                              IsChecked="{Binding UseAutoEdge, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,2,0,4"
+                              FontSize="11"
+                              Foreground="{DynamicResource AccentBrush}"/>
+                    <StackPanel Margin="8,0,0,2" IsEnabled="{Binding UseAutoEdge}" Visibility="{Binding UseAutoEdge, Converter={StaticResource BoolToVis}}">
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="85"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Chiến lược:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableAutoEdgeMethods}" SelectedItem="{Binding AutoEdgeMethod, UpdateSourceTrigger=PropertyChanged}" FontSize="11"/>
+                        </Grid>
+                        <controls:SliderNumericInput Label="Độ tin cậy tối thiểu (0.1 - 0.95):"
+                                                     Minimum="0.1" Maximum="0.95" TickFrequency="0.05" SmallChange="0.05" StringFormat="0.00"
+                                                     Value="{Binding AutoEdgeMinConfidence, Mode=TwoWay}" Margin="0,0,0,4"/>
+                        <CheckBox Content="Đảo vùng kết quả Auto Edge" IsChecked="{Binding AutoEdgeInvert, UpdateSourceTrigger=PropertyChanged}" FontSize="10.5"/>
+                    </StackPanel>
+                </StackPanel>
+            </Expander>
+
+            <!-- 7. Threshold / Binarize -->
+            <Expander Header="⬛ Phân ngưỡng nhị phân (Threshold)" IsExpanded="True" Style="{StaticResource FilterExpanderStyle}">
+                <StackPanel Margin="0,4,0,0">
+                    <CheckBox Content="Kích hoạt Threshold / Binarize"
+                              IsChecked="{Binding UseThreshold, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,0,0,4"
+                              FontSize="11"/>
+                    <StackPanel IsEnabled="{Binding UseThreshold}">
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="85"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Thuật toán:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <ComboBox Grid.Column="1"
+                                      ItemsSource="{Binding AvailableThresholdTypes}"
+                                      SelectedItem="{Binding ThresholdType, UpdateSourceTrigger=PropertyChanged}"
+                                      FontSize="11"/>
+                        </Grid>
+
+                        <!-- Binary / Hysteresis -->
+                        <StackPanel Visibility="{Binding IsThresholdBinaryOrHysteresis, Converter={StaticResource BoolToVis}}">
+                            <controls:SliderNumericInput Label="Threshold Low (0 - 255):"
+                                                         Minimum="0" Maximum="255" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                         Value="{Binding ThresholdLow, Mode=TwoWay}" Margin="0,0,0,3"/>
+                            <controls:SliderNumericInput Label="Threshold High (0 - 255):"
+                                                         Minimum="0" Maximum="255" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                         Value="{Binding ThresholdHigh, Mode=TwoWay}" Margin="0,0,0,4"/>
+                        </StackPanel>
+
+                        <!-- Single Threshold (Truncate / ToZero / ToZeroInv) -->
+                        <StackPanel Visibility="{Binding IsThresholdSingleValue, Converter={StaticResource BoolToVis}}">
+                            <controls:SliderNumericInput Label="Threshold Value (0 - 255):"
+                                                         Minimum="0" Maximum="255" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                         Value="{Binding ThresholdLow, Mode=TwoWay}" Margin="0,0,0,4"/>
+                        </StackPanel>
+
+                        <!-- Local / AdaptiveMean -->
+                        <StackPanel Visibility="{Binding IsThresholdAdaptiveLocal, Converter={StaticResource BoolToVis}}">
+                            <controls:SliderNumericInput Label="Mask Size (lẻ 3 - 201):"
+                                                         Minimum="3" Maximum="201" TickFrequency="2" IsSnapToTickEnabled="True" IsInteger="True" SnapOdd="True" StringFormat="0"
+                                                         Value="{Binding MaskWidth, Mode=TwoWay}" Margin="0,0,0,3"/>
+                            <controls:SliderNumericInput Label="Offset C (-100 .. +100):"
+                                                         Minimum="-100" Maximum="100" TickFrequency="1" StringFormat="0.0"
+                                                         Value="{Binding LocalOffset, Mode=TwoWay}" Margin="0,0,0,4"/>
+                            <CheckBox Content="Đảo nhị phân cục bộ (Invert Local)" IsChecked="{Binding InvertLocal, UpdateSourceTrigger=PropertyChanged}" FontSize="10.5" Margin="0,0,0,4"/>
+                        </StackPanel>
+
+                        <!-- Sauvola / Wolf -->
+                        <StackPanel Visibility="{Binding IsThresholdSauvolaOrWolf, Converter={StaticResource BoolToVis}}">
+                            <controls:SliderNumericInput Label="Window Size (lẻ 3 - 201):"
+                                                         Minimum="3" Maximum="201" TickFrequency="2" IsSnapToTickEnabled="True" IsInteger="True" SnapOdd="True" StringFormat="0"
+                                                         Value="{Binding MaskWidth, Mode=TwoWay}" Margin="0,0,0,3"/>
+                            <controls:SliderNumericInput Label="Tham số k (0.01 - 0.80):"
+                                                         Minimum="0.01" Maximum="0.80" TickFrequency="0.02" SmallChange="0.02" StringFormat="0.00"
+                                                         Value="{Binding SauvolaK, Mode=TwoWay}" Margin="0,0,0,3"/>
+                            <controls:SliderNumericInput Label="Tham số R (1 - 255):"
+                                                         Minimum="1" Maximum="255" TickFrequency="1" StringFormat="0"
+                                                         Value="{Binding SauvolaR, Mode=TwoWay}" Margin="0,0,0,4"/>
+                        </StackPanel>
+
+                        <!-- Niblack -->
+                        <StackPanel Visibility="{Binding IsThresholdNiblack, Converter={StaticResource BoolToVis}}">
+                            <controls:SliderNumericInput Label="Window Size (lẻ 3 - 201):"
+                                                         Minimum="3" Maximum="201" TickFrequency="2" IsSnapToTickEnabled="True" IsInteger="True" SnapOdd="True" StringFormat="0"
+                                                         Value="{Binding MaskWidth, Mode=TwoWay}" Margin="0,0,0,3"/>
+                            <controls:SliderNumericInput Label="Niblack k (-1.0 .. +1.0):"
+                                                         Minimum="-1.0" Maximum="1.0" TickFrequency="0.05" SmallChange="0.05" StringFormat="0.00"
+                                                         Value="{Binding NiblackK, Mode=TwoWay}" Margin="0,0,0,4"/>
+                        </StackPanel>
+
+                        <!-- Bradley -->
+                        <StackPanel Visibility="{Binding IsThresholdBradley, Converter={StaticResource BoolToVis}}">
+                            <controls:SliderNumericInput Label="Window Size (lẻ 3 - 201):"
+                                                         Minimum="3" Maximum="201" TickFrequency="2" IsSnapToTickEnabled="True" IsInteger="True" SnapOdd="True" StringFormat="0"
+                                                         Value="{Binding MaskWidth, Mode=TwoWay}" Margin="0,0,0,3"/>
+                            <controls:SliderNumericInput Label="Bradley T % (1 - 60):"
+                                                         Minimum="1" Maximum="60" TickFrequency="1" StringFormat="0.0"
+                                                         Value="{Binding BradleyT, Mode=TwoWay}" Margin="0,0,0,4"/>
+                        </StackPanel>
+
+                        <CheckBox Content="Đảo nhị phân (Invert Binary)"
+                                  IsChecked="{Binding InvertBinary, UpdateSourceTrigger=PropertyChanged}"
+                                  Visibility="{Binding IsThresholdInvertVisible, Converter={StaticResource BoolToVis}}"
+                                  FontSize="10.5"/>
+                    </StackPanel>
+                </StackPanel>
+            </Expander>
+
+            <!-- 8. Morphology & Post-Binary Cleanup -->
+            <Expander Header="🔷 Hình thái học &amp; Dọn nhiễu vùng" IsExpanded="False" Style="{StaticResource FilterExpanderStyle}" Margin="0">
+                <StackPanel Margin="0,4,0,0">
+                    <CheckBox Content="Kích hoạt Morphology" IsChecked="{Binding UseMorphology, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,4" FontSize="11"/>
+                    <StackPanel Margin="8,0,0,4" IsEnabled="{Binding UseMorphology}" Visibility="{Binding UseMorphology, Converter={StaticResource BoolToVis}}">
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="85"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Phép toán:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableMorphTypes}" SelectedItem="{Binding MorphType, UpdateSourceTrigger=PropertyChanged}" FontSize="11"/>
+                        </Grid>
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="85"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Hình kernel:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableMorphShapes}" SelectedItem="{Binding MorphShape, UpdateSourceTrigger=PropertyChanged}" FontSize="11"/>
+                        </Grid>
+                        <controls:SliderNumericInput Label="Kernel Size (lẻ 1 - 31):"
+                                                     Minimum="1" Maximum="31" TickFrequency="2" IsSnapToTickEnabled="True" IsInteger="True" SnapOdd="True" StringFormat="0"
+                                                     Value="{Binding MorphKernelSize, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Số lần lặp (1 - 10):"
+                                                     Minimum="1" Maximum="10" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                     Value="{Binding MorphIterations, Mode=TwoWay}"/>
+                    </StackPanel>
+
+                    <CheckBox Content="Lấp lỗ kín bên trong vùng trắng (Fill Holes)"
+                              IsChecked="{Binding UseFillHoles, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,2,0,4"
+                              FontSize="11"/>
+
+                    <CheckBox Content="Lọc nhiễu theo diện tích vùng (Area Filter)"
+                              IsChecked="{Binding UseAreaFilter, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,2,0,4"
+                              FontSize="11"/>
+                    <StackPanel Margin="8,0,0,2" IsEnabled="{Binding UseAreaFilter}" Visibility="{Binding UseAreaFilter, Converter={StaticResource BoolToVis}}">
+                        <controls:SliderNumericInput Label="Min Area (px):"
+                                                     Minimum="0" Maximum="50000" TickFrequency="10" IsSnapToTickEnabled="False" IsInteger="True" StringFormat="0"
+                                                     Value="{Binding AreaFilterMinPx, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        <controls:SliderNumericInput Label="Max Area (px, 0 = không giới hạn):"
+                                                     Minimum="0" Maximum="200000" TickFrequency="50" IsSnapToTickEnabled="False" IsInteger="True" StringFormat="0"
+                                                     Value="{Binding AreaFilterMaxPx, Mode=TwoWay}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Expander>
+        </StackPanel>
+    </Border>
+</UserControl>

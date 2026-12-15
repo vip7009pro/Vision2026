@@ -666,7 +666,7 @@ public sealed class DefectDetectionResult
     public List<DefectBlob> Defects { get; } = new();
 }
 
-public sealed class ImagePreprocessor
+public sealed partial class ImagePreprocessor
 {
     private static readonly Mat MorphKernel3x3 = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(3, 3));
 
@@ -802,6 +802,97 @@ public sealed class ImagePreprocessor
                 {
                     Cv2.CvtColor(src, lab, ColorConversionCodes.BGR2Lab);
                     Cv2.ExtractChannel(lab, dst, 0);
+                }
+                break;
+            case PreprocessColorChannel.Lab_a:
+                using (var lab = new Mat())
+                {
+                    Cv2.CvtColor(src, lab, ColorConversionCodes.BGR2Lab);
+                    Cv2.ExtractChannel(lab, dst, 1);
+                }
+                break;
+            case PreprocessColorChannel.Lab_b:
+                using (var lab = new Mat())
+                {
+                    Cv2.CvtColor(src, lab, ColorConversionCodes.BGR2Lab);
+                    Cv2.ExtractChannel(lab, dst, 2);
+                }
+                break;
+            case PreprocessColorChannel.YCrCb_Y:
+                using (var ycrcb = new Mat())
+                {
+                    Cv2.CvtColor(src, ycrcb, ColorConversionCodes.BGR2YCrCb);
+                    Cv2.ExtractChannel(ycrcb, dst, 0);
+                }
+                break;
+            case PreprocessColorChannel.YCrCb_Cr:
+                using (var ycrcb = new Mat())
+                {
+                    Cv2.CvtColor(src, ycrcb, ColorConversionCodes.BGR2YCrCb);
+                    Cv2.ExtractChannel(ycrcb, dst, 1);
+                }
+                break;
+            case PreprocessColorChannel.YCrCb_Cb:
+                using (var ycrcb = new Mat())
+                {
+                    Cv2.CvtColor(src, ycrcb, ColorConversionCodes.BGR2YCrCb);
+                    Cv2.ExtractChannel(ycrcb, dst, 2);
+                }
+                break;
+            case PreprocessColorChannel.GrayMax:
+                {
+                    var chs = Cv2.Split(src);
+                    try
+                    {
+                        using var m01 = new Mat();
+                        Cv2.Max(chs[0], chs[1], m01);
+                        Cv2.Max(m01, chs[2], dst);
+                    }
+                    finally
+                    {
+                        foreach (var c in chs) c.Dispose();
+                    }
+                }
+                break;
+            case PreprocessColorChannel.GrayMin:
+                {
+                    var chs = Cv2.Split(src);
+                    try
+                    {
+                        using var m01 = new Mat();
+                        Cv2.Min(chs[0], chs[1], m01);
+                        Cv2.Min(m01, chs[2], dst);
+                    }
+                    finally
+                    {
+                        foreach (var c in chs) c.Dispose();
+                    }
+                }
+                break;
+            case PreprocessColorChannel.RedMinusGreen:
+                {
+                    var chs = Cv2.Split(src);
+                    try
+                    {
+                        Cv2.Subtract(chs[2], chs[1], dst);
+                    }
+                    finally
+                    {
+                        foreach (var c in chs) c.Dispose();
+                    }
+                }
+                break;
+            case PreprocessColorChannel.BlueMinusRed:
+                {
+                    var chs = Cv2.Split(src);
+                    try
+                    {
+                        Cv2.Subtract(chs[0], chs[2], dst);
+                    }
+                    finally
+                    {
+                        foreach (var c in chs) c.Dispose();
+                    }
                 }
                 break;
             default:
@@ -1023,7 +1114,14 @@ public sealed class ImagePreprocessor
 
         try
         {
-            // 1. Trích xuất kênh màu cụ thể (Color Channel Extraction)
+            // 1a. Lọc dải màu HSV (Color Range Filter)
+            if (settings.UseColorRangeFilter && current.Channels() >= 3)
+            {
+                var crMat = ApplyColorRangeFilter(current, settings);
+                AdvanceCurrent(crMat);
+            }
+
+            // 1b. Trích xuất kênh màu cụ thể (Color Channel Extraction)
             if (settings.ColorChannel != PreprocessColorChannel.All && current.Channels() >= 3)
             {
                 var chMat = ApplyColorChannel(current, settings.ColorChannel);
@@ -1031,11 +1129,15 @@ public sealed class ImagePreprocessor
             }
 
             // 2. Chuyển Grayscale nếu cần
-            bool needsGray = settings.UseGray || settings.UseThreshold || settings.UseCanny || settings.UseMorphology 
+            bool needsGray = settings.UseGray || settings.UseThreshold || settings.UseCanny || settings.UseMorphology
                 || (settings.IlluminationCorrection != IlluminationCorrectionPreset.None)
-                || settings.UseAutoEdge || settings.GradientType != PreprocessGradientType.None 
-                || settings.UseAutoContrast || settings.UseGamma || settings.InvertColors 
-                || settings.UseMedianBlur || settings.UseBilateralFilter;
+                || settings.UseAutoEdge || settings.GradientType != PreprocessGradientType.None
+                || settings.UseAutoContrast || settings.UseGamma || settings.InvertColors
+                || settings.UseMedianBlur || settings.UseBilateralFilter
+                || settings.UseHistogramEqualization || settings.UseContrastStretch
+                || settings.UseGuidedFilter || settings.UseNlMeansDenoise
+                || settings.UseDoG || settings.UseGaborFilter
+                || settings.UseFillHoles || settings.UseAreaFilter;
 
             if (needsGray && current.Channels() > 1)
             {
@@ -1052,12 +1154,42 @@ public sealed class ImagePreprocessor
                 AdvanceCurrent(inv);
             }
 
+            // 3b. Độ sáng & Tương phản (Brightness & Contrast)
+            if (settings.UseBrightnessContrast &&
+                (Math.Abs(settings.ContrastAlpha - 1.0) > 1e-4 || Math.Abs(settings.BrightnessBeta) > 1e-4))
+            {
+                var bcMat = ApplyBrightnessContrast(current, settings.ContrastAlpha, settings.BrightnessBeta);
+                AdvanceCurrent(bcMat);
+            }
+
+            // 3c. Ngưỡng mức sáng (Intensity Levels: Black/White Point)
+            if (settings.UseIntensityLevels && (settings.LevelsBlackPoint > 0 || settings.LevelsWhitePoint < 255))
+            {
+                var lvlMat = ApplyIntensityLevels(current, settings.LevelsBlackPoint, settings.LevelsWhitePoint);
+                AdvanceCurrent(lvlMat);
+            }
+
             // 4. Kéo giãn tương phản tự động (Auto Contrast / Min-Max Stretching)
             if (settings.UseAutoContrast)
             {
                 var norm = new Mat();
                 Cv2.Normalize(current, norm, 0, 255, NormTypes.MinMax);
                 AdvanceCurrent(norm);
+            }
+
+            // 4b. Kéo giãn tương phản theo phân vị (Percentile Contrast Stretch)
+            if (settings.UseContrastStretch)
+            {
+                var csMat = ApplyContrastStretch(current, settings.ContrastLowPercentile, settings.ContrastHighPercentile);
+                AdvanceCurrent(csMat);
+            }
+
+            // 4c. Cân bằng Histogram toàn cục (Histogram Equalization)
+            if (settings.UseHistogramEqualization)
+            {
+                var eqMat = new Mat();
+                Cv2.EqualizeHist(current, eqMat);
+                AdvanceCurrent(eqMat);
             }
 
             // 5. Hiệu chỉnh Gamma (LUT 256)
@@ -1069,11 +1201,15 @@ public sealed class ImagePreprocessor
                 {
                     lut[i] = (byte)Math.Clamp(Math.Round(Math.Pow(i / 255.0, gammaExp) * 255.0), 0, 255);
                 }
-                using var lutMat = new Mat(1, 256, MatType.CV_8UC1);
-                System.Runtime.InteropServices.Marshal.Copy(lut, 0, lutMat.Data, 256);
-                var dstGamma = new Mat();
-                Cv2.LUT(current, lutMat, dstGamma);
+                var dstGamma = ApplyLut256(current, lut);
                 AdvanceCurrent(dstGamma);
+            }
+
+            // 5b. Kéo giãn đường cong S (Sigmoid Contrast)
+            if (settings.UseSigmoidContrast)
+            {
+                var sigMat = ApplySigmoidContrast(current, settings.SigmoidGain, settings.SigmoidCutoff);
+                AdvanceCurrent(sigMat);
             }
 
             // 6. Cân bằng chiếu sáng (Illumination correction)
@@ -1116,6 +1252,11 @@ public sealed class ImagePreprocessor
                     clahe.Apply(current, dstClahe);
                     AdvanceCurrent(dstClahe);
                 }
+                else
+                {
+                    var extIllum = ApplyExtendedIllumination(current, settings.IlluminationCorrection, k);
+                    AdvanceCurrent(extIllum);
+                }
             }
 
             // 7. Khử nhiễu (Denoising)
@@ -1139,6 +1280,24 @@ public sealed class ImagePreprocessor
                 AdvanceCurrent(bil);
             }
 
+            if (settings.UseBoxBlur)
+            {
+                var box = ApplyBoxBlur(current, settings.BoxKernel);
+                AdvanceCurrent(box);
+            }
+
+            if (settings.UseGuidedFilter)
+            {
+                var gf = ApplyGuidedFilter(current, settings.GuidedRadius, settings.GuidedEps);
+                AdvanceCurrent(gf);
+            }
+
+            if (settings.UseNlMeansDenoise)
+            {
+                var nlm = ApplyNlMeansDenoise(current, settings.NlMeansH, settings.NlMeansTemplateWindow, settings.NlMeansSearchWindow);
+                AdvanceCurrent(nlm);
+            }
+
             if (settings.UseGaussianBlur)
             {
                 var k = settings.BlurKernel;
@@ -1152,55 +1311,32 @@ public sealed class ImagePreprocessor
                 AdvanceCurrent(blur);
             }
 
+            // 7b. Làm nét, DoG Bandpass & Lọc hướng Gabor
+            if (settings.UseSharpen)
+            {
+                var shp = ApplySharpen(current, settings.SharpenMethod, settings.SharpenAmount, settings.SharpenRadius, settings.SharpenThreshold);
+                AdvanceCurrent(shp);
+            }
+
+            if (settings.UseDoG)
+            {
+                var dog = ApplyDoG(current, settings.DoGSigma1, settings.DoGSigma2, settings.DoGNormalize);
+                AdvanceCurrent(dog);
+            }
+
+            if (settings.UseGaborFilter)
+            {
+                var gabor = ApplyGaborFilter(current, settings.GaborKernelSize, settings.GaborSigma, settings.GaborThetaDeg, settings.GaborLambda, settings.GaborGamma);
+                AdvanceCurrent(gabor);
+            }
+
             // 8. Đạo hàm & Gradient
             if (settings.GradientType != PreprocessGradientType.None)
             {
                 int gk = MakeOddAtLeast3(settings.GradientKernel);
                 double scale = settings.GradientScale <= 0 ? 1.0 : settings.GradientScale;
-
-                if (settings.GradientType == PreprocessGradientType.Sobel)
-                {
-                    using var gx = new Mat();
-                    using var gy = new Mat();
-                    Cv2.Sobel(current, gx, MatType.CV_16S, 1, 0, gk, scale);
-                    Cv2.Sobel(current, gy, MatType.CV_16S, 0, 1, gk, scale);
-                    using var ax = new Mat();
-                    using var ay = new Mat();
-                    Cv2.ConvertScaleAbs(gx, ax);
-                    Cv2.ConvertScaleAbs(gy, ay);
-                    var grad = new Mat();
-                    Cv2.AddWeighted(ax, 0.5, ay, 0.5, 0, grad);
-                    AdvanceCurrent(grad);
-                }
-                else if (settings.GradientType == PreprocessGradientType.Scharr)
-                {
-                    using var gx = new Mat();
-                    using var gy = new Mat();
-                    Cv2.Scharr(current, gx, MatType.CV_16S, 1, 0, scale);
-                    Cv2.Scharr(current, gy, MatType.CV_16S, 0, 1, scale);
-                    using var ax = new Mat();
-                    using var ay = new Mat();
-                    Cv2.ConvertScaleAbs(gx, ax);
-                    Cv2.ConvertScaleAbs(gy, ay);
-                    var grad = new Mat();
-                    Cv2.AddWeighted(ax, 0.5, ay, 0.5, 0, grad);
-                    AdvanceCurrent(grad);
-                }
-                else if (settings.GradientType == PreprocessGradientType.Laplacian)
-                {
-                    using var lap16 = new Mat();
-                    Cv2.Laplacian(current, lap16, MatType.CV_16S, gk, scale);
-                    var lap = new Mat();
-                    Cv2.ConvertScaleAbs(lap16, lap);
-                    AdvanceCurrent(lap);
-                }
-                else if (settings.GradientType == PreprocessGradientType.MorphGradient)
-                {
-                    using var kMat = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(gk, gk));
-                    var grad = new Mat();
-                    Cv2.MorphologyEx(current, grad, MorphTypes.Gradient, kMat);
-                    AdvanceCurrent(grad);
-                }
+                var grad = ApplyGradient(current, settings.GradientType, gk, scale);
+                AdvanceCurrent(grad);
             }
 
             // 9. Chế độ Tự động tìm biên Auto Edge (Candidate Evaluation & Scoring)
@@ -1216,37 +1352,88 @@ public sealed class ImagePreprocessor
             // 10. Phân ngưỡng Binarization / Threshold
             if (settings.UseThreshold)
             {
-                var thr = new Mat();
                 if (settings.ThresholdType == PreprocessThresholdType.Local)
                 {
                     int mw = settings.MaskWidth < 3 ? 3 : (settings.MaskWidth % 2 == 0 ? settings.MaskWidth + 1 : settings.MaskWidth);
                     int mh = settings.MaskHeight < 3 ? 3 : (settings.MaskHeight % 2 == 0 ? settings.MaskHeight + 1 : settings.MaskHeight);
                     int blockSize = Math.Max(mw, mh);
 
+                    var thr = new Mat();
                     var adaptiveType = settings.InvertLocal ? ThresholdTypes.BinaryInv : ThresholdTypes.Binary;
                     Cv2.AdaptiveThreshold(current, thr, 255, AdaptiveThresholdTypes.GaussianC, adaptiveType, blockSize, settings.LocalOffset);
                     AdvanceCurrent(thr);
                 }
+                else if (settings.ThresholdType == PreprocessThresholdType.AdaptiveMean)
+                {
+                    int mw = settings.MaskWidth < 3 ? 3 : (settings.MaskWidth % 2 == 0 ? settings.MaskWidth + 1 : settings.MaskWidth);
+                    int mh = settings.MaskHeight < 3 ? 3 : (settings.MaskHeight % 2 == 0 ? settings.MaskHeight + 1 : settings.MaskHeight);
+                    int blockSize = Math.Max(mw, mh);
+
+                    var thr = new Mat();
+                    var adaptiveType = settings.InvertLocal ? ThresholdTypes.BinaryInv : ThresholdTypes.Binary;
+                    Cv2.AdaptiveThreshold(current, thr, 255, AdaptiveThresholdTypes.MeanC, adaptiveType, blockSize, settings.LocalOffset);
+                    AdvanceCurrent(thr);
+                }
                 else if (settings.ThresholdType == PreprocessThresholdType.Otsu)
                 {
+                    var thr = new Mat();
                     var threshType = (settings.InvertBinary ? ThresholdTypes.BinaryInv : ThresholdTypes.Binary) | ThresholdTypes.Otsu;
                     Cv2.Threshold(current, thr, 0, 255, threshType);
                     AdvanceCurrent(thr);
                 }
                 else if (settings.ThresholdType == PreprocessThresholdType.Triangle)
                 {
+                    var thr = new Mat();
                     var threshType = (settings.InvertBinary ? ThresholdTypes.BinaryInv : ThresholdTypes.Binary) | ThresholdTypes.Triangle;
                     Cv2.Threshold(current, thr, 0, 255, threshType);
                     AdvanceCurrent(thr);
                 }
                 else if (settings.ThresholdType == PreprocessThresholdType.Sauvola)
                 {
-                    thr.Dispose();
                     var sauvolaMat = ApplySauvola(current, settings.MaskWidth, settings.MaskHeight, settings.SauvolaK, settings.SauvolaR, settings.InvertBinary);
                     AdvanceCurrent(sauvolaMat);
                 }
+                else if (settings.ThresholdType == PreprocessThresholdType.Niblack)
+                {
+                    var niblackMat = ApplyNiblack(current, settings.MaskWidth, settings.MaskHeight, settings.NiblackK, settings.InvertBinary);
+                    AdvanceCurrent(niblackMat);
+                }
+                else if (settings.ThresholdType == PreprocessThresholdType.Wolf)
+                {
+                    var wolfMat = ApplyWolf(current, settings.MaskWidth, settings.MaskHeight, settings.SauvolaK, settings.InvertBinary);
+                    AdvanceCurrent(wolfMat);
+                }
+                else if (settings.ThresholdType == PreprocessThresholdType.Bradley)
+                {
+                    var bradleyMat = ApplyBradley(current, settings.MaskWidth, settings.MaskHeight, settings.BradleyT, settings.InvertBinary);
+                    AdvanceCurrent(bradleyMat);
+                }
+                else if (settings.ThresholdType == PreprocessThresholdType.Truncate)
+                {
+                    var thr = new Mat();
+                    Cv2.Threshold(current, thr, settings.ThresholdLow, 255, ThresholdTypes.Trunc);
+                    AdvanceCurrent(thr);
+                }
+                else if (settings.ThresholdType == PreprocessThresholdType.ToZero)
+                {
+                    var thr = new Mat();
+                    Cv2.Threshold(current, thr, settings.ThresholdLow, 255, ThresholdTypes.Tozero);
+                    AdvanceCurrent(thr);
+                }
+                else if (settings.ThresholdType == PreprocessThresholdType.ToZeroInv)
+                {
+                    var thr = new Mat();
+                    Cv2.Threshold(current, thr, settings.ThresholdLow, 255, ThresholdTypes.TozeroInv);
+                    AdvanceCurrent(thr);
+                }
+                else if (settings.ThresholdType == PreprocessThresholdType.Hysteresis)
+                {
+                    var hystMat = ApplyHysteresisThreshold(current, settings.ThresholdLow, settings.ThresholdHigh, settings.InvertBinary);
+                    AdvanceCurrent(hystMat);
+                }
                 else
                 {
+                    var thr = new Mat();
                     var tLow = settings.ThresholdLow;
                     var tHigh = settings.ThresholdHigh;
                     if (tLow > 0 && tHigh < 255)
@@ -1271,11 +1458,16 @@ public sealed class ImagePreprocessor
                 }
             }
 
-            // 11. Canny Edge
+            // 11. Canny Edge (Manual hoặc Auto Median Canny)
             if (settings.UseCanny)
             {
-                var edges = new Mat();
-                Cv2.Canny(current, edges, settings.Canny1, settings.Canny2);
+                var edges = settings.UseAutoCanny
+                    ? ApplyAutoCanny(current, settings.AutoCannySigma)
+                    : new Mat();
+                if (!settings.UseAutoCanny)
+                {
+                    Cv2.Canny(current, edges, settings.Canny1, settings.Canny2);
+                }
                 AdvanceCurrent(edges);
             }
 
@@ -1291,23 +1483,61 @@ public sealed class ImagePreprocessor
                     PreprocessMorphShape.Ellipse => MorphShapes.Ellipse,
                     _ => MorphShapes.Rect
                 };
-                using var kElem = Cv2.GetStructuringElement(shape, new Size(kSize, kSize));
-
-                var mType = settings.MorphType switch
-                {
-                    PreprocessMorphType.Open => MorphTypes.Open,
-                    PreprocessMorphType.Erode => MorphTypes.Erode,
-                    PreprocessMorphType.Dilate => MorphTypes.Dilate,
-                    PreprocessMorphType.Gradient => MorphTypes.Gradient,
-                    PreprocessMorphType.TopHat => MorphTypes.TopHat,
-                    PreprocessMorphType.BlackHat => MorphTypes.BlackHat,
-                    _ => MorphTypes.Close
-                };
-
                 int iter = Math.Clamp(settings.MorphIterations, 1, 10);
-                var mor = new Mat();
-                Cv2.MorphologyEx(current, mor, mType, kElem, iterations: iter);
-                AdvanceCurrent(mor);
+
+                if (settings.MorphType == PreprocessMorphType.Skeleton)
+                {
+                    var skel = ApplyMorphSkeleton(current, shape);
+                    AdvanceCurrent(skel);
+                }
+                else if (settings.MorphType == PreprocessMorphType.OpenClose)
+                {
+                    using var kElem = Cv2.GetStructuringElement(shape, new Size(kSize, kSize));
+                    using var opened = new Mat();
+                    Cv2.MorphologyEx(current, opened, MorphTypes.Open, kElem, iterations: iter);
+                    var mor = new Mat();
+                    Cv2.MorphologyEx(opened, mor, MorphTypes.Close, kElem, iterations: iter);
+                    AdvanceCurrent(mor);
+                }
+                else if (settings.MorphType == PreprocessMorphType.CloseOpen)
+                {
+                    using var kElem = Cv2.GetStructuringElement(shape, new Size(kSize, kSize));
+                    using var closed = new Mat();
+                    Cv2.MorphologyEx(current, closed, MorphTypes.Close, kElem, iterations: iter);
+                    var mor = new Mat();
+                    Cv2.MorphologyEx(closed, mor, MorphTypes.Open, kElem, iterations: iter);
+                    AdvanceCurrent(mor);
+                }
+                else
+                {
+                    using var kElem = Cv2.GetStructuringElement(shape, new Size(kSize, kSize));
+                    var mType = settings.MorphType switch
+                    {
+                        PreprocessMorphType.Open => MorphTypes.Open,
+                        PreprocessMorphType.Erode => MorphTypes.Erode,
+                        PreprocessMorphType.Dilate => MorphTypes.Dilate,
+                        PreprocessMorphType.Gradient => MorphTypes.Gradient,
+                        PreprocessMorphType.TopHat => MorphTypes.TopHat,
+                        PreprocessMorphType.BlackHat => MorphTypes.BlackHat,
+                        _ => MorphTypes.Close
+                    };
+                    var mor = new Mat();
+                    Cv2.MorphologyEx(current, mor, mType, kElem, iterations: iter);
+                    AdvanceCurrent(mor);
+                }
+            }
+
+            // 12b. Dọn nhiễu hậu nhị phân (Fill Holes & Area Filter)
+            if (settings.UseFillHoles)
+            {
+                var filled = ApplyFillHoles(current);
+                AdvanceCurrent(filled);
+            }
+
+            if (settings.UseAreaFilter)
+            {
+                var areaFiltered = ApplyAreaFilter(current, settings.AreaFilterMinPx, settings.AreaFilterMaxPx);
+                AdvanceCurrent(areaFiltered);
             }
 
             if (rois is not null && rois.Count > 0)

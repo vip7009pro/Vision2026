@@ -909,17 +909,7 @@ public partial class InspectionService
                 Mat testCropGray = testCropGrayOwned ?? testCropRaw;
 
                 // Apply any local preprocessing steps if needed (e.g. if matBgrOrGray was not preprocessed upstream)
-                bool hasActiveSettings = settings != null && (
-                    settings.UseGaussianBlur ||
-                    settings.UseMedianBlur ||
-                    settings.UseBilateralFilter ||
-                    settings.UseThreshold ||
-                    settings.UseMorphology ||
-                    settings.UseCanny ||
-                    settings.UseAutoEdge ||
-                    settings.IlluminationCorrection != IlluminationCorrectionPreset.None ||
-                    settings.GradientType != PreprocessGradientType.None ||
-                    settings.UseGamma);
+                bool hasActiveSettings = settings != null && settings.HasAnyActiveFilter();
 
                 using var testCrop = hasActiveSettings
                     ? preprocessor.Run(testCropGray, settings!)

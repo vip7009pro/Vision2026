@@ -54,19 +54,15 @@
 
                             <CheckBox Content="Gray" IsChecked="{Binding UseGray}" />
 
-                            <CheckBox Content="Gaussian Blur" IsChecked="{Binding UseGaussianBlur}" Margin="0,6,0,0" />
-                            <TextBlock Text="Blur Kernel" />
-                            <Slider Minimum="1" Maximum="21" Value="{Binding BlurKernel, UpdateSourceTrigger=PropertyChanged}" IsSnapToTickEnabled="True" TickFrequency="2" />
+                            <CheckBox Content="Gaussian Blur" IsChecked="{Binding UseGaussianBlur}" Margin="0,6,0,2" />
+                            <controls:SliderNumericInput Label="Blur Kernel:" Minimum="1" Maximum="51" Value="{Binding BlurKernel, Mode=TwoWay}" IsSnapToTickEnabled="True" TickFrequency="2" IsInteger="True" SnapOdd="True" StringFormat="0" />
 
-                            <CheckBox Content="Threshold" IsChecked="{Binding UseThreshold}" Margin="0,6,0,0" />
-                            <TextBlock Text="Threshold Value" />
-                            <Slider Minimum="0" Maximum="255" Value="{Binding ThresholdValue, UpdateSourceTrigger=PropertyChanged}" IsSnapToTickEnabled="True" TickFrequency="1" />
+                            <CheckBox Content="Threshold" IsChecked="{Binding UseThreshold}" Margin="0,6,0,2" />
+                            <controls:SliderNumericInput Label="Threshold Value:" Minimum="0" Maximum="255" Value="{Binding ThresholdValue, Mode=TwoWay}" IsSnapToTickEnabled="True" TickFrequency="1" IsInteger="True" StringFormat="0" />
 
-                            <CheckBox Content="Canny" IsChecked="{Binding UseCanny}" Margin="0,6,0,0" />
-                            <TextBlock Text="Canny 1" />
-                            <Slider Minimum="0" Maximum="255" Value="{Binding Canny1, UpdateSourceTrigger=PropertyChanged}" IsSnapToTickEnabled="True" TickFrequency="1" />
-                            <TextBlock Text="Canny 2" />
-                            <Slider Minimum="0" Maximum="255" Value="{Binding Canny2, UpdateSourceTrigger=PropertyChanged}" IsSnapToTickEnabled="True" TickFrequency="1" />
+                            <CheckBox Content="Canny" IsChecked="{Binding UseCanny}" Margin="0,6,0,2" />
+                            <controls:SliderNumericInput Label="Canny 1:" Minimum="0" Maximum="255" Value="{Binding Canny1, Mode=TwoWay}" IsSnapToTickEnabled="True" TickFrequency="1" IsInteger="True" StringFormat="0" Margin="0,0,0,3" />
+                            <controls:SliderNumericInput Label="Canny 2:" Minimum="0" Maximum="255" Value="{Binding Canny2, Mode=TwoWay}" IsSnapToTickEnabled="True" TickFrequency="1" IsInteger="True" StringFormat="0" />
 
                             <CheckBox Content="Morphology" IsChecked="{Binding UseMorphology}" Margin="0,6,0,0" />
                         </StackPanel>

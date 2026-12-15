@@ -305,6 +305,7 @@ namespace VisionInspectionApp.UI.ViewModels
             RunOnceCommand = new RelayCommand(OnRunOnceClicked);
             RunContinuousCommand = new RelayCommand(OnRunContinuousClicked);
             ManualTriggerCommand = new RelayCommand(OnManualTriggerClicked);
+            ResetPreprocessSettingsCommand = new RelayCommand(ResetActivePreprocessSettings);
             InitializeObjectCountingCommands();
         }
         public ToolEditorViewModel(IConfigService configService, ConfigStoreOptions storeOptions, SharedImageContext sharedImage, ImagePreprocessor preprocessor, LineDetector lineDetector, IInspectionService inspectionService, CameraService cameraService, IJobService jobService, UndoRedoManager undoManager, Application.PLC.Services.IPlcManagerService plcManagerService, Application.DB.Services.IDbManagerService dbManagerService, IRecentJobsService? recentJobsService = null, LightingControllerService? lightingControllerService = null, IServiceProvider? serviceProvider = null)
@@ -521,6 +522,7 @@ namespace VisionInspectionApp.UI.ViewModels
             OpenRollDefectMapCommand = new RelayCommand(OpenRollDefectMap);
             OpenInspectionLogCommand = new RelayCommand(OpenInspectionLog);
             ColorDiff_TeachRefColorCommand = new RelayCommand(ColorDiff_TeachRefColor);
+            ResetPreprocessSettingsCommand = new RelayCommand(ResetActivePreprocessSettings);
             InitializeObjectCountingCommands();
         }
     
@@ -542,6 +544,9 @@ namespace VisionInspectionApp.UI.ViewModels
                 s.IlluminationCorrection = value;
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(IsIlluminationClaheVisible));
+                OnPropertyChanged(nameof(IsIlluminationKernelVisible));
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
     
@@ -1335,6 +1340,14 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(IsThresholdOtsu));
                 OnPropertyChanged(nameof(IsThresholdTriangle));
                 OnPropertyChanged(nameof(IsThresholdSauvola));
+                OnPropertyChanged(nameof(IsThresholdBinaryOrHysteresis));
+                OnPropertyChanged(nameof(IsThresholdSingleValue));
+                OnPropertyChanged(nameof(IsThresholdAdaptiveLocal));
+                OnPropertyChanged(nameof(IsThresholdSauvolaOrWolf));
+                OnPropertyChanged(nameof(IsThresholdNiblack));
+                OnPropertyChanged(nameof(IsThresholdBradley));
+                OnPropertyChanged(nameof(IsThresholdInvertVisible));
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
                 OnPropertyChanged(nameof(MaskWidth));
                 OnPropertyChanged(nameof(MaskHeight));
                 OnPropertyChanged(nameof(LocalOffset));
@@ -1368,6 +1381,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(AutoEdgeMethod));
                 OnPropertyChanged(nameof(AutoEdgeMinConfidence));
                 OnPropertyChanged(nameof(AutoEdgeInvert));
+                RaisePreprocessFilterPropertiesChanged();
             }
             if (IsOriginNode)
             {
@@ -2521,6 +2535,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 s.UseGray = value;
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
         public bool UseGaussianBlur
@@ -2540,6 +2555,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 s.UseGaussianBlur = value;
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
         public int BlurKernel
@@ -2554,9 +2570,11 @@ namespace VisionInspectionApp.UI.ViewModels
                 var s = GetActivePreprocessSettingsForUi();
                 if (s is null)
                     return;
-                if (s.BlurKernel == value)
+                var v = Math.Clamp(value, 1, 51);
+                if (v % 2 == 0) v = v + 1 <= 51 ? v + 1 : v - 1;
+                if (s.BlurKernel == v)
                     return;
-                s.BlurKernel = value;
+                s.BlurKernel = v;
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
             }
@@ -2578,6 +2596,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 s.UseThreshold = value;
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
         public int ThresholdValue
@@ -2609,6 +2628,14 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(IsThresholdOtsu));
                 OnPropertyChanged(nameof(IsThresholdTriangle));
                 OnPropertyChanged(nameof(IsThresholdSauvola));
+                OnPropertyChanged(nameof(IsThresholdBinaryOrHysteresis));
+                OnPropertyChanged(nameof(IsThresholdSingleValue));
+                OnPropertyChanged(nameof(IsThresholdAdaptiveLocal));
+                OnPropertyChanged(nameof(IsThresholdSauvolaOrWolf));
+                OnPropertyChanged(nameof(IsThresholdNiblack));
+                OnPropertyChanged(nameof(IsThresholdBradley));
+                OnPropertyChanged(nameof(IsThresholdInvertVisible));
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
         public bool IsThresholdBinary => ThresholdType == PreprocessThresholdType.Binary;
@@ -2719,6 +2746,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 s.UseCanny = value;
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
     
@@ -2782,6 +2810,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 s.UseMorphology = value;
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
         // --- Sauvola Threshold Parameters ---
@@ -2834,6 +2863,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 s.MorphType = value;
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
         public int MorphKernelSize
@@ -2874,6 +2904,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 s.UseMedianBlur = value;
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
         public int MedianKernel
@@ -2883,8 +2914,8 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 var s = GetActivePreprocessSettingsForUi();
                 if (s is null) return;
-                var v = Math.Clamp(value, 1, 21);
-                if (v % 2 == 0) v += 1;
+                var v = Math.Clamp(value, 3, 31);
+                if (v % 2 == 0) v = v + 1 <= 31 ? v + 1 : v - 1;
                 if (s.MedianKernel == v) return;
                 s.MedianKernel = v;
                 SchedulePreprocessPreviewUpdate();
@@ -2901,6 +2932,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 s.UseBilateralFilter = value;
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
         public int BilateralDiameter
@@ -2952,6 +2984,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(IsGradientActive));
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
         public bool IsGradientActive => GradientType != PreprocessGradientType.None;
@@ -2994,6 +3027,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 s.ColorChannel = value;
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
         public bool InvertColors
@@ -3006,6 +3040,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 s.InvertColors = value;
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
         public bool UseAutoContrast
@@ -3018,6 +3053,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 s.UseAutoContrast = value;
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
         public bool UseGamma
@@ -3030,6 +3066,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 s.UseGamma = value;
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
         public double GammaValue
@@ -3042,6 +3079,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 s.GammaValue = Math.Clamp(value, 0.1, 5.0);
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
         // --- Auto Edge Mode ---
@@ -3056,6 +3094,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 s.UseAutoEdge = value;
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ActivePreprocessSummaryText));
             }
         }
         public AutoEdgeMethod AutoEdgeMethod

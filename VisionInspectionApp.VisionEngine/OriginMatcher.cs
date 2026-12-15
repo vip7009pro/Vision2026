@@ -91,7 +91,7 @@ public sealed class OriginMatcher
         using var roi = new Mat(image, paddedRect);
         
         // Apply Preprocess locally on Search ROI if configured
-        using var roiPre = (preprocess != null && (preprocess.UseGaussianBlur || preprocess.UseThreshold || preprocess.UseCanny || preprocess.UseMorphology || preprocess.IlluminationCorrection != 0))
+        using var roiPre = (preprocess != null && preprocess.HasAnyActiveFilter())
             ? new ImagePreprocessor().Run(roi, preprocess)
             : null;
         
@@ -784,7 +784,7 @@ public sealed class OriginMatcher
 
     private static GrayMat PrepareTemplateForMatchBorrowed(Mat templ, PreprocessSettings? preprocess)
     {
-        if (preprocess != null && (preprocess.UseGaussianBlur || preprocess.UseThreshold || preprocess.UseCanny || preprocess.UseMorphology || preprocess.IlluminationCorrection != 0))
+        if (preprocess != null && preprocess.HasAnyActiveFilter())
         {
             var processed = PreprocessTemplateForMatch(templ, preprocess);
             return new GrayMat(processed, owned: processed);

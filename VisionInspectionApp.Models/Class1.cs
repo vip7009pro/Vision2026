@@ -1203,10 +1203,112 @@ public sealed class PreprocessSettings
     public double AutoEdgeMinConfidence { get; set; } = 0.6;
     public bool AutoEdgeInvert { get; set; }
 
+    // Brightness & Contrast
+    public bool UseBrightnessContrast { get; set; }
+    public double ContrastAlpha { get; set; } = 1.0;
+    public double BrightnessBeta { get; set; } = 0.0;
+
+    // Intensity Levels (Black/White Point)
+    public bool UseIntensityLevels { get; set; }
+    public int LevelsBlackPoint { get; set; } = 0;
+    public int LevelsWhitePoint { get; set; } = 255;
+
+    // Histogram Equalization / Percentile Contrast Stretch / Sigmoid
+    public bool UseHistogramEqualization { get; set; }
+    public bool UseContrastStretch { get; set; }
+    public double ContrastLowPercentile { get; set; } = 1.0;
+    public double ContrastHighPercentile { get; set; } = 99.0;
+    public bool UseSigmoidContrast { get; set; }
+    public double SigmoidGain { get; set; } = 5.0;
+    public double SigmoidCutoff { get; set; } = 0.5;
+
+    // HSV Color Range Filter
+    public bool UseColorRangeFilter { get; set; }
+    public int ColorRangeHueMin { get; set; } = 0;
+    public int ColorRangeHueMax { get; set; } = 179;
+    public int ColorRangeSatMin { get; set; } = 40;
+    public int ColorRangeSatMax { get; set; } = 255;
+    public int ColorRangeValMin { get; set; } = 40;
+    public int ColorRangeValMax { get; set; } = 255;
+    public bool ColorRangeInvert { get; set; }
+    public bool ColorRangeOutputBinary { get; set; } = true;
+
+    // Denoising bổ sung
+    public bool UseBoxBlur { get; set; }
+    public int BoxKernel { get; set; } = 3;
+    public bool UseGuidedFilter { get; set; }
+    public int GuidedRadius { get; set; } = 4;
+    public double GuidedEps { get; set; } = 100.0;
+    public bool UseNlMeansDenoise { get; set; }
+    public double NlMeansH { get; set; } = 7.0;
+    public int NlMeansTemplateWindow { get; set; } = 7;
+    public int NlMeansSearchWindow { get; set; } = 21;
+
+    // Sharpening / DoG / Gabor
+    public bool UseSharpen { get; set; }
+    public PreprocessSharpenMethod SharpenMethod { get; set; } = PreprocessSharpenMethod.UnsharpMask;
+    public double SharpenAmount { get; set; } = 1.5;
+    public int SharpenRadius { get; set; } = 3;
+    public int SharpenThreshold { get; set; } = 0;
+    public bool UseDoG { get; set; }
+    public double DoGSigma1 { get; set; } = 1.0;
+    public double DoGSigma2 { get; set; } = 3.0;
+    public bool DoGNormalize { get; set; } = true;
+    public bool UseGaborFilter { get; set; }
+    public int GaborKernelSize { get; set; } = 11;
+    public double GaborSigma { get; set; } = 3.0;
+    public double GaborThetaDeg { get; set; } = 0.0;
+    public double GaborLambda { get; set; } = 8.0;
+    public double GaborGamma { get; set; } = 0.5;
+
+    // Auto Canny & Threshold bổ sung & Post-Binary Cleanup
+    public bool UseAutoCanny { get; set; }
+    public double AutoCannySigma { get; set; } = 0.33;
+    public double NiblackK { get; set; } = -0.2;
+    public double BradleyT { get; set; } = 15.0;
+    public bool UseFillHoles { get; set; }
+    public bool UseAreaFilter { get; set; }
+    public int AreaFilterMinPx { get; set; } = 20;
+    public int AreaFilterMaxPx { get; set; } = 0;
+
     /// <summary>
     /// Màu nền cho vùng bị che khi áp dụng ROI Masking (Include/Exclude): Đen (0) hoặc Trắng (255).
     /// </summary>
     public PreprocessMaskColor MaskColor { get; set; } = PreprocessMaskColor.Black;
+
+    /// <summary>
+    /// Trả về true nếu có ít nhất một thuật toán lọc/xử lý nào đó đang được kích hoạt.
+    /// </summary>
+    public bool HasAnyActiveFilter()
+    {
+        return IlluminationCorrection != IlluminationCorrectionPreset.None
+            || UseGaussianBlur
+            || UseThreshold
+            || UseCanny
+            || UseMorphology
+            || UseMedianBlur
+            || UseBilateralFilter
+            || GradientType != PreprocessGradientType.None
+            || ColorChannel != PreprocessColorChannel.All
+            || UseGamma
+            || UseAutoContrast
+            || InvertColors
+            || UseAutoEdge
+            || UseBrightnessContrast
+            || UseIntensityLevels
+            || UseHistogramEqualization
+            || UseContrastStretch
+            || UseSigmoidContrast
+            || UseColorRangeFilter
+            || UseBoxBlur
+            || UseGuidedFilter
+            || UseNlMeansDenoise
+            || UseSharpen
+            || UseDoG
+            || UseGaborFilter
+            || UseFillHoles
+            || UseAreaFilter;
+    }
 }
 
 public enum PreprocessThresholdType
@@ -1215,7 +1317,15 @@ public enum PreprocessThresholdType
     Local = 1,
     Otsu = 2,
     Triangle = 3,
-    Sauvola = 4
+    Sauvola = 4,
+    AdaptiveMean = 5,
+    Niblack = 6,
+    Wolf = 7,
+    Bradley = 8,
+    Truncate = 9,
+    ToZero = 10,
+    ToZeroInv = 11,
+    Hysteresis = 12
 }
 
 public enum PreprocessMorphShape
@@ -1233,7 +1343,10 @@ public enum PreprocessMorphType
     Dilate = 3,
     Gradient = 4,
     TopHat = 5,
-    BlackHat = 6
+    BlackHat = 6,
+    Skeleton = 7,
+    OpenClose = 8,
+    CloseOpen = 9
 }
 
 public enum PreprocessGradientType
@@ -1242,7 +1355,14 @@ public enum PreprocessGradientType
     Sobel = 1,
     Scharr = 2,
     Laplacian = 3,
-    MorphGradient = 4
+    MorphGradient = 4,
+    SobelX = 5,
+    SobelY = 6,
+    ScharrX = 7,
+    ScharrY = 8,
+    Prewitt = 9,
+    RobertsCross = 10,
+    LoG = 11
 }
 
 public enum PreprocessColorChannel
@@ -1254,7 +1374,16 @@ public enum PreprocessColorChannel
     Hue = 4,
     Saturation = 5,
     Value = 6,
-    Lab_L = 7
+    Lab_L = 7,
+    Lab_a = 8,
+    Lab_b = 9,
+    YCrCb_Y = 10,
+    YCrCb_Cr = 11,
+    YCrCb_Cb = 12,
+    GrayMax = 13,
+    GrayMin = 14,
+    RedMinusGreen = 15,
+    BlueMinusRed = 16
 }
 
 public enum AutoEdgeMethod
@@ -1271,7 +1400,19 @@ public enum IlluminationCorrectionPreset
     None = 0,
     BackgroundSubtract = 1,
     FlatFieldNormalize = 2,
-    Clahe = 3
+    Clahe = 3,
+    TopHatIllumination = 4,
+    BlackHatIllumination = 5,
+    RetinexSSR = 6,
+    DivisiveNormalize = 7
+}
+
+public enum PreprocessSharpenMethod
+{
+    UnsharpMask = 0,
+    LaplacianSharpen = 1,
+    HighBoost = 2,
+    Emphasize = 3
 }
 
 public enum OriginAlgorithm

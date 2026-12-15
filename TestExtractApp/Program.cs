@@ -256,9 +256,16 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && (args[0].Equals("preprocess-filters", StringComparison.OrdinalIgnoreCase) || args[0].Equals("filters", StringComparison.OrdinalIgnoreCase)))
+        {
+            PreprocessExpandedFiltersTests.RunAllTests();
+            return;
+        }
+
         if (args.Length > 0 && (args[0].Equals("image-output", StringComparison.OrdinalIgnoreCase) || args[0].Equals("imageoutput", StringComparison.OrdinalIgnoreCase) || args[0].Equals("result-table", StringComparison.OrdinalIgnoreCase)))
         {
             PreprocessAndImageOutputTests.RunTests();
+        PreprocessExpandedFiltersTests.RunAllTests();
             return;
         }
 
@@ -350,6 +357,7 @@ class Program
         OqcLiveViewOnJobLoadTests.RunTests();
         CrosshairOverlayTests.RunTests();
         PreprocessAndImageOutputTests.RunTests();
+        PreprocessExpandedFiltersTests.RunAllTests();
         SurfaceCompareAndCaliperRoiTests.RunTests();
         OcrDetectorTests.RunTests();
         OtaUpdateServiceTests.RunAllTests();
