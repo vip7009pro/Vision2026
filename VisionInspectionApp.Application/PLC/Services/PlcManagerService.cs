@@ -20,6 +20,7 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
     private readonly ConcurrentDictionary<string, Func<IEnumerable<PlcTag>>> _dynamicTagProviders = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, int> _scanIntervalOverrides = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _globalConfigFilePath;
+    private readonly object _collectionSyncLock = new();
     private bool _disposed;
     private bool _isLoading;
     private PlcIndustrialConfig _industrialConfig = new();
@@ -189,13 +190,17 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
         var handshake = _industrialConfig.Handshake;
 
         var plcId = string.IsNullOrWhiteSpace(handshake.PlcId)
-            ? (Plcs.FirstOrDefault()?.Id ?? "PLC1")
+            ? (GetPlcsSnapshot().FirstOrDefault()?.Id ?? "PLC1")
             : handshake.PlcId;
 
-        var targetPlcModel = Plcs.FirstOrDefault(p =>
-            string.Equals(p.Id, plcId, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(p.Name, plcId, StringComparison.OrdinalIgnoreCase));
-        string finalPlcId = targetPlcModel?.Id ?? plcId;
+        string finalPlcId;
+        lock (_collectionSyncLock)
+        {
+            var targetPlcModel = Plcs.FirstOrDefault(p =>
+                string.Equals(p.Id, plcId, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(p.Name, plcId, StringComparison.OrdinalIgnoreCase));
+            finalPlcId = targetPlcModel?.Id ?? plcId;
+        }
 
         var handshakeTags = new List<(string? addr, string desc, PlcDataType? type)>
         {
@@ -228,34 +233,37 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
         }
 
         bool anyAdded = false;
-        foreach (var (addr, desc, defaultType) in handshakeTags)
+        lock (_collectionSyncLock)
         {
-            if (string.IsNullOrWhiteSpace(addr)) continue;
-            var trimmed = addr.Trim();
-            var existingTag = Tags.FirstOrDefault(t =>
-                string.Equals(t.PlcId, finalPlcId, StringComparison.OrdinalIgnoreCase) &&
-                (string.Equals(t.Name, trimmed, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(t.Address, trimmed, StringComparison.OrdinalIgnoreCase)));
+            foreach (var (addr, desc, defaultType) in handshakeTags)
+            {
+                if (string.IsNullOrWhiteSpace(addr)) continue;
+                var trimmed = addr.Trim();
+                var existingTag = Tags.FirstOrDefault(t =>
+                    string.Equals(t.PlcId, finalPlcId, StringComparison.OrdinalIgnoreCase) &&
+                    (string.Equals(t.Name, trimmed, StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(t.Address, trimmed, StringComparison.OrdinalIgnoreCase)));
 
-            if (existingTag == null)
-            {
-                Tags.Add(new PlcTag
+                if (existingTag == null)
                 {
-                    PlcId = finalPlcId,
-                    Name = trimmed,
-                    Address = trimmed,
-                    DataType = InferDataTypeFromAddress(trimmed, defaultType),
-                    Description = desc,
-                    Category = "Handshake"
-                });
-                anyAdded = true;
-            }
-            else if (string.Equals(existingTag.Category, "Handshake", StringComparison.OrdinalIgnoreCase) &&
-                     defaultType == PlcDataType.Int16 &&
-                     existingTag.DataType != PlcDataType.Int16)
-            {
-                existingTag.DataType = PlcDataType.Int16;
-                anyAdded = true;
+                    Tags.Add(new PlcTag
+                    {
+                        PlcId = finalPlcId,
+                        Name = trimmed,
+                        Address = trimmed,
+                        DataType = InferDataTypeFromAddress(trimmed, defaultType),
+                        Description = desc,
+                        Category = "Handshake"
+                    });
+                    anyAdded = true;
+                }
+                else if (string.Equals(existingTag.Category, "Handshake", StringComparison.OrdinalIgnoreCase) &&
+                         defaultType == PlcDataType.Int16 &&
+                         existingTag.DataType != PlcDataType.Int16)
+                {
+                    existingTag.DataType = PlcDataType.Int16;
+                    anyAdded = true;
+                }
             }
         }
 
@@ -273,40 +281,44 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
         if (string.IsNullOrWhiteSpace(addressOrName)) return false;
         var trimmed = addressOrName.Trim();
 
-        var defaultPlcId = Plcs.FirstOrDefault()?.Id ?? "PLC1";
-        string targetPlc = string.IsNullOrWhiteSpace(plcId) ? defaultPlcId : plcId.Trim();
-        var targetPlcModel = Plcs.FirstOrDefault(p =>
-            string.Equals(p.Id, targetPlc, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(p.Name, targetPlc, StringComparison.OrdinalIgnoreCase));
-        string finalPlcId = targetPlcModel?.Id ?? targetPlc;
-
-        bool exists = Tags.Any(t =>
-            (string.Equals(t.PlcId, finalPlcId, StringComparison.OrdinalIgnoreCase) ||
-             (targetPlcModel != null && string.Equals(t.PlcId, targetPlcModel.Name, StringComparison.OrdinalIgnoreCase))) &&
-            (string.Equals(t.Name, trimmed, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(t.Address, trimmed, StringComparison.OrdinalIgnoreCase)));
-
-        if (!exists)
+        bool added = false;
+        lock (_collectionSyncLock)
         {
-            Tags.Add(new PlcTag
-            {
-                Id = "tag_" + Guid.NewGuid().ToString("N")[..8],
-                PlcId = finalPlcId,
-                Name = trimmed,
-                Address = trimmed,
-                DataType = InferDataTypeFromAddress(trimmed, dataType),
-                Description = description ?? $"Tự động đăng ký ({trimmed})",
-                Category = category
-            });
+            var defaultPlcId = Plcs.FirstOrDefault()?.Id ?? "PLC1";
+            string targetPlc = string.IsNullOrWhiteSpace(plcId) ? defaultPlcId : plcId.Trim();
+            var targetPlcModel = Plcs.FirstOrDefault(p =>
+                string.Equals(p.Id, targetPlc, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(p.Name, targetPlc, StringComparison.OrdinalIgnoreCase));
+            string finalPlcId = targetPlcModel?.Id ?? targetPlc;
 
-            if (!_isLoading)
+            bool exists = Tags.Any(t =>
+                (string.Equals(t.PlcId, finalPlcId, StringComparison.OrdinalIgnoreCase) ||
+                 (targetPlcModel != null && string.Equals(t.PlcId, targetPlcModel.Name, StringComparison.OrdinalIgnoreCase))) &&
+                (string.Equals(t.Name, trimmed, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(t.Address, trimmed, StringComparison.OrdinalIgnoreCase)));
+
+            if (!exists)
             {
-                SaveGlobalConfig();
+                Tags.Add(new PlcTag
+                {
+                    Id = "tag_" + Guid.NewGuid().ToString("N")[..8],
+                    PlcId = finalPlcId,
+                    Name = trimmed,
+                    Address = trimmed,
+                    DataType = InferDataTypeFromAddress(trimmed, dataType),
+                    Description = description ?? $"Tự động đăng ký ({trimmed})",
+                    Category = category
+                });
+                added = true;
             }
-            return true;
         }
 
-        return false;
+        if (added && !_isLoading)
+        {
+            SaveGlobalConfig();
+        }
+
+        return added;
     }
 
     public void SaveGlobalConfig()
@@ -336,10 +348,18 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
                     }
                 }
 
+                List<PlcModel> plcsSnapshot;
+                List<PlcTag> tagsSnapshot;
+                lock (_collectionSyncLock)
+                {
+                    plcsSnapshot = Plcs.ToList();
+                    tagsSnapshot = Tags.ToList();
+                }
+
                 var container = new PlcConfigContainer
                 {
-                    Plcs = Plcs.ToList(),
-                    Tags = Tags.ToList(),
+                    Plcs = plcsSnapshot,
+                    Tags = tagsSnapshot,
                     IndustrialConfig = _industrialConfig
                 };
                 string json = JsonSerializer.Serialize(container, new JsonSerializerOptions { WriteIndented = true });
@@ -545,22 +565,28 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
 
     public IReadOnlyList<PlcTag> GetAllTagsToPoll()
     {
-        var result = new List<PlcTag>(Tags);
+        List<PlcModel> plcsSnapshot;
+        List<PlcTag> result;
+        lock (_collectionSyncLock)
+        {
+            plcsSnapshot = Plcs.ToList();
+            result = new List<PlcTag>(Tags);
+        }
         var existingKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var t in Tags)
+        foreach (var t in result)
         {
             if (!string.IsNullOrWhiteSpace(t.Name)) existingKeys.Add($"{t.PlcId}:{t.Name}");
             if (!string.IsNullOrWhiteSpace(t.Address)) existingKeys.Add($"{t.PlcId}:{t.Address}");
         }
 
-        var defaultPlcId = Plcs.FirstOrDefault()?.Id ?? "PLC1";
+        var defaultPlcId = plcsSnapshot.FirstOrDefault()?.Id ?? "PLC1";
 
         void EnsureTagAddress(string? plcId, string? addressOrName, PlcDataType defaultType)
         {
             if (string.IsNullOrWhiteSpace(addressOrName)) return;
             string targetPlc = string.IsNullOrWhiteSpace(plcId) ? defaultPlcId : plcId;
-            var targetPlcModel = Plcs.FirstOrDefault(p => string.Equals(p.Id, targetPlc, StringComparison.OrdinalIgnoreCase) || string.Equals(p.Name, targetPlc, StringComparison.OrdinalIgnoreCase));
+            var targetPlcModel = plcsSnapshot.FirstOrDefault(p => string.Equals(p.Id, targetPlc, StringComparison.OrdinalIgnoreCase) || string.Equals(p.Name, targetPlc, StringComparison.OrdinalIgnoreCase));
             string finalPlcId = targetPlcModel?.Id ?? targetPlc;
 
             string keyName = $"{finalPlcId}:{addressOrName}";
@@ -691,12 +717,18 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
     {
         if (string.IsNullOrWhiteSpace(tagOrAddress)) return null;
 
-        var plc = Plcs.FirstOrDefault(p => string.Equals(p.Id, plcId, StringComparison.OrdinalIgnoreCase) || string.Equals(p.Name, plcId, StringComparison.OrdinalIgnoreCase))
+        PlcModel? plc;
+        string targetPlcId;
+        PlcTag? tag;
+        lock (_collectionSyncLock)
+        {
+            plc = Plcs.FirstOrDefault(p => string.Equals(p.Id, plcId, StringComparison.OrdinalIgnoreCase) || string.Equals(p.Name, plcId, StringComparison.OrdinalIgnoreCase))
                   ?? Plcs.FirstOrDefault();
-        string targetPlcId = plc?.Id ?? plcId;
+            targetPlcId = plc?.Id ?? plcId;
 
-        var tag = Tags.FirstOrDefault(t => (string.Equals(t.PlcId, targetPlcId, StringComparison.OrdinalIgnoreCase) || string.Equals(t.PlcId, plcId, StringComparison.OrdinalIgnoreCase))
+            tag = Tags.FirstOrDefault(t => (string.Equals(t.PlcId, targetPlcId, StringComparison.OrdinalIgnoreCase) || string.Equals(t.PlcId, plcId, StringComparison.OrdinalIgnoreCase))
                                            && (string.Equals(t.Name, tagOrAddress, StringComparison.OrdinalIgnoreCase) || string.Equals(t.Address, tagOrAddress, StringComparison.OrdinalIgnoreCase)));
+        }
 
         if (tag == null)
         {
@@ -775,12 +807,18 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
 
     public async Task<bool> WriteTagValueAsync(string plcId, string tagName, object value, CancellationToken cancellationToken = default)
     {
-        var plc = Plcs.FirstOrDefault(p => string.Equals(p.Id, plcId, StringComparison.OrdinalIgnoreCase) || string.Equals(p.Name, plcId, StringComparison.OrdinalIgnoreCase))
+        PlcModel? plc;
+        string targetPlcId;
+        PlcTag? tag;
+        lock (_collectionSyncLock)
+        {
+            plc = Plcs.FirstOrDefault(p => string.Equals(p.Id, plcId, StringComparison.OrdinalIgnoreCase) || string.Equals(p.Name, plcId, StringComparison.OrdinalIgnoreCase))
                   ?? Plcs.FirstOrDefault();
-        string targetPlcId = plc?.Id ?? plcId;
+            targetPlcId = plc?.Id ?? plcId;
 
-        var tag = Tags.FirstOrDefault(t => (string.Equals(t.PlcId, targetPlcId, StringComparison.OrdinalIgnoreCase) || string.Equals(t.PlcId, plcId, StringComparison.OrdinalIgnoreCase))
+            tag = Tags.FirstOrDefault(t => (string.Equals(t.PlcId, targetPlcId, StringComparison.OrdinalIgnoreCase) || string.Equals(t.PlcId, plcId, StringComparison.OrdinalIgnoreCase))
                                            && (string.Equals(t.Name, tagName, StringComparison.OrdinalIgnoreCase) || string.Equals(t.Address, tagName, StringComparison.OrdinalIgnoreCase)));
+        }
 
         if (tag == null)
         {
@@ -954,38 +992,41 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
             {
                 try { d.Dispose(); } catch { }
             }
-            _drivers.Clear();
-            Plcs.Clear();
-            Tags.Clear();
-            Cache.Clear();
-
-            if (plcs != null)
+            lock (_collectionSyncLock)
             {
-                foreach (var p in plcs)
-                {
-                    p.PropertyChanged += Item_PropertyChanged;
-                    Plcs.Add(p);
-                    CreateDriverForPlc(p);
-                }
-            }
+                _drivers.Clear();
+                Plcs.Clear();
+                Tags.Clear();
+                Cache.Clear();
 
-            if (tags != null)
-            {
-                foreach (var t in tags)
+                if (plcs != null)
                 {
-                    // Lọc bỏ tag ảo hệ thống không phải địa chỉ phần cứng thực tế
-                    if (string.Equals(t.Name, "Y0_VisionHeartbeat", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(t.Address, "Y0_VisionHeartbeat", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(t.Name, "X0_PlcHeartbeat", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(t.Address, "X0_PlcHeartbeat", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(t.Name, "Y10_VisionFault", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(t.Address, "Y10_VisionFault", StringComparison.OrdinalIgnoreCase))
+                    foreach (var p in plcs)
                     {
-                        continue;
+                        p.PropertyChanged += Item_PropertyChanged;
+                        Plcs.Add(p);
+                        CreateDriverForPlc(p);
                     }
+                }
 
-                    t.PropertyChanged += Item_PropertyChanged;
-                    Tags.Add(t);
+                if (tags != null)
+                {
+                    foreach (var t in tags)
+                    {
+                        // Lọc bỏ tag ảo hệ thống không phải địa chỉ phần cứng thực tế
+                        if (string.Equals(t.Name, "Y0_VisionHeartbeat", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(t.Address, "Y0_VisionHeartbeat", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(t.Name, "X0_PlcHeartbeat", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(t.Address, "X0_PlcHeartbeat", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(t.Name, "Y10_VisionFault", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(t.Address, "Y10_VisionFault", StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        t.PropertyChanged += Item_PropertyChanged;
+                        Tags.Add(t);
+                    }
                 }
             }
 
@@ -1245,10 +1286,18 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
         }
     }
 
+    private IReadOnlyList<PlcModel> GetPlcsSnapshot()
+    {
+        lock (_collectionSyncLock)
+        {
+            return Plcs.ToList();
+        }
+    }
+
     public async Task StartPollingAsync()
     {
         await ConnectAllAsync();
-        PollingEngine.Start(() => Plcs.ToList(), () => GetAllTagsToPoll(), GetDriver, GetEffectiveMinScanInterval);
+        PollingEngine.Start(GetPlcsSnapshot, GetAllTagsToPoll, GetDriver, GetEffectiveMinScanInterval);
     }
 
     public Task StopPollingAsync()

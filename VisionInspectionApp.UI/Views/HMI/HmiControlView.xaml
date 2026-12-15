@@ -17,7 +17,8 @@
     <Grid x:Name="RootContainer"
           Background="Transparent"
           PreviewMouseDown="RootContainer_PreviewMouseDown"
-          PreviewMouseUp="RootContainer_PreviewMouseUp">
+          PreviewMouseUp="RootContainer_PreviewMouseUp"
+          LostMouseCapture="RootContainer_LostMouseCapture">
         <Grid.Style>
             <Style TargetType="Grid">
                 <Style.Triggers>

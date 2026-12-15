@@ -37,7 +37,10 @@ public sealed class CameraService : IDisposable
 
     private bool _isRunning;
     private bool _isDisposed;
+    private bool _isContinuousCaptureActive;
     private readonly SemaphoreSlim _cameraLock = new(1, 1);
+
+    public bool IsContinuousCaptureActive => Volatile.Read(ref _isContinuousCaptureActive);
     private int _currentCameraIndex = 0;
     private string? _lastSelectedRtspUrl;
     private readonly object _lastFrameGate = new();
@@ -515,6 +518,11 @@ public sealed class CameraService : IDisposable
 
             _currentParameters.IsLiveViewEnabled = shouldGrab;
 
+            if (Volatile.Read(ref _isContinuousCaptureActive))
+            {
+                return true;
+            }
+
             if (_activeDriver != null && _activeDriver.IsOpened)
             {
                 if (shouldGrab)
@@ -572,9 +580,11 @@ public sealed class CameraService : IDisposable
         {
             if (_isDisposed || _activeDriver == null || !_activeDriver.IsOpened)
             {
+                Volatile.Write(ref _isContinuousCaptureActive, false);
                 return;
             }
 
+            Volatile.Write(ref _isContinuousCaptureActive, false);
             bool hasActiveLiveConsumers = HasActiveLiveConsumers;
 
             // 1. Dừng grabbing TRƯỚC khi trả TriggerMode = Off nếu không có Live consumer đang hiển thị
@@ -850,6 +860,7 @@ public sealed class CameraService : IDisposable
     private async Task StopCameraInternalAsync()
     {
         _isRunning = false;
+        Volatile.Write(ref _isContinuousCaptureActive, false);
         lock (_liveConsumersLock)
         {
             _activeLiveConsumers.Clear();
@@ -913,6 +924,71 @@ public sealed class CameraService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Chuẩn bị camera cho luồng chạy liên tục (Line0 / Software / PlcTrigger):
+    /// khóa quyền ưu tiên TriggerMode = On để không bị các consumer Live View rò rỉ hoặc đến muộn ghi đè về Free-Run,
+    /// đồng thời dừng grabbing cũ (nếu đang Free-Run) trước khi áp dụng cấu hình Trigger.
+    /// </summary>
+    public async Task PrepareContinuousTriggerCaptureAsync(CameraParameters parameters)
+    {
+        if (_isDisposed) return;
+
+        try
+        {
+            await _cameraLock.WaitAsync();
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_isDisposed) return;
+
+            Volatile.Write(ref _isContinuousCaptureActive, true);
+
+            if (_activeDriver != null && _activeDriver.IsOpened && _activeDriver.IsGrabbing)
+            {
+                await _activeDriver.StopGrabbingAsync();
+            }
+
+            _currentParameters = parameters.Clone();
+            _currentParameters.IsLiveViewEnabled = false;
+            if (string.IsNullOrWhiteSpace(_currentParameters.CustomImagePath) && !string.IsNullOrWhiteSpace(_simulatorCustomImagePath))
+            {
+                _currentParameters.CustomImagePath = _simulatorCustomImagePath;
+            }
+            if (!_currentParameters.EnableRandomTransform && _simulatorEnableRandomTransform)
+            {
+                _currentParameters.EnableRandomTransform = _simulatorEnableRandomTransform;
+            }
+
+            _brightness = _currentParameters.Brightness;
+            _contrast = _currentParameters.Contrast;
+            _isGrayscale = _currentParameters.IsGrayscale;
+            _desiredWidth = _currentParameters.Width;
+            _desiredHeight = _currentParameters.Height;
+            _desiredFps = _currentParameters.TargetFps;
+
+            lock (_lastFrameGate)
+            {
+                _lastFrame?.Dispose();
+                _lastFrame = null;
+            }
+
+            if (_activeDriver != null && _activeDriver.IsOpened)
+            {
+                await _activeDriver.ApplyParametersAsync(_currentParameters);
+                _isRunning = _activeDriver.IsOpened;
+            }
+        }
+        finally
+        {
+            try { _cameraLock.Release(); } catch { }
+        }
+    }
+
     public async Task ApplyParametersAsync(CameraParameters parameters)
     {
         if (_isDisposed) return;
@@ -940,10 +1016,11 @@ public sealed class CameraService : IDisposable
                 _currentParameters.EnableRandomTransform = _simulatorEnableRandomTransform;
             }
 
-            // Nếu đang có bên đăng ký xem Live Stream (ví dụ OQC Scanner hoặc Camera Settings),
-            // bắt buộc duy trì TriggerMode là Off và IsLiveViewEnabled là true để luồng Live Stream không bị gián đoạn.
+            // Nếu đang có bên đăng ký xem Live Stream (ví dụ OQC Scanner hoặc Camera Settings) và KHÔNG đang trong phiên chạy liên tục,
+            // duy trì TriggerMode là Off và IsLiveViewEnabled là true để luồng Live Stream không bị gián đoạn.
             bool hasActiveLiveConsumers = HasActiveLiveConsumers;
-            if (hasActiveLiveConsumers)
+            bool suppressLiveOverride = Volatile.Read(ref _isContinuousCaptureActive);
+            if (hasActiveLiveConsumers && !suppressLiveOverride)
             {
                 _currentParameters.TriggerMode = CameraTriggerMode.Off;
                 _currentParameters.IsLiveViewEnabled = true;
@@ -966,8 +1043,8 @@ public sealed class CameraService : IDisposable
             {
                 await _activeDriver.ApplyParametersAsync(_currentParameters);
 
-                // Nếu đang có consumer xem live mà driver chưa grabbing, lập tức kích hoạt lại grabbing
-                if (hasActiveLiveConsumers && !_activeDriver.IsGrabbing)
+                // Nếu đang có consumer xem live mà driver chưa grabbing, lập tức kích hoạt lại grabbing (trừ khi đang chạy liên tục)
+                if (hasActiveLiveConsumers && !suppressLiveOverride && !_activeDriver.IsGrabbing)
                 {
                     await _activeDriver.StartGrabbingAsync();
                 }
@@ -1011,7 +1088,8 @@ public sealed class CameraService : IDisposable
             }
 
             bool hasActiveLiveConsumers = HasActiveLiveConsumers;
-            if (hasActiveLiveConsumers)
+            bool suppressLiveOverride = Volatile.Read(ref _isContinuousCaptureActive);
+            if (hasActiveLiveConsumers && !suppressLiveOverride)
             {
                 _currentParameters.TriggerMode = CameraTriggerMode.Off;
                 _currentParameters.IsLiveViewEnabled = true;
@@ -1031,7 +1109,7 @@ public sealed class CameraService : IDisposable
             {
                 await _activeDriver.ApplyParametersAsync(_currentParameters);
 
-                if (hasActiveLiveConsumers && !_activeDriver.IsGrabbing)
+                if (hasActiveLiveConsumers && !suppressLiveOverride && !_activeDriver.IsGrabbing)
                 {
                     await _activeDriver.StartGrabbingAsync();
                 }

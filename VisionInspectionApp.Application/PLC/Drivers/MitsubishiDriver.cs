@@ -19,6 +19,8 @@ namespace VisionInspectionApp.Application.PLC.Drivers;
 public sealed class MitsubishiDriver : IPlcDriver
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
+    private readonly object _writeGateLock = new();
+    private TaskCompletionSource? _writesDrainedTcs;
     private int _pendingWriteCount;
     private TcpClient? _tcpClient;
     private NetworkStream? _stream;
@@ -34,6 +36,46 @@ public sealed class MitsubishiDriver : IPlcDriver
     public MitsubishiDriver(PlcModel config)
     {
         Config = config ?? throw new ArgumentNullException(nameof(config));
+    }
+
+    private void EnterWritePriority()
+    {
+        lock (_writeGateLock)
+        {
+            if (Interlocked.Increment(ref _pendingWriteCount) == 1)
+            {
+                _writesDrainedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+    }
+
+    private void ExitWritePriority()
+    {
+        TaskCompletionSource? toComplete = null;
+        lock (_writeGateLock)
+        {
+            if (Interlocked.Decrement(ref _pendingWriteCount) <= 0)
+            {
+                Volatile.Write(ref _pendingWriteCount, 0);
+                toComplete = _writesDrainedTcs;
+                _writesDrainedTcs = null;
+            }
+        }
+        toComplete?.TrySetResult();
+    }
+
+    private async Task WaitForPendingWritesAsync(CancellationToken cancellationToken)
+    {
+        Task? waitTask;
+        lock (_writeGateLock)
+        {
+            waitTask = Volatile.Read(ref _pendingWriteCount) > 0 ? _writesDrainedTcs?.Task : null;
+        }
+
+        if (waitTask != null && !waitTask.IsCompleted)
+        {
+            await waitTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private ushort _targetIo = 0x03FF;
@@ -157,6 +199,7 @@ public sealed class MitsubishiDriver : IPlcDriver
         if (tagList.Count == 0) return result;
 
         bool lockHeld = false;
+        await WaitForPendingWritesAsync(cancellationToken);
         await _lock.WaitAsync(cancellationToken);
         lockHeld = true;
         try
@@ -167,12 +210,12 @@ public sealed class MitsubishiDriver : IPlcDriver
                 {
                     foreach (var tag in tagList)
                     {
-                        // Nhường khóa _lock ngay nếu có lệnh ghi Handshake đang chờ (Write-Priority)
+                        // Nhường khóa _lock ngay nếu có lệnh ghi Handshake/HMI đang chờ (Write-Priority)
                         if (Volatile.Read(ref _pendingWriteCount) > 0)
                         {
                             _lock.Release();
                             lockHeld = false;
-                            await Task.Yield();
+                            await WaitForPendingWritesAsync(cancellationToken);
                             await _lock.WaitAsync(cancellationToken);
                             lockHeld = true;
                             if (!IsConnected || _stream == null) break;
@@ -183,12 +226,25 @@ public sealed class MitsubishiDriver : IPlcDriver
                             var rawValue = await ReadMcProtocolTagAsync(tag, cancellationToken);
                             result[tag.Name] = ApplyScale(rawValue, tag.Scale);
                         }
-                        catch (Exception ex) when (!(ex is SocketException || ex is IOException))
+                        catch (Exception ex) when (ex is OperationCanceledException || ex is SocketException || ex is IOException)
+                        {
+                            throw;
+                        }
+                        catch
                         {
                             result[tag.Name] = tag.DefaultValue;
                         }
                     }
                     return result;
+                }
+                catch (OperationCanceledException)
+                {
+                    // Timeout/hủy giữa lúc đọc TCP có thể để lại byte thừa trên stream -> đóng socket sạch chống desync
+                    CleanupSocket();
+                    if (!ForceSimulationMode)
+                    {
+                        return result;
+                    }
                 }
                 catch (Exception ex) when (ex is SocketException || ex is IOException || _tcpClient?.Connected != true)
                 {
@@ -243,7 +299,7 @@ public sealed class MitsubishiDriver : IPlcDriver
         if (values == null || values.Count == 0) return true;
 
         bool lockHeld = false;
-        Interlocked.Increment(ref _pendingWriteCount);
+        EnterWritePriority();
         try
         {
             await _lock.WaitAsync(cancellationToken);
@@ -261,13 +317,22 @@ public sealed class MitsubishiDriver : IPlcDriver
                             await WriteMcProtocolTagAsync(tag, val, cancellationToken);
                             _simulatedMemory[tag.Address] = val;
                         }
-                        catch (Exception ex) when (!(ex is SocketException || ex is IOException))
+                        catch (Exception ex) when (ex is OperationCanceledException || ex is SocketException || ex is IOException)
+                        {
+                            throw;
+                        }
+                        catch
                         {
                             // Ghi nhận lỗi tag đơn lẻ để trả false thay vì nuốt lỗi im lặng, vẫn giữ kết nối Socket
                             allSucceeded = false;
                         }
                     }
                     return allSucceeded;
+                }
+                catch (OperationCanceledException)
+                {
+                    CleanupSocket();
+                    return false;
                 }
                 catch (Exception ex) when (ex is SocketException || ex is IOException || _tcpClient?.Connected != true)
                 {
@@ -304,7 +369,7 @@ public sealed class MitsubishiDriver : IPlcDriver
             {
                 _lock.Release();
             }
-            Interlocked.Decrement(ref _pendingWriteCount);
+            ExitWritePriority();
         }
     }
 

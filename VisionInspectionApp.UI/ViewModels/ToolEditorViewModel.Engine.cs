@@ -5015,7 +5015,14 @@ namespace VisionInspectionApp.UI.ViewModels
                 return;
             }
 
-            // 1. Khởi động Camera stream/grabbing nếu chưa chạy (MỞ TRƯỚC)
+            // 1. Khởi động Camera stream/grabbing nếu chưa chạy (MỞ TRƯỚC với TriggerMode = On)
+            var continuousTriggerParams = (_cameraService?.CurrentParameters ?? new CameraParameters()).Clone();
+            continuousTriggerParams.TriggerMode = CameraTriggerMode.On;
+            continuousTriggerParams.TriggerSource = sourceDef.TriggerMode == ImageSourceTriggerMode.LineTrigger
+                ? CameraTriggerSource.Line0
+                : CameraTriggerSource.Software;
+            continuousTriggerParams.IsLiveViewEnabled = false;
+
             if (_cameraService != null && !_cameraService.IsRunning)
             {
                 var allDevices = CameraDriverFactory.ScanAllDevices();
@@ -5048,7 +5055,7 @@ namespace VisionInspectionApp.UI.ViewModels
                                    ?? new CameraDeviceInfo { Vendor = CameraVendor.Simulator, Index = CameraService.SimulatorCameraIndex };
                 }
 
-                await _cameraService.StartDriverCameraAsync(targetDevice, _cameraService.CurrentParameters);
+                await _cameraService.StartDriverCameraAsync(targetDevice, continuousTriggerParams);
             }
 
             if (!IsContinuousStartStillActive(myGen, token))
@@ -5056,21 +5063,10 @@ namespace VisionInspectionApp.UI.ViewModels
                 return;
             }
 
-            // 2. Áp dụng tham số TriggerMode = On TRƯỚC khi StartGrabbing để camera không bao giờ chạy Free-Run trước khi khóa trigger
+            // 2. Khóa quyền ưu tiên TriggerMode = On và dừng Free-Run TRƯỚC khi StartGrabbing
             if (_cameraService != null)
             {
-                var p = _cameraService.CurrentParameters.Clone();
-                if (sourceDef.TriggerMode == ImageSourceTriggerMode.LineTrigger)
-                {
-                    p.TriggerMode = CameraTriggerMode.On;
-                    p.TriggerSource = CameraTriggerSource.Line0;
-                }
-                else
-                {
-                    p.TriggerMode = CameraTriggerMode.On;
-                    p.TriggerSource = CameraTriggerSource.Software;
-                }
-                await _cameraService.ApplyParametersAsync(p);
+                await _cameraService.PrepareContinuousTriggerCaptureAsync(continuousTriggerParams);
             }
 
             if (!IsContinuousStartStillActive(myGen, token))
@@ -5654,7 +5650,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 _folderFlowCts = null;
             }
 
-            if (_cameraService?.ActiveDriver != null && _cameraService.ActiveDriver.IsOpened)
+            if (_cameraService != null && (_cameraService.IsContinuousCaptureActive || (_cameraService.ActiveDriver != null && _cameraService.ActiveDriver.IsOpened)))
             {
                 _pendingStopCameraTask = _cameraService.StopContinuousCaptureAsync();
             }

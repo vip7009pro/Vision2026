@@ -148,10 +148,10 @@ public sealed partial class HikCameraDriver
                     ApplyGainToCamera(parameters, report);
                     ApplyWhiteBalanceToCamera(parameters);
                     ApplyGammaToCamera(parameters, report);
-                    ApplyTriggerModeToCamera(parameters);
+                    bool needTriggerWhileStopped = ApplyTriggerModeToCamera(parameters);
                     bool needReverseWhileStopped = ApplyReverseXYToCamera(parameters);
                     ApplyGigEPacketParameters(parameters);
-                    ApplyGrabLockedParameters(parameters, needReverseWhileStopped, report);
+                    ApplyGrabLockedParameters(parameters, needReverseWhileStopped, needTriggerWhileStopped, report);
                 }
                 catch (Exception ex)
                 {
@@ -510,13 +510,26 @@ public sealed partial class HikCameraDriver
         }
     }
 
-    private void ApplyTriggerModeToCamera(CameraParameters parameters)
+    private bool ApplyTriggerModeToCamera(CameraParameters parameters)
     {
-        if (_camera == null) return;
+        if (_camera == null) return false;
+
+        bool needRetryWhenStopped = false;
 
         if (parameters.TriggerMode == CameraTriggerMode.On)
         {
-            _camera.MV_CC_SetEnumValueByString_NET("TriggerMode", "On");
+            try
+            {
+                _camera.MV_CC_SetEnumValueByString_NET("TriggerSelector", "FrameStart");
+            }
+            catch { }
+
+            int retMode = _camera.MV_CC_SetEnumValueByString_NET("TriggerMode", "On");
+            if (retMode != MyCamera.MV_OK)
+            {
+                retMode = _camera.MV_CC_SetEnumValue_NET("TriggerMode", 1u);
+            }
+
             string srcStr = parameters.TriggerSource switch
             {
                 CameraTriggerSource.Line0 => "Line0",
@@ -524,14 +537,49 @@ public sealed partial class HikCameraDriver
                 CameraTriggerSource.Line2 => "Line2",
                 _ => "Software"
             };
-            _camera.MV_CC_SetEnumValueByString_NET("TriggerSource", srcStr);
+            uint srcVal = parameters.TriggerSource switch
+            {
+                CameraTriggerSource.Line0 => 0u,
+                CameraTriggerSource.Line1 => 1u,
+                CameraTriggerSource.Line2 => 2u,
+                _ => 7u
+            };
+
+            int retSrc = _camera.MV_CC_SetEnumValueByString_NET("TriggerSource", srcStr);
+            if (retSrc != MyCamera.MV_OK)
+            {
+                retSrc = _camera.MV_CC_SetEnumValue_NET("TriggerSource", srcVal);
+            }
+
             try { _camera.MV_CC_SetGrabStrategy_NET(MyCamera.MV_GRAB_STRATEGY.MV_GrabStrategy_OneByOne); } catch { }
+
+            var stTrig = new MyCamera.MVCC_ENUMVALUE();
+            bool readOk = _camera.MV_CC_GetEnumValue_NET("TriggerMode", ref stTrig) == MyCamera.MV_OK;
+            if (retMode != MyCamera.MV_OK || retSrc != MyCamera.MV_OK || (readOk && stTrig.nCurValue == 0))
+            {
+                needRetryWhenStopped = true;
+                Debug.WriteLine($"[HikCameraDriver] TriggerMode=On ({srcStr}) cần retry khi dừng grabbing (retMode=0x{retMode:X8}, retSrc=0x{retSrc:X8}, curTrig={stTrig.nCurValue})");
+            }
+
+            // Dọn sạch các frame Free-Run còn tồn trong ring buffer SDK sau khi đã khóa TriggerMode = On
+            try { _camera.MV_CC_ClearImageBuffer_NET(); } catch { }
         }
         else
         {
-            _camera.MV_CC_SetEnumValueByString_NET("TriggerMode", "Off");
+            int retMode = _camera.MV_CC_SetEnumValueByString_NET("TriggerMode", "Off");
+            if (retMode != MyCamera.MV_OK)
+            {
+                retMode = _camera.MV_CC_SetEnumValue_NET("TriggerMode", 0u);
+            }
             try { _camera.MV_CC_SetGrabStrategy_NET(MyCamera.MV_GRAB_STRATEGY.MV_GrabStrategy_LatestImagesOnly); } catch { }
+
+            if (retMode != MyCamera.MV_OK)
+            {
+                needRetryWhenStopped = true;
+            }
         }
+
+        return needRetryWhenStopped;
     }
 
     private bool ApplyReverseXYToCamera(CameraParameters parameters)
@@ -600,7 +648,7 @@ public sealed partial class HikCameraDriver
         catch { }
     }
 
-    private void ApplyGrabLockedParameters(CameraParameters parameters, bool needReverseWhileStopped, CameraParameterApplyReport report)
+    private void ApplyGrabLockedParameters(CameraParameters parameters, bool needReverseWhileStopped, bool needTriggerWhileStopped, CameraParameterApplyReport report)
     {
         if (_camera == null) return;
 
@@ -667,7 +715,7 @@ public sealed partial class HikCameraDriver
                             curOy.nCurValue != 0;
         }
 
-        if (!needPixelFormatChange && !needRoiChange && !needReverseWhileStopped)
+        if (!needPixelFormatChange && !needRoiChange && !needReverseWhileStopped && !needTriggerWhileStopped)
         {
             report.RoiApplied = true;
             report.AppliedRoiWidth = (int)curW.nCurValue;
@@ -680,6 +728,11 @@ public sealed partial class HikCameraDriver
         bool wasGrabbing = StopGrabbingForReconfig();
         try
         {
+            if (needTriggerWhileStopped)
+            {
+                ApplyTriggerModeToCamera(parameters);
+            }
+
             if (needPixelFormatChange && !string.IsNullOrWhiteSpace(parameters.PixelFormat))
             {
                 try

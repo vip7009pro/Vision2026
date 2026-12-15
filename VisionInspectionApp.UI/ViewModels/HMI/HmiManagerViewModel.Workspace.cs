@@ -293,6 +293,7 @@ public partial class HmiManagerViewModel
         foreach (var ctrl in _subscribedControls.ToArray())
         {
             ctrl.ModelPropertiesChanged -= Control_ModelPropertiesChanged;
+            ctrl.WriteFailed -= Control_WriteFailed;
         }
         _subscribedControls.Clear();
 
@@ -375,6 +376,7 @@ public partial class HmiManagerViewModel
         foreach (var removed in _subscribedControls.Where(c => !currentSet.Contains(c)).ToArray())
         {
             removed.ModelPropertiesChanged -= Control_ModelPropertiesChanged;
+            removed.WriteFailed -= Control_WriteFailed;
             _subscribedControls.Remove(removed);
         }
 
@@ -384,6 +386,7 @@ public partial class HmiManagerViewModel
             if (_subscribedControls.Add(ctrl))
             {
                 ctrl.ModelPropertiesChanged += Control_ModelPropertiesChanged;
+                ctrl.WriteFailed += Control_WriteFailed;
             }
         }
     }
@@ -396,6 +399,17 @@ public partial class HmiManagerViewModel
             NotifySelectedControlGeometryChanged();
         }
         RefreshSystemAlarms();
+    }
+
+    private void Control_WriteFailed(HmiControlViewModel ctrl, string message)
+    {
+        DispatchOnUiThread(() =>
+        {
+            StatusMessage = message;
+            StatusBrush = System.Windows.Media.Brushes.Red;
+            AddPlcAlarm("ERROR", ctrl.EffectiveWritePlcId, message);
+            WriteErrorOccurred?.Invoke(this, message);
+        });
     }
 
     private void UpdateMappedCounts()

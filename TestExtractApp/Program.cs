@@ -210,6 +210,19 @@ class Program
             HmiStateAndLifecycleTests.RunAllTests();
             HmiButtonShortcutTests.RunAllTests();
             HmiDesignerUiOverhaulTests.RunAllTests();
+            HmiButtonPlcReliabilityTests.RunAllTests();
+            return;
+        }
+
+        if (args.Length > 0 && (args[0].Equals("hmi-reliability", StringComparison.OrdinalIgnoreCase) || args[0].Equals("hmi-plc", StringComparison.OrdinalIgnoreCase)))
+        {
+            HmiButtonPlcReliabilityTests.RunAllTests();
+            return;
+        }
+
+        if (args.Length > 0 && (args[0].Equals("plc", StringComparison.OrdinalIgnoreCase) || args[0].Equals("plc-tests", StringComparison.OrdinalIgnoreCase)))
+        {
+            PlcTests.RunAllTestsAsync().GetAwaiter().GetResult();
             return;
         }
 
@@ -379,5 +392,6 @@ class Program
         GraphNodeLayoutAndStatusTests.RunAllTests();
         ParallelPerformancePipelineTests.RunAllTests();
         ContinuousQueueSyncRegressionTests.RunAllTests();
+        HmiButtonPlcReliabilityTests.RunAllTests();
     }
 }

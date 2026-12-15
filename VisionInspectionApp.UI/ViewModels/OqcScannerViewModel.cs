@@ -335,6 +335,10 @@ public partial class OqcScannerViewModel : ObservableObject
             if (IsViewActive && IsShowingLiveCamera)
             {
                 await _cameraService.RequestLiveStreamAsync("OQCScanner", true);
+                if (!IsViewActive || !IsShowingLiveCamera)
+                {
+                    await _cameraService.RequestLiveStreamAsync("OQCScanner", false);
+                }
             }
         }
         catch (Exception ex)

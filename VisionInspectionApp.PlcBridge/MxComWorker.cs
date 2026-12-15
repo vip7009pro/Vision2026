@@ -9,9 +9,24 @@ namespace VisionInspectionApp.PlcBridge;
 
 public sealed class MxComWorker : IDisposable
 {
-    private sealed record WorkItem(Func<object?> Run, TaskCompletionSource<object?> Tcs);
+    private sealed class WorkItem
+    {
+        public WorkItem(Func<object?> run, TaskCompletionSource<object?> tcs)
+        {
+            Run = run;
+            Tcs = tcs;
+        }
 
-    private readonly BlockingCollection<WorkItem> _queue = new();
+        public Func<object?> Run { get; }
+        public TaskCompletionSource<object?> Tcs { get; }
+        public volatile bool IsCancelled;
+    }
+
+    private readonly ConcurrentQueue<WorkItem> _highPriorityQueue = new();
+    private readonly ConcurrentQueue<WorkItem> _normalPriorityQueue = new();
+    private readonly SemaphoreSlim _queueSignal = new(0);
+    private readonly object _enqueueLock = new();
+    private volatile bool _completed;
     private readonly Thread _staThread;
 
     private object? _comObject;
@@ -119,7 +134,7 @@ public sealed class MxComWorker : IDisposable
                 DisconnectInternal();
                 return (-99, "", "", (string?)ex.Message);
             }
-        }, 3000, (-100, "", "", "Connect operation timed out."));
+        }, 3000, (-100, "", "", "Connect operation timed out."), highPriority: true);
     }
 
     public Task<int> DisconnectAsync()
@@ -128,7 +143,7 @@ public sealed class MxComWorker : IDisposable
         {
             DisconnectInternal();
             return 0;
-        }, 1500, 0);
+        }, 1500, 0, highPriority: true);
     }
 
     public Task<(int ResCode, int Value)> GetDeviceAsync(string device)
@@ -178,7 +193,7 @@ public sealed class MxComWorker : IDisposable
             {
                 return -99;
             }
-        }, 1500, -100);
+        }, 1500, -100, highPriority: true);
     }
 
     public Task<(int ResCode, short Value)> GetDevice2Async(string device)
@@ -228,7 +243,7 @@ public sealed class MxComWorker : IDisposable
             {
                 return -99;
             }
-        }, 1500, -100);
+        }, 1500, -100, highPriority: true);
     }
 
     private static string IncrementDeviceAddress(string address, int offset)
@@ -305,7 +320,7 @@ public sealed class MxComWorker : IDisposable
                 Program.Log($"WriteDeviceBlockAsync exception: {ex}");
                 return -99;
             }
-        }, 2000, -100);
+        }, 2000, -100, highPriority: true);
     }
 
     public Task<(int ResCode, short[] Data)> ReadDeviceBlock2Async(string device, int size)
@@ -345,7 +360,7 @@ public sealed class MxComWorker : IDisposable
 
     public Task<(int ResCode, short[] Data)> ReadDeviceRandom2Async(string[] devices)
     {
-        return InvokeWithTimeoutAsync(() =>
+        return InvokeWithTimeoutAsync(isCancelled =>
         {
             if (_comObject == null || _comType == null || devices == null || devices.Length == 0)
                 return (-1, Array.Empty<short>());
@@ -355,6 +370,8 @@ public sealed class MxComWorker : IDisposable
                 var list = new short[devices.Length];
                 for (int i = 0; i < devices.Length; i++)
                 {
+                    if (isCancelled()) return (-100, Array.Empty<short>());
+
                     object[] args = new object[] { devices[i].Trim(), (short)0 };
                     ParameterModifier[] modifiers = new ParameterModifier[1];
                     modifiers[0] = new ParameterModifier(2);
@@ -404,7 +421,7 @@ public sealed class MxComWorker : IDisposable
                 Program.Log($"WriteDeviceBlock2Async exception: {ex}");
                 return -99;
             }
-        }, 2000, -100);
+        }, 2000, -100, highPriority: true);
     }
 
     private void SetComProperty(string propName, object val)
@@ -440,8 +457,29 @@ public sealed class MxComWorker : IDisposable
 
     private void StaWorkerLoop()
     {
-        foreach (var item in _queue.GetConsumingEnumerable())
+        while (true)
         {
+            try
+            {
+                _queueSignal.Wait();
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+
+            if (!TryDequeueWorkItem(out var item) || item == null)
+            {
+                if (_completed) break;
+                continue;
+            }
+
+            if (item.IsCancelled)
+            {
+                item.Tcs.TrySetCanceled();
+                continue;
+            }
+
             try
             {
                 var res = item.Run();
@@ -456,16 +494,48 @@ public sealed class MxComWorker : IDisposable
         DisconnectInternal();
     }
 
-    private async Task<T> InvokeWithTimeoutAsync<T>(Func<T> action, int timeoutMs, T fallbackValue)
+    private bool TryDequeueWorkItem(out WorkItem? item)
+    {
+        if (_highPriorityQueue.TryDequeue(out item))
+        {
+            return true;
+        }
+        if (_normalPriorityQueue.TryDequeue(out item))
+        {
+            return true;
+        }
+        item = null;
+        return false;
+    }
+
+    private Task<T> InvokeWithTimeoutAsync<T>(Func<T> action, int timeoutMs, T fallbackValue, bool highPriority = false)
+    {
+        return InvokeWithTimeoutAsync(_ => action(), timeoutMs, fallbackValue, highPriority);
+    }
+
+    private async Task<T> InvokeWithTimeoutAsync<T>(Func<Func<bool>, T> action, int timeoutMs, T fallbackValue, bool highPriority = false)
     {
         var tcs = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        try
+        WorkItem item = null!;
+        item = new WorkItem(() => action(() => item.IsCancelled), tcs);
+
+        lock (_enqueueLock)
         {
-            _queue.Add(new WorkItem(() => action(), tcs));
-        }
-        catch
-        {
-            return fallbackValue;
+            if (_completed || _disposed)
+            {
+                return fallbackValue;
+            }
+
+            if (highPriority)
+            {
+                _highPriorityQueue.Enqueue(item);
+            }
+            else
+            {
+                _normalPriorityQueue.Enqueue(item);
+            }
+
+            _queueSignal.Release();
         }
 
         var completedTask = await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs));
@@ -482,6 +552,7 @@ public sealed class MxComWorker : IDisposable
             }
         }
 
+        item.IsCancelled = true;
         return fallbackValue;
     }
 
@@ -489,6 +560,12 @@ public sealed class MxComWorker : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+
+        lock (_enqueueLock)
+        {
+            _completed = true;
+            try { _queueSignal.Release(); } catch { }
+        }
 
         try
         {
@@ -498,7 +575,7 @@ public sealed class MxComWorker : IDisposable
 
         try
         {
-            _queue.CompleteAdding();
+            _queueSignal.Dispose();
         }
         catch { }
     }

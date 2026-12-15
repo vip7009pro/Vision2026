@@ -120,6 +120,7 @@ public sealed partial class ToolEditorViewModel
         {
             IsRunMode = false
         };
+        AttachHmiMonitorEvents();
 
         // Kết nối sự kiện Reset Queue từ Handshake State Machine
         if (_handshakeStateMachine != null)
@@ -555,6 +556,23 @@ public sealed partial class ToolEditorViewModel
         }
     }
 
+    private void AttachHmiMonitorEvents()
+    {
+        if (_hmiMonitorViewModel == null) return;
+        _hmiMonitorViewModel.WriteErrorOccurred += (_, msg) =>
+        {
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.CheckAccess())
+            {
+                dispatcher.BeginInvoke(new Action(() => StatusBarText = msg));
+            }
+            else
+            {
+                StatusBarText = msg;
+            }
+        };
+    }
+
     internal void ConfigureHmiPanelForTesting(IPlcManagerService? plcService, GlobalAppSettingsService settingsService)
     {
         _hmiPlcServiceOverride = plcService;
@@ -563,6 +581,7 @@ public sealed partial class ToolEditorViewModel
         {
             IsRunMode = false
         };
+        AttachHmiMonitorEvents();
         _isHmiPanelVisible = settingsService.Settings.ToolEditorIsHmiVisible;
         _isHmiRunning = true;
         SelectedHmiFilePath = settingsService.Settings.ToolEditorSelectedHmiPath ?? string.Empty;

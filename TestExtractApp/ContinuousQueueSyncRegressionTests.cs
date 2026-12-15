@@ -31,7 +31,7 @@ public static class ContinuousQueueSyncRegressionTests
     public static void RunAllTests()
     {
         Console.WriteLine("\n======================================================================");
-        Console.WriteLine("🧪 RUNNING CONTINUOUS QUEUE & PLC SYNC REGRESSION TESTS (7 TESTS)");
+        Console.WriteLine("🧪 RUNNING CONTINUOUS QUEUE & PLC SYNC REGRESSION TESTS (8 TESTS)");
         Console.WriteLine("======================================================================");
 
         Test_01_CancelledContinuousFrame_DoesNotSendNgToPlc().GetAwaiter().GetResult();
@@ -40,9 +40,10 @@ public static class ContinuousQueueSyncRegressionTests
         Test_04_RapidStopStartCameraContinuous_PreservesTriggerModeOnAndNoStaleFrames().GetAwaiter().GetResult();
         Test_05_ResetQueue_FromPlcAndUi_BlocksInFlightEpochFromLeakingToPlc().GetAwaiter().GetResult();
         Test_07_PlcTriggerRisingEdge_InitialTrueSample_DoesNotFireFalseTrigger().GetAwaiter().GetResult();
+        Test_08_LineTriggerContinuous_AfterJobCameraLiveViewClose_DoesNotFloodFreeRun().GetAwaiter().GetResult();
         Test_06_UpdateRecentPartsVisuals_NoLostFinalUpdateAtSlot8();
 
-        Console.WriteLine("✅ ALL 7/7 CONTINUOUS QUEUE & PLC SYNC REGRESSION TESTS PASSED!");
+        Console.WriteLine("✅ ALL 8/8 CONTINUOUS QUEUE & PLC SYNC REGRESSION TESTS PASSED!");
         Console.WriteLine("======================================================================\n");
     }
 
@@ -755,6 +756,107 @@ public static class ContinuousQueueSyncRegressionTests
             sm.Dispose();
             plcManager.Dispose();
             CleanupPlcFiles(configPath);
+        }
+
+        Console.WriteLine("PASSED");
+    }
+
+    private static async Task Test_08_LineTriggerContinuous_AfterJobCameraLiveViewClose_DoesNotFloodFreeRun()
+    {
+        Console.Write("--- [8/8] Line0 Trigger sau khi mở Live View ở JobCameraSettings và có consumer rò rỉ không bị đổ ảnh Free-Run... ");
+
+        using var cameraService = new CameraService();
+        var simDev = new CameraDeviceInfo
+        {
+            Vendor = CameraVendor.Simulator,
+            InterfaceType = CameraInterfaceType.Virtual,
+            Index = CameraService.SimulatorCameraIndex,
+            ModelName = "Simulator Line0 Test"
+        };
+        var initialCamParams = new CameraParameters
+        {
+            Width = 320,
+            Height = 240,
+            TargetFps = 30,
+            TriggerMode = CameraTriggerMode.Off,
+            IsLiveViewEnabled = false
+        };
+
+        var vm = new ToolEditorViewModel();
+        InjectField(vm, "_cameraService", cameraService);
+        InjectField(vm, "_inspectionService", new InspectionService(
+            new ImagePreprocessor(), new PatternMatcher(), new DistanceCalculator(), new LineDetector(), new DefectDetector()));
+
+        var config = new VisionConfig
+        {
+            ProductCode = "LINE0_NO_FLOOD",
+            ProductName = "LINE0_NO_FLOOD",
+            ToolGraph = new ToolGraph { Nodes = { new ToolGraphNode { Id = "1", Type = "ImageSource", RefName = "CAM1" } } }
+        };
+        config.ImageSources.Add(new ImageSourceDefinition
+        {
+            Name = "CAM1",
+            SourceType = ImageSourceType.Camera,
+            CameraIndex = CameraService.SimulatorCameraIndex,
+            TriggerMode = ImageSourceTriggerMode.LineTrigger,
+            CameraParams = initialCamParams.Clone()
+        });
+        vm.InitializeWithConfig(config);
+
+        var startMethod = typeof(ToolEditorViewModel).GetMethod("StartContinuousCameraFlow", BindingFlags.Instance | BindingFlags.NonPublic)
+                          ?? throw new Exception("Không tìm thấy StartContinuousCameraFlow");
+        var stopMethod = typeof(ToolEditorViewModel).GetMethod("StopContinuousFlow", BindingFlags.Instance | BindingFlags.NonPublic)
+                         ?? throw new Exception("Không tìm thấy StopContinuousFlow");
+
+        try
+        {
+            bool started = await cameraService.StartDriverCameraAsync(simDev, initialCamParams);
+            Assert(started, "Không thể khởi động Simulator camera");
+
+            // 1. Mở JobCameraSettingsWindow VM, bật Live View, sau đó Lưu & Dispose mà không bấm tắt Live View trước
+            using (var jobCamVm = new JobCameraSettingsViewModel(cameraService, initialCamParams, "LINE0_TEST"))
+            {
+                await jobCamVm.ToggleLiveViewCommand.ExecuteAsync(null);
+                Assert(cameraService.HasActiveLiveConsumers, "Khi bật Live View trong JobCameraSettings phải có consumer hoạt động");
+                jobCamVm.SaveJobCameraSettingsCommand.Execute(null);
+            }
+            await Task.Delay(80);
+            Assert(!cameraService.HasActiveLiveConsumers,
+                "Sau khi Lưu & đóng JobCameraSettings, Live View consumer phải được giải phóng hoàn toàn");
+
+            // 2. Mô phỏng trường hợp xấu nhất: có 1 consumer Live View khác bị rò rỉ trước khi bấm Chạy liên tục
+            await cameraService.RequestLiveStreamAsync("StaleLiveConsumer", true);
+            Assert(cameraService.HasActiveLiveConsumers, "Precondition: StaleLiveConsumer đang bám");
+
+            // 3. Bắt đầu Chạy liên tục ở chế độ LineTrigger (Line0)
+            await (Task)startMethod.Invoke(vm, new object[] { config.ImageSources[0] })!;
+            await Task.Delay(250);
+
+            Assert(cameraService.IsContinuousCaptureActive, "IsContinuousCaptureActive phải là true khi đang chạy liên tục");
+            Assert(cameraService.CurrentParameters.TriggerMode == CameraTriggerMode.On,
+                $"TriggerMode PHẢI là On (không bị StaleLiveConsumer ép về Off), thực tế: {cameraService.CurrentParameters.TriggerMode}");
+            Assert(cameraService.CurrentParameters.TriggerSource == CameraTriggerSource.Line0,
+                $"TriggerSource PHẢI là Line0, thực tế: {cameraService.CurrentParameters.TriggerSource}");
+            Assert(vm.ProcessedImageCount == 0 && vm.RecentPartsTotalCount == 0 && vm.QueueCurrentCount == 0,
+                $"Không được có frame Free-Run đổ đầy queue khi chưa có xung Line0 (Processed={vm.ProcessedImageCount}, Recent={vm.RecentPartsTotalCount}, Queue={vm.QueueCurrentCount})");
+
+            // 4. Mô phỏng race condition từ màn hình khác gọi RequestLiveStreamAsync(true) lúc đang chạy liên tục
+            await cameraService.RequestLiveStreamAsync("LateOqcConsumer", true);
+            await Task.Delay(150);
+            Assert(cameraService.CurrentParameters.TriggerMode == CameraTriggerMode.On,
+                $"RequestLiveStreamAsync đến muộn không được ghi đè TriggerMode khi đang chạy liên tục, thực tế: {cameraService.CurrentParameters.TriggerMode}");
+            Assert(vm.ProcessedImageCount == 0 && vm.RecentPartsTotalCount == 0,
+                $"Vẫn phải giữ 0 frame Free-Run sau race RequestLiveStreamAsync (Processed={vm.ProcessedImageCount})");
+
+            // 5. Dừng chạy liên tục -> nhả khóa ưu tiên
+            stopMethod.Invoke(vm, null);
+            await Task.Delay(150);
+            Assert(!vm.IsRunningContinuous, "Sau StopContinuousFlow, IsRunningContinuous phải là false");
+            Assert(!cameraService.IsContinuousCaptureActive, "Sau StopContinuousFlow, IsContinuousCaptureActive phải trả về false");
+        }
+        finally
+        {
+            await cameraService.StopCameraAsync();
         }
 
         Console.WriteLine("PASSED");

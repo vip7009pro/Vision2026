@@ -18,6 +18,8 @@ namespace VisionInspectionApp.Application.PLC.Drivers;
 public sealed class MitsubishiMxComponentDriver : IPlcDriver
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
+    private readonly object _writeGateLock = new();
+    private TaskCompletionSource? _writesDrainedTcs;
     private int _pendingWriteCount;
     private readonly ConcurrentDictionary<string, object> _simulatedMemory = new(StringComparer.OrdinalIgnoreCase);
 
@@ -39,6 +41,55 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
     public MitsubishiMxComponentDriver(PlcModel config)
     {
         Config = config ?? throw new ArgumentNullException(nameof(config));
+    }
+
+    public static bool IsValidMitsubishiDeviceAddress(string? address)
+    {
+        if (string.IsNullOrWhiteSpace(address)) return false;
+        string clean = address.Trim().ToUpperInvariant();
+        return System.Text.RegularExpressions.Regex.IsMatch(
+            clean,
+            @"^(?:(?:SM|SD|ZR|TS|TC|TN|SS|SC|SN|CS|CC|CN)\d+|(?:SB|SW|DX|DY)[0-9A-F]+|[XYBW][0-9A-F]+|[MLFVDRZTCS]\d+(?:\.[0-9A-F]+)?)$");
+    }
+
+    private void EnterWritePriority()
+    {
+        lock (_writeGateLock)
+        {
+            if (Interlocked.Increment(ref _pendingWriteCount) == 1)
+            {
+                _writesDrainedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+    }
+
+    private void ExitWritePriority()
+    {
+        TaskCompletionSource? toComplete = null;
+        lock (_writeGateLock)
+        {
+            if (Interlocked.Decrement(ref _pendingWriteCount) <= 0)
+            {
+                Volatile.Write(ref _pendingWriteCount, 0);
+                toComplete = _writesDrainedTcs;
+                _writesDrainedTcs = null;
+            }
+        }
+        toComplete?.TrySetResult();
+    }
+
+    private async Task WaitForPendingWritesAsync(CancellationToken cancellationToken)
+    {
+        Task? waitTask;
+        lock (_writeGateLock)
+        {
+            waitTask = Volatile.Read(ref _pendingWriteCount) > 0 ? _writesDrainedTcs?.Task : null;
+        }
+
+        if (waitTask != null && !waitTask.IsCompleted)
+        {
+            await waitTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private void UpdateConfigStatus(PlcConnectionState state, string? cpuName = null)
@@ -253,6 +304,7 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
         bool lockHeld = false;
         try
         {
+            await WaitForPendingWritesAsync(linkedCts.Token);
             await _lock.WaitAsync(linkedCts.Token);
             lockHeld = true;
         }
@@ -267,26 +319,78 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
 
             if (!ForceSimulationMode && Config.State == PlcConnectionState.Connected)
             {
+                var validTags = new List<PlcTag>(tagList.Count);
+                foreach (var tag in tagList)
+                {
+                    if (IsValidMitsubishiDeviceAddress(tag.Address))
+                    {
+                        validTags.Add(tag);
+                    }
+                    else
+                    {
+                        result[tag.Name] = tag.DefaultValue;
+                    }
+                }
+
+                if (validTags.Count == 0)
+                {
+                    return result;
+                }
+
                 var bridge = _bridgeClient;
                 if (bridge != null && bridge.IsConnected)
                 {
                     try
                     {
-                        // 1. Thử đọc toàn bộ batch trong 1 lệnh duy nhất (ReadDeviceRandom2)
-                        var batchResult = await TryReadBridgeBatchRandom2Async(bridge, tagList, linkedCts.Token);
-                        if (batchResult != null)
-                        {
-                            return batchResult;
-                        }
-
-                        // 2. Fallback đọc tuần tự từng tag nếu thiết bị không hỗ trợ Random2
-                        foreach (var tag in tagList)
+                        // 1. Thử đọc theo từng chunk nhỏ (tối đa 8 tag/chunk) để nhường ngay cho lệnh ghi HMI/Handshake
+                        const int readChunkSize = 8;
+                        bool allChunksOk = true;
+                        for (int offset = 0; offset < validTags.Count; offset += readChunkSize)
                         {
                             if (Volatile.Read(ref _pendingWriteCount) > 0)
                             {
                                 _lock.Release();
                                 lockHeld = false;
-                                await Task.Yield();
+                                await WaitForPendingWritesAsync(linkedCts.Token);
+                                await _lock.WaitAsync(linkedCts.Token);
+                                lockHeld = true;
+                            }
+
+                            if (_disposed || !bridge.IsConnected)
+                            {
+                                allChunksOk = false;
+                                break;
+                            }
+
+                            var chunk = validTags.Skip(offset).Take(readChunkSize).ToList();
+                            var chunkResult = await TryReadBridgeBatchRandom2Async(bridge, chunk, linkedCts.Token);
+                            if (chunkResult == null)
+                            {
+                                allChunksOk = false;
+                                break;
+                            }
+
+                            foreach (var kv in chunkResult)
+                            {
+                                result[kv.Key] = kv.Value;
+                            }
+                        }
+
+                        if (allChunksOk)
+                        {
+                            return result;
+                        }
+
+                        // 2. Fallback đọc tuần tự các tag còn lại nếu thiết bị không hỗ trợ Random2
+                        foreach (var tag in validTags)
+                        {
+                            if (result.ContainsKey(tag.Name)) continue;
+
+                            if (Volatile.Read(ref _pendingWriteCount) > 0)
+                            {
+                                _lock.Release();
+                                lockHeld = false;
+                                await WaitForPendingWritesAsync(linkedCts.Token);
                                 await _lock.WaitAsync(linkedCts.Token);
                                 lockHeld = true;
                             }
@@ -297,9 +401,17 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
                         }
                         return result;
                     }
-                    catch
+                    catch (OperationCanceledException)
+                    {
+                        return result;
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is SocketException || !bridge.IsConnected)
                     {
                         Config.State = PlcConnectionState.Error;
+                    }
+                    catch
+                    {
+                        return result;
                     }
                 }
                 else if (_comObject != null)
@@ -307,14 +419,18 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
                     try
                     {
                         // 1. Thử đọc toàn bộ batch qua in-process COM ReadDeviceRandom2
-                        var batchResult = TryReadComBatchRandom2(tagList);
+                        var batchResult = TryReadComBatchRandom2(validTags);
                         if (batchResult != null)
                         {
-                            return batchResult;
+                            foreach (var kv in batchResult)
+                            {
+                                result[kv.Key] = kv.Value;
+                            }
+                            return result;
                         }
 
                         // 2. Fallback đọc tuần tự từng tag
-                        foreach (var tag in tagList)
+                        foreach (var tag in validTags)
                         {
                             if (_disposed || _comObject == null) break;
                             object? val = ReadComTagValue(tag);
@@ -369,7 +485,7 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
         bool lockHeld = false;
-        Interlocked.Increment(ref _pendingWriteCount);
+        EnterWritePriority();
         try
         {
             try
@@ -411,29 +527,55 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
                         }
                         return allSucceeded;
                     }
-                    catch
+                    catch (OperationCanceledException)
+                    {
+                        return false;
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is SocketException || !bridge.IsConnected)
                     {
                         Config.State = PlcConnectionState.Error;
+                        return false;
+                    }
+                    catch
+                    {
+                        return false;
                     }
                 }
                 else if (_comObject != null)
                 {
                     try
                     {
+                        bool allSucceeded = true;
                         foreach (var (tag, val) in values)
                         {
-                            if (_disposed || _comObject == null) break;
-                            WriteComTagValue(tag, val);
-                            _simulatedMemory[tag.Address] = val;
+                            if (_disposed || _comObject == null)
+                            {
+                                allSucceeded = false;
+                                break;
+                            }
+                            if (WriteComTagValue(tag, val))
+                            {
+                                _simulatedMemory[tag.Address] = val;
+                            }
+                            else
+                            {
+                                allSucceeded = false;
+                            }
                         }
-                        return true;
+                        return allSucceeded;
                     }
                     catch
                     {
                         CleanupCom();
                         Config.State = PlcConnectionState.Error;
+                        return false;
                     }
                 }
+            }
+
+            if (!ForceSimulationMode)
+            {
+                return false;
             }
 
             foreach (var (tag, val) in values)
@@ -449,7 +591,7 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
             {
                 try { _lock.Release(); } catch { }
             }
-            Interlocked.Decrement(ref _pendingWriteCount);
+            ExitWritePriority();
         }
     }
 
@@ -797,9 +939,9 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
         return tag.DefaultValue;
     }
 
-    private void WriteComTagValue(PlcTag tag, object val)
+    private bool WriteComTagValue(PlcTag tag, object val)
     {
-        if (_comObject == null || _comType == null) return;
+        if (_comObject == null || _comType == null) return false;
 
         string device = tag.Address.Trim();
 
@@ -820,12 +962,16 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
             {
                 object[] args1 = new object[] { device, (short)words[0] };
                 object[] args2 = new object[] { nextDevice, (short)words[1] };
-                _comType.InvokeMember("SetDevice2", BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance, null, _comObject, args1);
-                _comType.InvokeMember("SetDevice2", BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance, null, _comObject, args2);
+                var res1 = _comType.InvokeMember("SetDevice2", BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance, null, _comObject, args1);
+                var res2 = _comType.InvokeMember("SetDevice2", BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance, null, _comObject, args2);
+                int rc1 = res1 is int c1 ? c1 : -1;
+                int rc2 = res2 is int c2 ? c2 : -1;
+                return rc1 == 0 && rc2 == 0;
             }
-            catch { }
-
-            return;
+            catch
+            {
+                return false;
+            }
         }
 
         int iVal = ConvertToInt(val, tag.DataType);
@@ -833,17 +979,26 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
         try
         {
             object[] args = new object[] { device, iVal };
-            _comType.InvokeMember("SetDevice",
+            var res = _comType.InvokeMember("SetDevice",
                 BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance,
                 null, _comObject, args);
+            return res is int rc && rc == 0;
         }
         catch
         {
-            short sVal = (short)iVal;
-            object[] args = new object[] { device, sVal };
-            _comType.InvokeMember("SetDevice2",
-                BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance,
-                null, _comObject, args);
+            try
+            {
+                short sVal = (short)iVal;
+                object[] args = new object[] { device, sVal };
+                var res2 = _comType.InvokeMember("SetDevice2",
+                    BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance,
+                    null, _comObject, args);
+                return res2 is int rc2 && rc2 == 0;
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 
@@ -1490,16 +1645,25 @@ public sealed class MitsubishiMxComponentDriver : IPlcDriver
             using var cmdTimeoutCts = new CancellationTokenSource(2500);
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cmdTimeoutCts.Token);
 
-            await _writer.WriteLineAsync(command.AsMemory(), linkedCts.Token);
-            await _writer.FlushAsync(linkedCts.Token);
-            string? response = await _reader.ReadLineAsync(linkedCts.Token);
-            if (response == null)
+            try
             {
-                _isConnected = false;
-                throw new IOException("Bridge socket connection closed unexpectedly.");
-            }
+                await _writer.WriteLineAsync(command.AsMemory(), linkedCts.Token);
+                await _writer.FlushAsync(linkedCts.Token);
+                string? response = await _reader.ReadLineAsync(linkedCts.Token);
+                if (response == null)
+                {
+                    CloseSocketConnection();
+                    throw new IOException("Bridge socket connection closed unexpectedly.");
+                }
 
-            return response;
+                return response;
+            }
+            catch
+            {
+                // Đóng ngay socket nếu timeout / cancel / IO lỗi để triệt tiêu lệch phản hồi trên stream TCP
+                CloseSocketConnection();
+                throw;
+            }
         }
 
         private void CloseSocketConnection()

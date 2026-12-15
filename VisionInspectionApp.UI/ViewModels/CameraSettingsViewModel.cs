@@ -1423,8 +1423,10 @@ public sealed class CameraSettingsViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        IsViewActive = false;
         _cameraService.FrameCaptured -= OnFrameCaptured;
         _cameraService.ErrorOccurred -= OnCameraError;
+        _ = _cameraService.RequestLiveStreamAsync("CameraSettings", false);
         _liveRenderer.Dispose();
     }
 }

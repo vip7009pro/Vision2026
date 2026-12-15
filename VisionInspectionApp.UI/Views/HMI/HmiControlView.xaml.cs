@@ -12,6 +12,7 @@ public partial class HmiControlView : UserControl
     private (double OldX, double OldY, double OldW, double OldH) _resizeStartRect;
     private Point _resizeStartCanvasPoint;
     private Canvas? _parentCanvas;
+    private bool _isRunModePointerPressed;
 
     public HmiControlView()
     {
@@ -20,17 +21,67 @@ public partial class HmiControlView : UserControl
 
     private async void RootContainer_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (DataContext is HmiControlViewModel vm && vm.IsRunMode)
+        if (DataContext is not HmiControlViewModel vm || !vm.IsRunMode || e.ChangedButton != MouseButton.Left)
+            return;
+
+        if (vm.Model.Type is VisionInspectionApp.Models.HmiControlType.Button or VisionInspectionApp.Models.HmiControlType.Switch)
+        {
+            _isRunModePointerPressed = true;
+            e.Handled = true;
+            if (vm.Model.ButtonBehavior == VisionInspectionApp.Models.HmiButtonBehavior.Momentary)
+            {
+                RootContainer.CaptureMouse();
+            }
+        }
+
+        try
         {
             await vm.HandleUserInteractionAsync();
+        }
+        catch
+        {
         }
     }
 
     private async void RootContainer_PreviewMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (DataContext is HmiControlViewModel vm && vm.IsRunMode)
+        if (e.ChangedButton != MouseButton.Left || !_isRunModePointerPressed)
+            return;
+
+        _isRunModePointerPressed = false;
+        if (RootContainer.IsMouseCaptured)
         {
-            await vm.HandleMouseUpAsync();
+            RootContainer.ReleaseMouseCapture();
+        }
+        e.Handled = true;
+
+        if (DataContext is HmiControlViewModel vm)
+        {
+            try
+            {
+                await vm.HandleMouseUpAsync();
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private async void RootContainer_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (!_isRunModePointerPressed)
+            return;
+
+        _isRunModePointerPressed = false;
+        if (DataContext is HmiControlViewModel vm)
+        {
+            try
+            {
+                await vm.HandlePointerCaptureLostAsync();
+            }
+            catch
+            {
+            }
         }
     }
 

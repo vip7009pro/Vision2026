@@ -805,9 +805,11 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
     public IRelayCommand AdbPortForwardCommand { get; }
     public IRelayCommand ToggleAndroidTorchCommand { get; }
 
+    private const string LiveConsumerId = "JobCameraSettings";
     private readonly System.Windows.Threading.DispatcherTimer _debounceTimer;
     private readonly CameraParameters _originalParams;
     private bool _hasSaved;
+    private bool _hasReleasedOnClose;
 
     public JobCameraSettingsViewModel(
         CameraService cameraService,
@@ -1014,7 +1016,7 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
         bool targetState = !IsLiveViewing;
         StatusMessage = targetState ? "Đang bật Live View..." : "Đang dừng Live View...";
 
-        bool ok = await _cameraService.SetLiveViewEnabledAsync(targetState);
+        bool ok = await _cameraService.RequestLiveStreamAsync(LiveConsumerId, targetState);
         _cameraParams.IsLiveViewEnabled = targetState;
 
         if (ok)
@@ -1222,7 +1224,10 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
     {
         try
         {
+            IsViewActive = false;
+            _cameraParams.IsLiveViewEnabled = false;
             _hasSaved = true;
+            _hasReleasedOnClose = true;
             _debounceTimer.Stop();
             if (EnableHardwareRoi)
             {
@@ -1230,7 +1235,8 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
                 SetIsHardwareRoiAppliedToCamera(true);
                 RefreshOverlayItems();
             }
-            _ = ApplyCameraParametersAsync(forceApplyConfiguredRoi: true);
+            var targetParams = BuildEffectiveParametersForCamera(forceApplyConfiguredRoi: true);
+            _ = ReleaseLiveStreamAndApplyAsync(targetParams);
             _onSaveCallback?.Invoke(_cameraParams.Clone());
             _onSaveCallbackWithLighting?.Invoke(_cameraParams.Clone(), _lightingParams.Clone());
             RequestClose?.Invoke();
@@ -1245,9 +1251,29 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
     {
         try
         {
+            IsViewActive = false;
             _debounceTimer.Stop();
-            _ = _cameraService.ApplyParametersAsync(_originalParams);
+            if (!_hasReleasedOnClose)
+            {
+                _hasReleasedOnClose = true;
+                _ = ReleaseLiveStreamAndApplyAsync(_originalParams);
+            }
             RequestClose?.Invoke();
+        }
+        catch { }
+    }
+
+    private async Task ReleaseLiveStreamAndApplyAsync(CameraParameters targetParams)
+    {
+        try
+        {
+            await _cameraService.RequestLiveStreamAsync(LiveConsumerId, false);
+        }
+        catch { }
+
+        try
+        {
+            await _cameraService.ApplyParametersAsync(targetParams);
         }
         catch { }
     }
@@ -1547,6 +1573,7 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
 
     public void Dispose()
     {
+        IsViewActive = false;
         _debounceTimer.Stop();
         _cameraService.FrameCaptured -= OnFrameCaptured;
         _cameraService.ErrorOccurred -= OnCameraError;
@@ -1558,9 +1585,17 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
                 _lightingService.OnConnectionStateChanged -= _lightingConnectionStateChangedHandler;
         }
         _liveRenderer.Dispose();
-        if (!_hasSaved)
+        if (!_hasReleasedOnClose)
         {
-            _ = _cameraService.ApplyParametersAsync(_originalParams);
+            _hasReleasedOnClose = true;
+            if (!_hasSaved)
+            {
+                _ = ReleaseLiveStreamAndApplyAsync(_originalParams);
+            }
+            else
+            {
+                _ = _cameraService.RequestLiveStreamAsync(LiveConsumerId, false);
+            }
         }
     }
 }

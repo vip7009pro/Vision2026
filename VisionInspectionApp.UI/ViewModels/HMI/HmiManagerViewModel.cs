@@ -87,6 +87,7 @@ public partial class HmiManagerViewModel : ObservableObject
     public string CurrentFileName => string.IsNullOrWhiteSpace(CurrentFilePath) ? "Untitled.hmi" : Path.GetFileName(CurrentFilePath);
 
     public event EventHandler<string>? ConfigSaved;
+    public event EventHandler<string>? WriteErrorOccurred;
 
     public bool IsEditMode => !IsRunMode;
 
