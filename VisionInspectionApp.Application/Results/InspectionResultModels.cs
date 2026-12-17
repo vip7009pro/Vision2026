@@ -140,7 +140,15 @@ public sealed record ContourCompareResult(
     List<List<Point2d>>? PassContours = null,
     List<List<Point2d>>? FailContours = null,
     List<ContourSegment>? PassSegments = null,
-    List<ContourSegment>? FailSegments = null);
+    List<ContourSegment>? FailSegments = null,
+    byte[]? DebugTemplateImage = null,
+    byte[]? DebugCurrentImage = null,
+    byte[]? DebugEdgesImage = null,
+    byte[]? DebugOverlayImage = null,
+    double AlignedDx = 0.0,
+    double AlignedDy = 0.0,
+    double AlignedAngleDeg = 0.0,
+    string? DiagnosticMessage = null);
 
 public sealed record LinePairDetectionResult(
     string Name,

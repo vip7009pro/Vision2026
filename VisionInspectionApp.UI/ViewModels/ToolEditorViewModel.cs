@@ -504,6 +504,7 @@ namespace VisionInspectionApp.UI.ViewModels
             SurfaceCompare_SetTemplateCommand = new RelayCommand(SurfaceCompare_SetTemplate);
             ContourCompare_SetSearchRoiCommand = new RelayCommand(ContourCompare_SetSearchRoi);
             ContourCompare_SetTemplateRoiCommand = new RelayCommand(ContourCompare_SetTemplateRoi);
+            ContourCompare_SetTemplateCommand = new RelayCommand(ContourCompare_SetTemplate);
             Origin_TeachTemplateCommand = new RelayCommand(Origin_TeachTemplate);
             Origin_OpenTrainWindowCommand = new RelayCommand(OpenTrainTemplateWindow);
             Preprocess_AddRectangleRoiCommand = new RelayCommand(() => Preprocess_AddRoi(PreprocessRoiShape.Rectangle, PreprocessRoiMode.Exclude));
@@ -923,6 +924,7 @@ namespace VisionInspectionApp.UI.ViewModels
             Cv2.ImWrite(fileName, gray);
             cc.TemplateImageFile = fileName;
             RequestAutoSave();
+            InvalidateContourCompareTemplatePreviewCache();
             RefreshContourCompareTemplatePreview();
             RaiseToolPropertyPanelsChanged();
         }
@@ -1646,10 +1648,16 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(ContourCompare_MaxShapeMatchScore));
                 OnPropertyChanged(nameof(ContourCompare_MaxHausdorffDistPx));
                 OnPropertyChanged(nameof(ContourCompare_MaxAreaDiffPercent));
+                OnPropertyChanged(nameof(ContourCompare_AutoAlign));
+                OnPropertyChanged(nameof(ContourCompare_SubPixelAlign));
+                OnPropertyChanged(nameof(ContourCompare_AutoAlignMaxShiftPx));
+                OnPropertyChanged(nameof(ContourCompare_AutoAlignMaxAngleDeg));
                 OnPropertyChanged(nameof(ContourCompare_LastRunScore));
                 OnPropertyChanged(nameof(ContourCompare_LastRunMaxDist));
                 OnPropertyChanged(nameof(ContourCompare_LastRunAreaDiff));
                 OnPropertyChanged(nameof(ContourCompare_LastRunStatus));
+                OnPropertyChanged(nameof(ContourCompare_LastRunAlignInfo));
+                OnPropertyChanged(nameof(ContourCompare_LastRunDiagnostic));
                 OnPropertyChanged(nameof(ContourCompare_TemplatePreviewImage));
                 OnPropertyChanged(nameof(ContourCompare_TemplateInfoText));
                 RefreshContourCompareTemplatePreview();

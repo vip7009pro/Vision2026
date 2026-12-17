@@ -20,6 +20,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public ICommand ContourCompare_SetSearchRoiCommand { get; }
         public ICommand ContourCompare_SetTemplateRoiCommand { get; }
+        public ICommand ContourCompare_SetTemplateCommand { get; }
 
         private BitmapSource? _contourCompareTemplatePreviewImage;
         public BitmapSource? ContourCompare_TemplatePreviewImage
@@ -170,6 +171,34 @@ namespace VisionInspectionApp.UI.ViewModels
             ActiveRoiLabel = $"{SelectedNode.RefName} CCT";
         }
 
+        private void ContourCompare_SetTemplate()
+        {
+            if (SelectedNode is null || !string.Equals(SelectedNode.Type, "ContourCompare", StringComparison.OrdinalIgnoreCase))
+                return;
+            var def = SelectedContourCompareDef();
+            if (def is null)
+                return;
+
+            if (def.TemplateRoi.Width <= 0 || def.TemplateRoi.Height <= 0)
+            {
+                if (def.InspectRoi.Width > 0 && def.InspectRoi.Height > 0)
+                {
+                    def.TemplateRoi = def.InspectRoi;
+                }
+                else
+                {
+                    StatusBarText = $"Vui lòng thiết lập Template ROI cho {def.Name} trước khi chốt ghi template.";
+                    return;
+                }
+            }
+
+            TrySaveContourCompareTemplateImage(def.Name, def.TemplateRoi);
+            RefreshPreviews();
+            RaiseToolPropertyPanelsChanged();
+            RequestAutoSave();
+            StatusBarText = $"Đã chốt ghi template cho {def.Name} thành công ({def.TemplateRoi.Width}x{def.TemplateRoi.Height} px)";
+        }
+
         private ContourCompareDefinition? SelectedContourCompareDef()
         {
             if (_config is null || SelectedNode is null)
@@ -290,6 +319,90 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(ContourCompare_MaxAreaDiffPercent));
                 RefreshPreviews();
                 RequestAutoSave();
+            }
+        }
+
+        public bool ContourCompare_AutoAlign
+        {
+            get => SelectedContourCompareDef()?.AutoAlign ?? false;
+            set
+            {
+                var def = SelectedContourCompareDef();
+                if (def is null) return;
+                if (def.AutoAlign == value) return;
+                def.AutoAlign = value;
+                OnPropertyChanged(nameof(ContourCompare_AutoAlign));
+                RefreshPreviews();
+                RequestAutoSave();
+            }
+        }
+
+        public bool ContourCompare_SubPixelAlign
+        {
+            get => SelectedContourCompareDef()?.SubPixelAlign ?? false;
+            set
+            {
+                var def = SelectedContourCompareDef();
+                if (def is null) return;
+                if (def.SubPixelAlign == value) return;
+                def.SubPixelAlign = value;
+                OnPropertyChanged(nameof(ContourCompare_SubPixelAlign));
+                RefreshPreviews();
+                RequestAutoSave();
+            }
+        }
+
+        public int ContourCompare_AutoAlignMaxShiftPx
+        {
+            get => SelectedContourCompareDef()?.AutoAlignMaxShiftPx ?? 10;
+            set
+            {
+                var def = SelectedContourCompareDef();
+                if (def is null) return;
+                var v = Math.Clamp(value, 1, 100);
+                if (def.AutoAlignMaxShiftPx == v) return;
+                def.AutoAlignMaxShiftPx = v;
+                OnPropertyChanged(nameof(ContourCompare_AutoAlignMaxShiftPx));
+                RefreshPreviews();
+                RequestAutoSave();
+            }
+        }
+
+        public double ContourCompare_AutoAlignMaxAngleDeg
+        {
+            get => SelectedContourCompareDef()?.AutoAlignMaxAngleDeg ?? 0.0;
+            set
+            {
+                var def = SelectedContourCompareDef();
+                if (def is null) return;
+                var v = Math.Round(Math.Clamp(value, 0.0, 180.0), 2);
+                if (Math.Abs(def.AutoAlignMaxAngleDeg - v) < 1e-4) return;
+                def.AutoAlignMaxAngleDeg = v;
+                OnPropertyChanged(nameof(ContourCompare_AutoAlignMaxAngleDeg));
+                RefreshPreviews();
+                RequestAutoSave();
+            }
+        }
+
+        public string? ContourCompare_LastRunAlignInfo
+        {
+            get
+            {
+                if (_lastRun is null || SelectedNode is null) return null;
+                if (!string.Equals(SelectedNode.Type, "ContourCompare", StringComparison.OrdinalIgnoreCase)) return null;
+                var r = _lastRun.ContourCompares.FirstOrDefault(x => string.Equals(x.Name, SelectedNode.RefName, StringComparison.OrdinalIgnoreCase));
+                return r is null ? null : $"dx={r.AlignedDx:0.##}px, dy={r.AlignedDy:0.##}px, Δθ={r.AlignedAngleDeg:0.##}°";
+            }
+        }
+
+        public string? ContourCompare_LastRunDiagnostic
+        {
+            get
+            {
+                if (_lastRun is null || SelectedNode is null) return null;
+                if (!string.Equals(SelectedNode.Type, "ContourCompare", StringComparison.OrdinalIgnoreCase)) return null;
+                var r = _lastRun.ContourCompares.FirstOrDefault(x => string.Equals(x.Name, SelectedNode.RefName, StringComparison.OrdinalIgnoreCase));
+                return r?.DiagnosticMessage;
             }
         }
 

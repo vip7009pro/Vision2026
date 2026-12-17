@@ -1248,7 +1248,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 {
                     cc.InspectRoi = roi;
                     if (cc.TemplateRoi.Width <= 0 || cc.TemplateRoi.Height <= 0) cc.TemplateRoi = roi;
-                    if (string.IsNullOrWhiteSpace(cc.TemplateImageFile)) TrySaveContourCompareTemplateImage(name, cc.TemplateRoi);
                     return;
                 }
 
@@ -1256,7 +1255,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 {
                     cc.TemplateRoi = roi;
                     if (cc.InspectRoi.Width <= 0 || cc.InspectRoi.Height <= 0) cc.InspectRoi = roi;
-                    TrySaveContourCompareTemplateImage(name, roi);
                     return;
                 }
             }
@@ -2089,10 +2087,6 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (kind.StartsWith("CC", StringComparison.OrdinalIgnoreCase))
                 {
                     ApplyRoiForLabel(label, roi);
-                    if (string.Equals(kind, "CCT", StringComparison.OrdinalIgnoreCase))
-                    {
-                        TrySaveContourCompareTemplateImage(name, roi, sel.Roi);
-                    }
                     RefreshPreviews();
                     RequestAutoSave();
                     return;

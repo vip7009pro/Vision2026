@@ -100,6 +100,7 @@ namespace VisionInspectionApp.UI.ViewModels
             SyncSelectedToolPreprocessChoiceFromGraph();
             SyncTextNodeConditionRows();
             SelectSurfaceCompareDebugNode(value);
+            SelectContourCompareDebugNode(value);
             RaiseToolPropertyPanelsChanged();
             // Dùng RefreshPreviews() (có cơ chế coalescing) thay vì RefreshSelectedPreview() đồng bộ:
             // nhờ đó thao tác chọn node + xóa node + đổi thuộc tính trong cùng 1 khoảng debounce

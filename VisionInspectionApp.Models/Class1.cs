@@ -1090,6 +1090,14 @@ public sealed class ContourCompareDefinition
     public double MaxHausdorffDistPx { get; set; } = 5.0;
 
     public double MaxAreaDiffPercent { get; set; } = 5.0;
+
+    public bool AutoAlign { get; set; } = false;
+
+    public int AutoAlignMaxShiftPx { get; set; } = 10;
+
+    public double AutoAlignMaxAngleDeg { get; set; } = 0.0;
+
+    public bool SubPixelAlign { get; set; } = false;
 }
 
 public sealed class SurfaceCompareRoiDefinition

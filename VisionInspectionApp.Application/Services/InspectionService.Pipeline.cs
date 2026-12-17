@@ -1350,11 +1350,13 @@ public partial class InspectionService
                 double angleDeg,
                 ContourCompareDefinition def,
                 ImagePreprocessor preprocessor,
-                PreprocessSettings settings)
+                PreprocessSettings settings,
+                bool captureDebugImages = true)
             {
                 if (matBgrOrGray is null || def is null || string.IsNullOrWhiteSpace(def.Name))
                 {
-                    return new ContourCompareResult(def?.Name ?? string.Empty, false, false, 999.0, 999.0, 999.0, 999.0);
+                    return new ContourCompareResult(def?.Name ?? string.Empty, false, false, 999.0, 999.0, 999.0, 999.0,
+                        DiagnosticMessage: "Thiếu dữ liệu ảnh hoặc cấu hình ContourCompare.");
                 }
 
                 var templateRoiTeach = def.TemplateRoi;
@@ -1364,79 +1366,96 @@ public partial class InspectionService
 
                 if (templateRoiTeach.Width <= 0 || templateRoiTeach.Height <= 0 || inspectRoiTeach.Width <= 0 || inspectRoiTeach.Height <= 0)
                 {
-                    return new ContourCompareResult(def.Name, false, false, 999.0, 999.0, 999.0, 999.0);
+                    return new ContourCompareResult(def.Name, false, false, 999.0, 999.0, 999.0, 999.0,
+                        DiagnosticMessage: "Template ROI hoặc Search ROI chưa hợp lệ.");
                 }
 
                 if (string.IsNullOrWhiteSpace(def.TemplateImageFile) || !File.Exists(def.TemplateImageFile))
                 {
-                    return new ContourCompareResult(def.Name, false, false, 999.0, 999.0, 999.0, 999.0);
+                    return new ContourCompareResult(def.Name, false, false, 999.0, 999.0, 999.0, 999.0,
+                        DiagnosticMessage: "Chưa có tệp ảnh template (hãy bấm Set Template).");
                 }
 
                 using var templRaw = Cv2.ImRead(def.TemplateImageFile, ImreadModes.Grayscale);
                 if (templRaw.Empty())
                 {
-                    return new ContourCompareResult(def.Name, false, false, 999.0, 999.0, 999.0, 999.0);
+                    return new ContourCompareResult(def.Name, false, false, 999.0, 999.0, 999.0, 999.0,
+                        DiagnosticMessage: "Tệp ảnh template bị rỗng hoặc hỏng.");
                 }
 
-                // Calculate global center of Template ROI when pose transform is applied
-                var centerTemplateTeach = new Point2d(templateRoiTeach.X + templateRoiTeach.Width / 2.0, templateRoiTeach.Y + templateRoiTeach.Height / 2.0);
-                var centerTemplateRot = Rotate(centerTemplateTeach, originTeach, angleDeg);
-                var deltaX = originFound.X - originTeach.X;
-                var deltaY = originFound.Y - originTeach.Y;
-                var centerFoundTemplate = new Point2d(centerTemplateRot.X + deltaX, centerTemplateRot.Y + deltaY);
+                // Mở rộng vùng tìm kiếm khi bật AutoAlign để chứa được dịch chuyển + góc xoay lớn
+                int basePad = 20;
+                int padX = basePad;
+                int padY = basePad;
+                if (def.AutoAlign)
+                {
+                    int shiftPad = Math.Clamp(def.AutoAlignMaxShiftPx, 1, 100);
+                    int rotPadX = 0;
+                    int rotPadY = 0;
+                    if (def.AutoAlignMaxAngleDeg > 1e-3)
+                    {
+                        double halfDiag = 0.5 * Math.Sqrt(templateRoiTeach.Width * (double)templateRoiTeach.Width + templateRoiTeach.Height * (double)templateRoiTeach.Height);
+                        rotPadX = (int)Math.Ceiling(Math.Max(0.0, halfDiag - templateRoiTeach.Width / 2.0)) + 4;
+                        rotPadY = (int)Math.Ceiling(Math.Max(0.0, halfDiag - templateRoiTeach.Height / 2.0)) + 4;
+                    }
+                    padX = Math.Clamp(Math.Max(basePad, shiftPad + rotPadX), basePad, 400);
+                    padY = Math.Clamp(Math.Max(basePad, shiftPad + rotPadY), basePad, 400);
+                }
 
-                // Expand Template ROI by padding to search for sub-pixel/local shift
-                var pad = 20;
                 var trPadTeach = new Roi
                 {
-                    X = templateRoiTeach.X - pad,
-                    Y = templateRoiTeach.Y - pad,
-                    Width = templateRoiTeach.Width + pad * 2,
-                    Height = templateRoiTeach.Height + pad * 2,
+                    X = templateRoiTeach.X - padX,
+                    Y = templateRoiTeach.Y - padY,
+                    Width = templateRoiTeach.Width + padX * 2,
+                    Height = templateRoiTeach.Height + padY * 2,
                     Angle = templateRoiTeach.Angle
                 };
 
                 bool useInspectRoiSearch = inspectRoiTeach.Width >= templateRoiTeach.Width + 6 && inspectRoiTeach.Height >= templateRoiTeach.Height + 6;
+                if (def.AutoAlign && def.AutoAlignMaxAngleDeg > 1e-3 && useInspectRoiSearch)
+                {
+                    int minSideForRot = (int)Math.Ceiling(Math.Sqrt(templateRoiTeach.Width * (double)templateRoiTeach.Width + templateRoiTeach.Height * (double)templateRoiTeach.Height)) + 8;
+                    if (inspectRoiTeach.Width < minSideForRot || inspectRoiTeach.Height < minSideForRot)
+                    {
+                        useInspectRoiSearch = false;
+                    }
+                }
+
                 Roi searchRoiToExtract = useInspectRoiSearch ? inspectRoiTeach : trPadTeach;
 
                 using var searchCropPadRaw = ExtractStraightRoi(matBgrOrGray, searchRoiToExtract, originTeach, originFound, angleDeg, out var centerFoundSearch);
                 if (searchCropPadRaw.Width <= 0 || searchCropPadRaw.Height <= 0)
                 {
-                    return new ContourCompareResult(def.Name, false, false, 999.0, 999.0, 999.0, 999.0);
+                    return new ContourCompareResult(def.Name, false, false, 999.0, 999.0, 999.0, 999.0,
+                        DiagnosticMessage: "Search ROI nằm ngoài vùng ảnh.");
                 }
 
                 using var searchCropPadGrayOwned = searchCropPadRaw.Channels() == 1 ? null : searchCropPadRaw.CvtColor(ColorConversionCodes.BGR2GRAY);
                 Mat searchCropPadGray = searchCropPadGrayOwned ?? searchCropPadRaw;
 
-                using var searchCropPad = preprocessor.Run(searchCropPadGray, settings);
-                using var templCrop = preprocessor.Run(templRaw, settings);
+                bool hasActiveSettings = settings != null && settings.HasAnyActiveFilter();
+                using var searchCropPad = hasActiveSettings
+                    ? preprocessor.Run(searchCropPadGray, settings!)
+                    : searchCropPadGray.Clone();
 
-                Rect testRect;
-                double matchCorrVal = 0.0;
-                if (searchCropPad.Width >= templCrop.Width && searchCropPad.Height >= templCrop.Height)
+                // Template đã được lưu sau bước tiền xử lý tại thời điểm Set Template (giống SurfaceCompare)
+                using var templCrop = templRaw.Clone();
+
+                using var testCrop = ContourCompareAutoAligner.ExtractAndAlignTestCrop(
+                    searchCropPad,
+                    templCrop,
+                    def.AutoAlign,
+                    def.AutoAlignMaxShiftPx,
+                    def.AutoAlignMaxAngleDeg,
+                    def.SubPixelAlign,
+                    restrictToShiftWindow: !useInspectRoiSearch,
+                    out var alignResult);
+
+                if (testCrop.Empty() || testCrop.Width <= 0 || testCrop.Height <= 0)
                 {
-                    using var matchRes = new Mat();
-                    Cv2.MatchTemplate(searchCropPad, templCrop, matchRes, TemplateMatchModes.CCoeffNormed);
-                    Cv2.MinMaxLoc(matchRes, out _, out matchCorrVal, out _, out Point maxLoc);
-                    testRect = new Rect(maxLoc.X, maxLoc.Y, templCrop.Width, templCrop.Height).Intersect(new Rect(0, 0, searchCropPad.Width, searchCropPad.Height));
-
-                    var offsetInSearch = new Point2d(
-                        maxLoc.X + templCrop.Width / 2.0 - searchRoiToExtract.Width / 2.0,
-                        maxLoc.Y + templCrop.Height / 2.0 - searchRoiToExtract.Height / 2.0);
-                    var offsetRot = Rotate(offsetInSearch, new Point2d(0, 0), angleDeg);
-                    centerFoundTemplate = new Point2d(centerFoundSearch.X + offsetRot.X, centerFoundSearch.Y + offsetRot.Y);
+                    return new ContourCompareResult(def.Name, false, false, 999.0, 999.0, 999.0, 999.0,
+                        DiagnosticMessage: "Không trích xuất được vùng kiểm tra khớp kích thước template.");
                 }
-                else
-                {
-                    testRect = new Rect(pad, pad, templCrop.Width, templCrop.Height).Intersect(new Rect(0, 0, searchCropPad.Width, searchCropPad.Height));
-                }
-
-                if (testRect.Width <= 0 || testRect.Height <= 0)
-                {
-                    return new ContourCompareResult(def.Name, false, false, 999.0, 999.0, 999.0, 999.0);
-                }
-
-                using var testCrop = new Mat(searchCropPad, testRect).Clone();
 
                 static List<Point[]> FindAllContours(Mat img, double c1, double c2, int minArea)
                 {
@@ -1456,17 +1475,48 @@ public partial class InspectionService
 
                 if (tplContours.Count == 0 || testContours.Count == 0)
                 {
-                    return new ContourCompareResult(def.Name, false, false, 999.0, 999.0, 999.0, 999.0);
+                    string diagMsg = tplContours.Count == 0 && testContours.Count == 0
+                        ? $"Không tìm thấy contour ở cả Template và ảnh hiện tại (Canny={c1:0}/{c2:0}, MinArea={minArea})."
+                        : (tplContours.Count == 0
+                            ? $"Template không có contour hợp lệ ≥ {minArea}px (kiểm tra Canny Thr / Min Area hoặc Set Template lại)."
+                            : $"Ảnh hiện tại không có contour hợp lệ ≥ {minArea}px (kiểm tra vùng Search ROI / Canny Thr / Min Area).");
+
+                    byte[]? failTplImg = null, failCurImg = null, failEdgeImg = null, failOverlayImg = null;
+                    if (captureDebugImages)
+                    {
+                        ContourCompareAutoAligner.BuildDebugImages(
+                            templCrop, testCrop, tplContours, testContours,
+                            edgeTpl: null, edgeTest: null, c1, c2,
+                            passLocalSegs: null, failLocalSegs: null,
+                            worstLocalPt: null, hasFailPoint: false,
+                            out failTplImg, out failCurImg, out failEdgeImg, out failOverlayImg);
+                    }
+
+                    return new ContourCompareResult(
+                        def.Name,
+                        Found: false,
+                        Pass: false,
+                        MatchScore: 999.0,
+                        MaxDistancePx: 999.0,
+                        AreaDiffPercent: 999.0,
+                        PerimeterDiffPercent: 999.0,
+                        DebugTemplateImage: failTplImg,
+                        DebugCurrentImage: failCurImg,
+                        DebugEdgesImage: failEdgeImg,
+                        DebugOverlayImage: failOverlayImg,
+                        AlignedDx: alignResult.Dx,
+                        AlignedDy: alignResult.Dy,
+                        AlignedAngleDeg: alignResult.AngleDeg,
+                        DiagnosticMessage: diagMsg);
                 }
 
-                var allTplLocalPoints = tplContours.SelectMany(c => c).Select(p => new Point2d(p.X, p.Y)).ToList();
                 var allTestLocalPoints = testContours.SelectMany(c => c).Select(p => new Point2d(p.X, p.Y)).ToList();
 
                 double maxAllowedDist = def.MaxHausdorffDistPx > 0 ? def.MaxHausdorffDistPx : 4.0;
                 double maxAllowedAreaDiff = def.MaxAreaDiffPercent > 0 ? def.MaxAreaDiffPercent : 5.0;
                 double maxAllowedShapeScore = def.MaxShapeMatchScore > 0 ? def.MaxShapeMatchScore : 0.10;
 
-                // Chuẩn bị ma trận khoảng cách chuẩn xác siêu tốc DistanceTransform
+                // Chuẩn bị ma trận khoảng cách DistanceTransform cho Template
                 using var edgeTpl = new Mat(templCrop.Size(), MatType.CV_8UC1, Scalar.All(0));
                 Cv2.DrawContours(edgeTpl, tplContours, -1, Scalar.All(255), 1);
                 using var invTpl = new Mat();
@@ -1474,6 +1524,21 @@ public partial class InspectionService
                 using var distMapTpl = new Mat();
                 Cv2.DistanceTransform(invTpl, distMapTpl, DistanceTypes.L2, DistanceTransformMasks.Mask5);
 
+                // 1. ICP Alignment tinh chỉnh vi dịch chuyển (và vi góc khi bật AutoAlign)
+                ContourCompareAutoAligner.RefineContourIcp(
+                    allTestLocalPoints,
+                    distMapTpl,
+                    templCrop.Size(),
+                    maxAllowedDist,
+                    alignResult.MatchScore,
+                    def.AutoAlign,
+                    def.SubPixelAlign,
+                    def.AutoAlignMaxAngleDeg,
+                    out double alignDx,
+                    out double alignDy,
+                    out double icpAngleDeg);
+
+                // Dựng edgeTest trong không gian testCrop cho distMapTest
                 using var edgeTest = new Mat(testCrop.Size(), MatType.CV_8UC1, Scalar.All(0));
                 Cv2.DrawContours(edgeTest, testContours, -1, Scalar.All(255), 1);
                 using var invTest = new Mat();
@@ -1481,132 +1546,117 @@ public partial class InspectionService
                 using var distMapTest = new Mat();
                 Cv2.DistanceTransform(invTest, distMapTest, DistanceTypes.L2, DistanceTransformMasks.Mask5);
 
-                // 1. Robust ICP Alignment: find optimal translation (alignDx, alignDy)
-                double alignDx = 0.0, alignDy = 0.0;
-                double clipThreshSq = maxAllowedDist * maxAllowedDist * 2.0;
-
-                double EvalErr(double tX, double tY)
-                {
-                    double sum = 0.0;
-                    int step = Math.Max(1, allTestLocalPoints.Count / 100);
-                    for (int k = 0; k < allTestLocalPoints.Count; k += step)
+                // Dựng edgeTestAligned trong không gian template để so sánh HuMoments & hiển thị ảnh Debug Edges chuẩn xác
+                var cropSize = templCrop.Size();
+                var alignedTestContoursForShape = testContours
+                    .Select(c => c.Select(p =>
                     {
-                        var p = allTestLocalPoints[k];
-                        int px = (int)Math.Round(p.X + tX);
-                        int py = (int)Math.Round(p.Y + tY);
-                        float d;
-                        if (px >= 0 && px < distMapTpl.Cols && py >= 0 && py < distMapTpl.Rows)
-                        {
-                            d = distMapTpl.At<float>(py, px);
-                        }
-                        else
-                        {
-                            d = (float)maxAllowedDist * 2f;
-                        }
-                        sum += Math.Min(clipThreshSq, d * d);
-                    }
-                    return sum;
+                        var tp = ContourCompareAutoAligner.TransformIcpPoint(new Point2d(p.X, p.Y), cropSize, alignDx, alignDy, icpAngleDeg);
+                        return new Point((int)Math.Round(tp.X), (int)Math.Round(tp.Y));
+                    }).ToArray())
+                    .ToList();
+                using var edgeTestAligned = new Mat(cropSize, MatType.CV_8UC1, Scalar.All(0));
+                Cv2.DrawContours(edgeTestAligned, alignedTestContoursForShape, -1, Scalar.All(255), 1);
+
+                double searchTotalAngleDeg = angleDeg + searchRoiToExtract.Angle;
+                Point2d TestCropToGlobal(Point2d ptInTestCrop)
+                {
+                    var ptInSearch = alignResult.MapAlignedToSearch(ptInTestCrop);
+                    return MapToGlobal(ptInSearch, searchCropPad.Width, searchCropPad.Height, centerFoundSearch, searchTotalAngleDeg);
                 }
 
-                // Nếu ảnh trùng khớp hoàn toàn (cùng 1 ảnh) hoặc tại (0, 0) đã khớp cực chuẩn, giữ nguyên tuyệt đối (0, 0)
-                if (matchCorrVal < 0.999)
+                Point2d TplCropToGlobal(Point2d ptInTplCrop)
                 {
-                    double zeroErr = EvalErr(0, 0);
-                    double minError = zeroErr;
-
-                    if (zeroErr > 1e-4)
-                    {
-                        for (double tX = -3; tX <= 3; tX += 1.0)
-                        {
-                            for (double tY = -3; tY <= 3; tY += 1.0)
-                            {
-                                if (tX == 0 && tY == 0) continue;
-                                double regPenalty = 5.0 * (tX * tX + tY * tY);
-                                double err = EvalErr(tX, tY) + regPenalty;
-                                if (err < minError)
-                                {
-                                    minError = err;
-                                    alignDx = tX;
-                                    alignDy = tY;
-                                }
-                            }
-                        }
-                    }
+                    var ptInTestCrop = ContourCompareAutoAligner.InverseIcpPoint(ptInTplCrop, cropSize, alignDx, alignDy, icpAngleDeg);
+                    return TestCropToGlobal(ptInTestCrop);
                 }
-
-                var shiftRot = Rotate(new Point2d(alignDx, alignDy), new Point2d(0, 0), angleDeg);
-                var centerFoundTestCrop = new Point2d(centerFoundTemplate.X + shiftRot.X, centerFoundTemplate.Y + shiftRot.Y);
 
                 // Convert contours to global space for UI canvas overlay drawing
-                var tplPointsGlobalList = tplContours.Select(c => c.Select(p => MapToGlobal(new Point2d(p.X, p.Y), templCrop.Width, templCrop.Height, centerFoundTemplate, angleDeg)).ToList()).ToList();
+                var tplPointsGlobalList = tplContours.Select(c => c.Select(p => TplCropToGlobal(new Point2d(p.X, p.Y))).ToList()).ToList();
 
                 var passSegmentsList = new List<ContourSegment>();
                 var failSegmentsList = new List<ContourSegment>();
                 var passContoursGlobalList = new List<List<Point2d>>();
                 var failContoursGlobalList = new List<List<Point2d>>();
+                var passLocalOverlaySegs = captureDebugImages ? new List<List<Point2d>>() : null;
+                var failLocalOverlaySegs = captureDebugImages ? new List<List<Point2d>>() : null;
+
                 double maxDistPx = 0.0;
+                Point2d? worstPtInTestCrop = null;
+                bool useBilinear = def.AutoAlign && def.SubPixelAlign;
 
                 static void ClassifyAndAddSubSegments(
                     List<Point2d> localPoints,
+                    List<Point2d> globalPoints,
                     double[] distances,
                     double maxAllowedDist,
-                    Func<Point2d, Point2d> mapToGlobal,
                     List<ContourSegment>? passSegDst,
                     List<ContourSegment> failSegDst,
                     List<List<Point2d>>? passDst,
-                    List<List<Point2d>> failDst)
+                    List<List<Point2d>> failDst,
+                    List<Point2d>? overlayPoints,
+                    List<List<Point2d>>? passOverlayDst,
+                    List<List<Point2d>>? failOverlayDst)
                 {
                     if (localPoints.Count < 2) return;
 
-                    List<Point2d>? currentSeg = null;
+                    List<Point2d>? currentGlobalSeg = null;
+                    List<Point2d>? currentOverlaySeg = null;
                     bool? currentSegOk = null;
 
                     for (int i = 0; i < localPoints.Count; i++)
                     {
                         bool ok = distances[i] <= maxAllowedDist;
-                        var ptGlobal = mapToGlobal(localPoints[i]);
+                        var ptGlobal = globalPoints[i];
 
                         if (currentSegOk is null || currentSegOk != ok)
                         {
-                            if (currentSeg is not null && currentSeg.Count > 1)
+                            if (currentGlobalSeg is not null && currentGlobalSeg.Count > 1)
                             {
-                                var seg = new ContourSegment(currentSeg, IsClosed: false);
+                                var seg = new ContourSegment(currentGlobalSeg, IsClosed: false);
                                 if (currentSegOk == true)
                                 {
                                     passSegDst?.Add(seg);
-                                    passDst?.Add(currentSeg);
+                                    passDst?.Add(currentGlobalSeg);
+                                    if (currentOverlaySeg is not null) passOverlayDst?.Add(currentOverlaySeg);
                                 }
                                 else
                                 {
                                     failSegDst.Add(seg);
-                                    failDst.Add(currentSeg);
+                                    failDst.Add(currentGlobalSeg);
+                                    if (currentOverlaySeg is not null) failOverlayDst?.Add(currentOverlaySeg);
                                 }
                             }
 
-                            currentSeg = new List<Point2d>();
+                            currentGlobalSeg = new List<Point2d>();
+                            currentOverlaySeg = overlayPoints is not null ? new List<Point2d>() : null;
                             currentSegOk = ok;
 
                             if (i > 0)
                             {
-                                currentSeg.Add(mapToGlobal(localPoints[i - 1]));
+                                currentGlobalSeg.Add(globalPoints[i - 1]);
+                                currentOverlaySeg?.Add(overlayPoints![i - 1]);
                             }
                         }
 
-                        currentSeg!.Add(ptGlobal);
+                        currentGlobalSeg!.Add(ptGlobal);
+                        currentOverlaySeg?.Add(overlayPoints![i]);
                     }
 
-                    if (currentSeg is not null && currentSeg.Count > 1)
+                    if (currentGlobalSeg is not null && currentGlobalSeg.Count > 1)
                     {
-                        var seg = new ContourSegment(currentSeg, IsClosed: false);
+                        var seg = new ContourSegment(currentGlobalSeg, IsClosed: false);
                         if (currentSegOk == true)
                         {
                             passSegDst?.Add(seg);
-                            passDst?.Add(currentSeg);
+                            passDst?.Add(currentGlobalSeg);
+                            if (currentOverlaySeg is not null) passOverlayDst?.Add(currentOverlaySeg);
                         }
                         else
                         {
                             failSegDst.Add(seg);
-                            failDst.Add(currentSeg);
+                            failDst.Add(currentGlobalSeg);
+                            if (currentOverlaySeg is not null) failOverlayDst?.Add(currentOverlaySeg);
                         }
                     }
                 }
@@ -1614,75 +1664,82 @@ public partial class InspectionService
                 // 2. Classify Test Contours (Intact closed contours vs partial extra/deformed strokes)
                 foreach (var cTest in testContours)
                 {
-                    var localPts = cTest.Select(p => new Point2d(p.X + alignDx, p.Y + alignDy)).ToList();
-                    var globalPts = localPts.Select(pt => MapToGlobal(pt, templCrop.Width, templCrop.Height, centerFoundTemplate, angleDeg)).ToList();
+                    var testPts = new List<Point2d>(cTest.Length);
+                    var tplSpacePts = new List<Point2d>(cTest.Length);
+                    var globalPts = new List<Point2d>(cTest.Length);
+                    var ptDistances = new double[cTest.Length];
 
                     int okCount = 0;
-                    var ptDistances = new double[localPts.Count];
-                    for (int k = 0; k < localPts.Count; k++)
+                    for (int k = 0; k < cTest.Length; k++)
                     {
-                        var pt = localPts[k];
-                        int px = (int)Math.Round(pt.X);
-                        int py = (int)Math.Round(pt.Y);
-                        double minDist;
-                        if (px >= 0 && px < distMapTpl.Cols && py >= 0 && py < distMapTpl.Rows)
-                        {
-                            minDist = distMapTpl.At<float>(py, px);
-                        }
-                        else
-                        {
-                            minDist = 999.0;
-                        }
+                        var ptTest = new Point2d(cTest[k].X, cTest[k].Y);
+                        var ptTplSpace = ContourCompareAutoAligner.TransformIcpPoint(ptTest, cropSize, alignDx, alignDy, icpAngleDeg);
+                        testPts.Add(ptTest);
+                        tplSpacePts.Add(ptTplSpace);
+                        globalPts.Add(TestCropToGlobal(ptTest));
 
+                        double minDist = ContourCompareAutoAligner.SampleDistanceMapClamped(distMapTpl, ptTplSpace.X, ptTplSpace.Y, useBilinear);
                         ptDistances[k] = minDist;
-                        if (minDist > maxDistPx) maxDistPx = minDist;
+                        if (minDist > maxDistPx)
+                        {
+                            maxDistPx = minDist;
+                            worstPtInTestCrop = ptTest;
+                        }
                         if (minDist <= maxAllowedDist) okCount++;
                     }
 
-                    if (okCount == localPts.Count)
+                    if (okCount == cTest.Length)
                     {
                         var seg = new ContourSegment(globalPts, IsClosed: true);
                         passSegmentsList.Add(seg);
                         passContoursGlobalList.Add(globalPts);
+                        if (passLocalOverlaySegs is not null && testPts.Count > 1)
+                        {
+                            var closedOverlay = new List<Point2d>(testPts) { testPts[0] };
+                            passLocalOverlaySegs.Add(closedOverlay);
+                        }
                     }
                     else
                     {
                         ClassifyAndAddSubSegments(
-                            localPts,
+                            tplSpacePts,
+                            globalPts,
                             ptDistances,
                             maxAllowedDist,
-                            pt => MapToGlobal(pt, templCrop.Width, templCrop.Height, centerFoundTemplate, angleDeg),
                             passSegmentsList,
                             failSegmentsList,
                             passContoursGlobalList,
-                            failContoursGlobalList);
+                            failContoursGlobalList,
+                            captureDebugImages ? testPts : null,
+                            passLocalOverlaySegs,
+                            failLocalOverlaySegs);
                     }
                 }
 
                 // 3. Classify Template Contours (Missing strokes - Tô đỏ các đoạn mẫu chuẩn bị thiếu trên phôi thực tế)
                 foreach (var cTpl in tplContours)
                 {
-                    var localPts = cTpl.Select(p => new Point2d(p.X, p.Y)).ToList();
-                    var ptDistances = new double[localPts.Count];
+                    var localPts = new List<Point2d>(cTpl.Length);
+                    var globalPts = new List<Point2d>(cTpl.Length);
+                    var overlayPts = captureDebugImages ? new List<Point2d>(cTpl.Length) : null;
+                    var ptDistances = new double[cTpl.Length];
 
                     int okCount = 0;
-                    for (int k = 0; k < localPts.Count; k++)
+                    for (int k = 0; k < cTpl.Length; k++)
                     {
-                        var pt = localPts[k];
-                        int px = (int)Math.Round(pt.X - alignDx);
-                        int py = (int)Math.Round(pt.Y - alignDy);
-                        double minDist;
-                        if (px >= 0 && px < distMapTest.Cols && py >= 0 && py < distMapTest.Rows)
-                        {
-                            minDist = distMapTest.At<float>(py, px);
-                        }
-                        else
-                        {
-                            minDist = 999.0;
-                        }
+                        var ptTpl = new Point2d(cTpl[k].X, cTpl[k].Y);
+                        var ptInTest = ContourCompareAutoAligner.InverseIcpPoint(ptTpl, cropSize, alignDx, alignDy, icpAngleDeg);
+                        localPts.Add(ptTpl);
+                        globalPts.Add(TestCropToGlobal(ptInTest));
+                        overlayPts?.Add(ptInTest);
 
+                        double minDist = ContourCompareAutoAligner.SampleDistanceMapClamped(distMapTest, ptInTest.X, ptInTest.Y, useBilinear);
                         ptDistances[k] = minDist;
-                        if (minDist > maxDistPx) maxDistPx = minDist;
+                        if (minDist > maxDistPx)
+                        {
+                            maxDistPx = minDist;
+                            worstPtInTestCrop = ptInTest;
+                        }
                         if (minDist <= maxAllowedDist) okCount++;
                     }
 
@@ -1691,19 +1748,25 @@ public partial class InspectionService
                     {
                         ClassifyAndAddSubSegments(
                             localPts,
+                            globalPts,
                             ptDistances,
                             maxAllowedDist,
-                            pt => MapToGlobal(pt, templCrop.Width, templCrop.Height, centerFoundTemplate, angleDeg),
                             passSegDst: null,
                             failSegmentsList,
                             passDst: null,
-                            failContoursGlobalList);
+                            failContoursGlobalList,
+                            overlayPts,
+                            passOverlayDst: null,
+                            failLocalOverlaySegs);
                     }
                 }
 
-                var tplCombined = tplContours.SelectMany(c => c).ToArray();
-                var testCombined = testContours.SelectMany(c => c).ToArray();
-                double matchScore = (tplCombined.Length > 0 && testCombined.Length > 0) ? Cv2.MatchShapes(tplCombined, testCombined, ShapeMatchModes.I1) : 999.0;
+                // Tính HuMoments trên ma trận nhị phân tập nét biên (tránh lỗi nổ score khi nối mảng SelectMany hoặc nét hở)
+                double matchScore = Cv2.MatchShapes(edgeTpl, edgeTestAligned, ShapeMatchModes.I1);
+                if (double.IsNaN(matchScore) || double.IsInfinity(matchScore))
+                {
+                    matchScore = 999.0;
+                }
 
                 double areaTpl = Math.Max(1.0, tplContours.Sum(c => Cv2.ContourArea(c)));
                 double areaTest = testContours.Sum(c => Cv2.ContourArea(c));
@@ -1720,7 +1783,44 @@ public partial class InspectionService
                     _ => failSegmentsList.Count == 0 || matchScore <= maxAllowedShapeScore
                 };
 
-                var testPointsGlobalList = testContours.Select(c => c.Select(p => MapToGlobal(new Point2d(p.X, p.Y), templCrop.Width, templCrop.Height, centerFoundTestCrop, angleDeg)).ToList()).ToList();
+                var testPointsGlobalList = testContours.Select(c => c.Select(p => TestCropToGlobal(new Point2d(p.X, p.Y))).ToList()).ToList();
+
+                byte[]? imgTpl = null, imgCur = null, imgEdges = null, imgOverlay = null;
+                if (captureDebugImages)
+                {
+                    var tplContoursInTestSpace = tplContours
+                        .Select(c => c.Select(p =>
+                        {
+                            var pt = ContourCompareAutoAligner.InverseIcpPoint(new Point2d(p.X, p.Y), cropSize, alignDx, alignDy, icpAngleDeg);
+                            return new Point((int)Math.Round(pt.X), (int)Math.Round(pt.Y));
+                        }).ToArray())
+                        .ToList();
+
+                    ContourCompareAutoAligner.BuildDebugImages(
+                        templCrop,
+                        testCrop,
+                        tplContoursInTestSpace,
+                        testContours,
+                        edgeTpl,
+                        edgeTestAligned,
+                        c1,
+                        c2,
+                        passLocalOverlaySegs,
+                        failLocalOverlaySegs,
+                        worstPtInTestCrop,
+                        hasFailPoint: maxDistPx > maxAllowedDist,
+                        out imgTpl,
+                        out imgCur,
+                        out imgEdges,
+                        out imgOverlay);
+                }
+
+                double totalAlignedAngle = alignResult.AngleDeg + icpAngleDeg;
+                string? okOrNgDiag = null;
+                if (!pass && failSegmentsList.Count > 0)
+                {
+                    okOrNgDiag = $"Lệch lớn nhất {maxDistPx:F2} px (ngưỡng {maxAllowedDist:F2} px), Score {matchScore:F4}.";
+                }
 
                 return new ContourCompareResult(
                     def.Name,
@@ -1737,7 +1837,15 @@ public partial class InspectionService
                     PassContours: passContoursGlobalList,
                     FailContours: failContoursGlobalList,
                     PassSegments: passSegmentsList,
-                    FailSegments: failSegmentsList);
+                    FailSegments: failSegmentsList,
+                    DebugTemplateImage: imgTpl,
+                    DebugCurrentImage: imgCur,
+                    DebugEdgesImage: imgEdges,
+                    DebugOverlayImage: imgOverlay,
+                    AlignedDx: alignResult.Dx - alignDx,
+                    AlignedDy: alignResult.Dy - alignDy,
+                    AlignedAngleDeg: totalAlignedAngle,
+                    DiagnosticMessage: okOrNgDiag);
             }
 
             static ObjectCountingResult RunObjectCounting(
@@ -2391,7 +2499,7 @@ public partial class InspectionService
                     {
                         var __sw = System.Diagnostics.Stopwatch.StartNew();
                         var (matForCc, ccSettings) = ResolveToolPreprocess("ContourCompare", cc.Name);
-                        var res = RunContourCompare(matForCc, originTeach, originFound, angleDeg, cc, _preprocessor, ccSettings);
+                        var res = RunContourCompare(matForCc, originTeach, originFound, angleDeg, cc, _preprocessor, ccSettings, effectiveOptions.CaptureDebugImages);
                         __sw.Stop(); result.Timings.NodeTimings[cc.Name] = (int)__sw.ElapsedMilliseconds; return res;
                     }))
                     .ToArray();

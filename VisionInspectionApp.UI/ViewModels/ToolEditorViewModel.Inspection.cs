@@ -48,6 +48,7 @@ namespace VisionInspectionApp.UI.ViewModels
         public bool ShowCodeDetectionSection => IsCodeDetectionNode || CodeDetectionResults.Count > 0;
 
         public sealed record SurfaceCompareDebugPick(int Index, string DisplayName);
+        public sealed record ContourCompareDebugPick(int Index, string DisplayName);
 
         public sealed record ToolTimingRow(string Name, int TimeMs);
 
@@ -69,6 +70,7 @@ namespace VisionInspectionApp.UI.ViewModels
         public ObservableCollection<OcrResultRow> OcrResults { get; } = new();
 
         public ObservableCollection<SurfaceCompareDebugPick> SurfaceCompareDebugItems { get; } = new();
+        public ObservableCollection<ContourCompareDebugPick> ContourCompareDebugItems { get; } = new();
 
         public ObservableCollection<ToolTimingRow> ToolTimings { get; } = new();
 
@@ -193,6 +195,59 @@ namespace VisionInspectionApp.UI.ViewModels
 
         private bool _surfaceCompareDebugRebuildInProgress;
 
+        private ContourCompareDebugPick? _selectedContourCompareDebugPick;
+        public ContourCompareDebugPick? SelectedContourCompareDebugPick
+        {
+            get => _selectedContourCompareDebugPick;
+            set
+            {
+                if (SetProperty(ref _selectedContourCompareDebugPick, value))
+                {
+                    if (!_contourCompareDebugRebuildInProgress)
+                    {
+                        UpdateContourCompareDebugImages();
+                    }
+                }
+            }
+        }
+
+        private ImageSource? _contourCompareDebugTemplate;
+        public ImageSource? ContourCompare_DebugTemplate
+        {
+            get => _contourCompareDebugTemplate;
+            set => SetProperty(ref _contourCompareDebugTemplate, value);
+        }
+
+        private ImageSource? _contourCompareDebugCurrent;
+        public ImageSource? ContourCompare_DebugCurrent
+        {
+            get => _contourCompareDebugCurrent;
+            set => SetProperty(ref _contourCompareDebugCurrent, value);
+        }
+
+        private ImageSource? _contourCompareDebugEdges;
+        public ImageSource? ContourCompare_DebugEdges
+        {
+            get => _contourCompareDebugEdges;
+            set => SetProperty(ref _contourCompareDebugEdges, value);
+        }
+
+        private ImageSource? _contourCompareDebugOverlay;
+        public ImageSource? ContourCompare_DebugOverlay
+        {
+            get => _contourCompareDebugOverlay;
+            set => SetProperty(ref _contourCompareDebugOverlay, value);
+        }
+
+        private string _contourCompareDebugInfoText = "Chạy kiểm tra (Run Once) để xem ảnh debug";
+        public string ContourCompare_DebugInfoText
+        {
+            get => _contourCompareDebugInfoText;
+            set => SetProperty(ref _contourCompareDebugInfoText, value);
+        }
+
+        private bool _contourCompareDebugRebuildInProgress;
+
         public event Func<InspectionResult, VisionConfig, Task>? InspectionCompletedAsync;
 
         private void OnLastResultChanged(InspectionResult? value)
@@ -239,6 +294,7 @@ namespace VisionInspectionApp.UI.ViewModels
             RefreshTimings(res);
             RefreshTimingBreakdown(res);
             RebuildSurfaceCompareDebugSelector(res);
+            RebuildContourCompareDebugSelector(res);
             UpdateResultSummary(res);
         }
 
@@ -424,6 +480,99 @@ namespace VisionInspectionApp.UI.ViewModels
         {
             SelectedSurfaceCompareDebugPick = node is not null && string.Equals(node.Type, "SurfaceCompare", StringComparison.OrdinalIgnoreCase)
                 ? SurfaceCompareDebugItems.FirstOrDefault(item => string.Equals(item.DisplayName, node.RefName, StringComparison.OrdinalIgnoreCase))
+                : null;
+        }
+
+        private void RebuildContourCompareDebugSelector(InspectionResult? res)
+        {
+            _contourCompareDebugRebuildInProgress = true;
+            try
+            {
+                ContourCompareDebugItems.Clear();
+                if (res?.ContourCompares is not null)
+                {
+                    int index = 0;
+                    foreach (var cc in res.ContourCompares)
+                    {
+                        ContourCompareDebugItems.Add(new ContourCompareDebugPick(index, cc.Name));
+                        index++;
+                    }
+                }
+
+                SelectedContourCompareDebugPick = null;
+            }
+            finally
+            {
+                _contourCompareDebugRebuildInProgress = false;
+            }
+            SelectContourCompareDebugNode(SelectedNode);
+            UpdateContourCompareDebugImages();
+        }
+
+        private void UpdateContourCompareDebugImages()
+        {
+            var pick = SelectedContourCompareDebugPick;
+            var list = _lastResult?.ContourCompares;
+            if (pick is null || list is null || pick.Index < 0 || pick.Index >= list.Count)
+            {
+                ContourCompare_DebugTemplate = null;
+                ContourCompare_DebugCurrent = null;
+                ContourCompare_DebugEdges = null;
+                ContourCompare_DebugOverlay = null;
+                ContourCompare_DebugInfoText = "Chạy kiểm tra (Run Once) để xem ảnh so sánh 2 contour";
+                return;
+            }
+
+            var item = list[pick.Index];
+            ContourCompare_DebugTemplate = SurfaceCompareDebugImageHelper.ByteToBitmapSource(item.DebugTemplateImage);
+            ContourCompare_DebugCurrent = SurfaceCompareDebugImageHelper.ByteToBitmapSource(item.DebugCurrentImage);
+            ContourCompare_DebugEdges = SurfaceCompareDebugImageHelper.ByteToBitmapSource(item.DebugEdgesImage);
+            ContourCompare_DebugOverlay = SurfaceCompareDebugImageHelper.ByteToBitmapSource(item.DebugOverlayImage);
+
+            if (item.DebugTemplateImage is null && item.DebugCurrentImage is null && item.DebugEdgesImage is null && item.DebugOverlayImage is null)
+            {
+                ContourCompare_DebugInfoText = $"{item.Name} — Không tạo ảnh debug khi chạy liên tục";
+                return;
+            }
+
+            string status = item.Pass ? "OK" : "NG";
+            string alignSummary = $"dx={item.AlignedDx:0.##}, dy={item.AlignedDy:0.##}, Δθ={item.AlignedAngleDeg:0.##}°";
+            ContourCompare_DebugInfoText = string.IsNullOrWhiteSpace(item.DiagnosticMessage)
+                ? $"{item.Name} [{status}] | {alignSummary}"
+                : $"{item.Name} [{status}] | {alignSummary} — {item.DiagnosticMessage}";
+        }
+
+        public void OpenContourCompareDebugPopup(string kind)
+        {
+            var pick = SelectedContourCompareDebugPick;
+            var list = _lastResult?.ContourCompares;
+            if (pick is null || list is null || pick.Index < 0 || pick.Index >= list.Count)
+            {
+                return;
+            }
+
+            var item = list[pick.Index];
+            switch (kind)
+            {
+                case "Template":
+                    SurfaceCompareDebugImageHelper.ShowFullResolutionPopup("CC_Template", $"{item.Name} — Template Contour (Vàng)", item.DebugTemplateImage, isBinaryMask: false, isMorphedDiff: false);
+                    break;
+                case "Current":
+                    SurfaceCompareDebugImageHelper.ShowFullResolutionPopup("CC_Current", $"{item.Name} — Current Aligned (Cyan)", item.DebugCurrentImage, isBinaryMask: false, isMorphedDiff: false);
+                    break;
+                case "Edges":
+                    SurfaceCompareDebugImageHelper.ShowFullResolutionPopup("CC_Edges", $"{item.Name} — Edge Compare (Vàng=Mẫu, Cyan=Thực tế, Xanh=Khớp)", item.DebugEdgesImage, isBinaryMask: false, isMorphedDiff: false);
+                    break;
+                case "Overlay":
+                    SurfaceCompareDebugImageHelper.ShowFullResolutionPopup("CC_Overlay", $"{item.Name} — Overlay (Xanh=Đạt, Đỏ=Lỗi, MaxDist={item.MaxDistancePx:0.##}px)", item.DebugOverlayImage, isBinaryMask: false, isMorphedDiff: false);
+                    break;
+            }
+        }
+
+        private void SelectContourCompareDebugNode(ToolGraphNodeViewModel? node)
+        {
+            SelectedContourCompareDebugPick = node is not null && string.Equals(node.Type, "ContourCompare", StringComparison.OrdinalIgnoreCase)
+                ? ContourCompareDebugItems.FirstOrDefault(item => string.Equals(item.DisplayName, node.RefName, StringComparison.OrdinalIgnoreCase))
                 : null;
         }
 
