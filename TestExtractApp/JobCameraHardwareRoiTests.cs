@@ -22,7 +22,7 @@ public static class JobCameraHardwareRoiTests
         Console.WriteLine("=================================================================");
 
         int passed = 0;
-        int total = 12;
+        int total = 16;
 
         RunTest("Test_01_EnableHardwareRoi_OnFullSensor_EntersVisualEditModeWithoutCroppingCamera", () => Test_01().GetAwaiter().GetResult(), ref passed);
         RunTest("Test_02_DragDrawSliderCenterAndExposureChange_WhileEditing_KeepCameraAtFullSize", () => Test_02().GetAwaiter().GetResult(), ref passed);
@@ -36,6 +36,10 @@ public static class JobCameraHardwareRoiTests
         RunTest("Test_10_HardwareCapabilitiesSync_AlignsRoiToDriverStep_And_UpdatesGainGammaBounds", () => Test_10().GetAwaiter().GetResult(), ref passed);
         RunTest("Test_11_ApplyHardwareRoi_WhenDriverRejectsRoi_RevertsToEditingAndShowsError", () => Test_11().GetAwaiter().GetResult(), ref passed);
         RunTest("Test_12_XamlGainGammaDynamicRangeBindingsCheck", Test_12, ref passed);
+        RunTest("Test_13_PreampGainParsing_StepSelection_And_BayerDetection", Test_13, ref passed);
+        RunTest("Test_14_SoftwareGammaLut_ApplySoftwarePostProcessing_BrightensDarkensAndSkipsWhenHardwareApplied", Test_14, ref passed);
+        RunTest("Test_15_PreampGainAndHybridBayerGamma_ViewModelSync_And_SwitchPixelFormat", () => Test_15().GetAwaiter().GetResult(), ref passed);
+        RunTest("Test_16_XamlPreampGainAndHintWrappingCheck", Test_16, ref passed);
 
         Console.WriteLine("-----------------------------------------------------------------");
         Console.WriteLine($"  SUMMARY: {passed}/{total} PASSED");
@@ -658,5 +662,273 @@ public static class JobCameraHardwareRoiTests
             "Gain TextBox must use LostFocus + Enter commit.");
         Assert(xaml.Contains("Gamma, StringFormat='{}{0:F2}', UpdateSourceTrigger=LostFocus"),
             "Gamma TextBox must use LostFocus + Enter commit.");
+    }
+
+    private static void Test_13()
+    {
+        var s20 = CameraHardwareCapabilities.BuildPreampGainStep(2000, "gain1_2000x");
+        var s25 = CameraHardwareCapabilities.BuildPreampGainStep(2500, "gain1_2500x");
+        var s50 = CameraHardwareCapabilities.BuildPreampGainStep(5000, "gain1_5000x");
+        var pga15 = CameraHardwareCapabilities.BuildPreampGainStep(1, "pga_gain_1500x");
+        var numOnly = CameraHardwareCapabilities.BuildPreampGainStep(3500, null);
+        var pgaNumOnly = CameraHardwareCapabilities.BuildPreampGainStep(4, "");
+
+        Assert(s20 != null && Math.Abs(s20.Multiplier - 2.0) < 1e-4 && Math.Abs(s20.GainDb - 6.0206f) < 0.01f, "gain1_2000x must parse to 2.0x (~6.02 dB).");
+        Assert(s25 != null && Math.Abs(s25.Multiplier - 2.5) < 1e-4 && Math.Abs(s25.GainDb - 7.9588f) < 0.01f, "gain1_2500x must parse to 2.5x (~7.96 dB).");
+        Assert(s50 != null && Math.Abs(s50.Multiplier - 5.0) < 1e-4 && Math.Abs(s50.GainDb - 13.9794f) < 0.01f, "gain1_5000x must parse to 5.0x (~13.98 dB).");
+        Assert(pga15 != null && Math.Abs(pga15.Multiplier - 1.5) < 1e-4, "pga_gain_1500x must parse to 1.5x.");
+        Assert(numOnly != null && Math.Abs(numOnly.Multiplier - 3.5) < 1e-4, "Numeric enum 3500 without symbolic must parse to 3.5x.");
+        Assert(pgaNumOnly != null && Math.Abs(pgaNumOnly.Multiplier - 3.0) < 1e-4, "PGA index 4 without symbolic must parse to 3.0x.");
+
+        var steps = new[] { s20!, s25!, s50! };
+        var closestLow = CameraHardwareCapabilities.FindClosestPreampGainStep(steps, 0.0f);
+        var closestMid = CameraHardwareCapabilities.FindClosestPreampGainStep(steps, 8.2f);
+        var closestHigh = CameraHardwareCapabilities.FindClosestPreampGainStep(steps, 18.0f);
+
+        Assert(closestLow?.EnumValue == 2000, "0 dB must map to lowest step 2.0x.");
+        Assert(closestMid?.EnumValue == 2500, "8.2 dB must map to closest step 2.5x.");
+        Assert(closestHigh?.EnumValue == 5000, "18 dB must map to highest step 5.0x.");
+
+        Assert(CameraHardwareCapabilities.IsBayerPixelFormatName("Bayer BG 8"), "Bayer BG 8 name must be detected as Bayer.");
+        Assert(!CameraHardwareCapabilities.IsBayerPixelFormatName("RGB 8"), "RGB 8 must not be detected as Bayer.");
+        Assert(CameraHardwareCapabilities.IsBayerPixelFormatCode(0x0108000B), "GVSP BayerBG8 code must be detected as Bayer.");
+        Assert(!CameraHardwareCapabilities.IsBayerPixelFormatCode(0x02180014), "GVSP RGB8Packed code must not be detected as Bayer.");
+    }
+
+    private static void Test_14()
+    {
+        using var src = new Mat(64, 64, MatType.CV_8UC3, new Scalar(128, 128, 128));
+
+        // 1. Gamma = 1.0 -> Zero-Allocation (trả về đúng reference input)
+        var pNeutral = new CameraParameters { Gamma = 1.0f };
+        var resNeutral = CameraDriverBase.ApplySoftwarePostProcessing(src, pNeutral, hardwareGammaApplied: false);
+        Assert(ReferenceEquals(resNeutral, src), "Gamma=1.0 without other adjustments must return original Mat reference (Zero-Allocation).");
+
+        // 2. Gamma = 0.5 -> làm sáng vùng trung tính (128/255)^0.5 * 255 ≈ 181
+        var pBright = new CameraParameters { Gamma = 0.5f };
+        using var resBright = CameraDriverBase.ApplySoftwarePostProcessing(src, pBright, hardwareGammaApplied: false);
+        var pxBright = resBright.At<Vec3b>(10, 10);
+        Assert(pxBright.Item0 >= 178 && pxBright.Item0 <= 184, $"Gamma=0.5 software LUT expected ~181, got {pxBright.Item0}.");
+
+        // 3. Gamma = 2.0 -> làm tối vùng trung tính (128/255)^2.0 * 255 ≈ 64
+        var pDark = new CameraParameters { Gamma = 2.0f };
+        using var resDark = CameraDriverBase.ApplySoftwarePostProcessing(src, pDark, hardwareGammaApplied: false);
+        var pxDark = resDark.At<Vec3b>(10, 10);
+        Assert(pxDark.Item0 >= 61 && pxDark.Item0 <= 67, $"Gamma=2.0 software LUT expected ~64, got {pxDark.Item0}.");
+
+        // 4. Khi hardwareGammaApplied = true -> bỏ qua software LUT
+        var resHw = CameraDriverBase.ApplySoftwarePostProcessing(src, pBright, hardwareGammaApplied: true);
+        Assert(ReferenceEquals(resHw, src), "When hardwareGammaApplied=true, software Gamma LUT must be skipped.");
+    }
+
+    private sealed class FakeMvCh250Driver : CameraDriverBase
+    {
+        private readonly CameraPreampGainStep[] _preampSteps =
+        {
+            CameraHardwareCapabilities.BuildPreampGainStep(2000, "gain1_2000x")!,
+            CameraHardwareCapabilities.BuildPreampGainStep(2500, "gain1_2500x")!,
+            CameraHardwareCapabilities.BuildPreampGainStep(3000, "gain1_3000x")!,
+            CameraHardwareCapabilities.BuildPreampGainStep(3500, "gain1_3500x")!,
+            CameraHardwareCapabilities.BuildPreampGainStep(4000, "gain1_4000x")!,
+            CameraHardwareCapabilities.BuildPreampGainStep(4500, "gain1_4500x")!,
+            CameraHardwareCapabilities.BuildPreampGainStep(5000, "gain1_5000x")!
+        };
+
+        private CameraHardwareCapabilities _caps = new();
+
+        public FakeMvCh250Driver()
+        {
+            _isOpened = true;
+            UpdateCapabilitiesForFormat("Bayer BG 8", true);
+        }
+
+        private void UpdateCapabilitiesForFormat(string pixelFormat, bool softwareGammaFallback)
+        {
+            bool isBayer = CameraHardwareCapabilities.IsBayerPixelFormatName(pixelFormat);
+            _caps = new CameraHardwareCapabilities
+            {
+                SensorMaxWidth = 5120,
+                SensorMaxHeight = 5120,
+                RoiWidthMin = 64,
+                RoiWidthInc = 32,
+                RoiHeightMin = 32,
+                RoiHeightInc = 8,
+                RoiOffsetXInc = 16,
+                RoiOffsetYInc = 4,
+                HasGainRange = true,
+                GainMinDb = _preampSteps[0].GainDb,
+                GainMaxDb = _preampSteps[^1].GainDb,
+                UsesPreampGain = true,
+                PreampGainSteps = _preampSteps.Select(s => s.Clone()).ToList(),
+                HasGammaRange = true,
+                GammaMin = 0.1f,
+                GammaMax = 4.0f,
+                IsGammaSupported = true,
+                IsSoftwareGammaFallback = softwareGammaFallback,
+                IsGammaLockedByBayerPixelFormat = isBayer && softwareGammaFallback,
+                ActivePixelFormat = pixelFormat
+            };
+        }
+
+        public override bool TryGetSensorMaxSize(out int width, out int height)
+        {
+            width = 5120;
+            height = 5120;
+            return true;
+        }
+
+        public override bool TryGetHardwareCapabilities(out CameraHardwareCapabilities capabilities)
+        {
+            capabilities = _caps.Clone();
+            return true;
+        }
+
+        public override Task<bool> OpenAsync(CameraDeviceInfo device)
+        {
+            _deviceInfo = device;
+            _isOpened = true;
+            return Task.FromResult(true);
+        }
+
+        public override Task CloseAsync()
+        {
+            _isOpened = false;
+            return Task.CompletedTask;
+        }
+
+        public override Task<bool> StartGrabbingAsync()
+        {
+            _isGrabbing = true;
+            return Task.FromResult(true);
+        }
+
+        public override Task StopGrabbingAsync()
+        {
+            _isGrabbing = false;
+            return Task.CompletedTask;
+        }
+
+        public override Task<Mat?> GrabFrameAsync(int timeoutMs = 1000)
+        {
+            using var raw = new Mat(64, 64, MatType.CV_8UC3, new Scalar(128, 128, 128));
+            CameraParameters p;
+            bool hwGamma;
+            lock (_lock)
+            {
+                p = _parameters.Clone();
+                hwGamma = _hardwareGammaApplied;
+            }
+            var processed = ApplySoftwarePostProcessing(raw, p, _hardwareReverseXApplied, _hardwareReverseYApplied, hwGamma);
+            return Task.FromResult<Mat?>(ReferenceEquals(processed, raw) ? raw.Clone() : processed);
+        }
+
+        public override Task<bool> ExecuteSoftwareTriggerAsync() => Task.FromResult(true);
+
+        public override async Task ApplyParametersAsync(CameraParameters parameters)
+        {
+            await base.ApplyParametersAsync(parameters);
+
+            string pf = string.IsNullOrWhiteSpace(parameters.PixelFormat) ? "Bayer BG 8" : parameters.PixelFormat;
+            bool isBayer = CameraHardwareCapabilities.IsBayerPixelFormatName(pf);
+
+            var step = CameraHardwareCapabilities.FindClosestPreampGainStep(_preampSteps, parameters.GainDb)!;
+            float clampedGamma = CameraHardwareCapabilities.ClampFloatToRange(parameters.Gamma, 0.1f, 4.0f);
+
+            lock (_lock)
+            {
+                _parameters.GainDb = step.GainDb;
+                _parameters.Gamma = clampedGamma;
+                _hardwareGammaApplied = !isBayer;
+                UpdateCapabilitiesForFormat(pf, isBayer);
+            }
+
+            var report = new CameraParameterApplyReport
+            {
+                GainApplied = true,
+                GainUsedPreampFallback = true,
+                AppliedGainDb = step.GainDb,
+                AppliedPreampGainLabel = step.DisplayLabel,
+                GammaApplied = true,
+                GammaUsedSoftwareFallback = isBayer,
+                AppliedGamma = clampedGamma
+            };
+
+            lock (_lock)
+            {
+                _lastApplyReport = report;
+            }
+        }
+    }
+
+    private static async Task Test_15()
+    {
+        using var mvCh250 = new FakeMvCh250Driver();
+        using var camService = new CameraService();
+        var initialParams = new CameraParameters
+        {
+            PixelFormat = "Bayer BG 8",
+            GainDb = 0.0f,
+            Gamma = 0.5f
+        };
+
+        camService.AttachTestDriver(mvCh250, new CameraDeviceInfo
+        {
+            Vendor = CameraVendor.Hikrobot,
+            InterfaceType = CameraInterfaceType.GigE,
+            ModelName = "MV-CH250-90TC-C-NF"
+        }, initialParams);
+
+        using var vm = new JobCameraSettingsViewModel(camService, initialParams, "Job_CH250");
+        await Task.Delay(60);
+
+        Assert(vm.UsesPreampGain, "MV-CH250 must enable UsesPreampGain on ViewModel.");
+        Assert(vm.PreampGainSteps.Count == 7, $"Expected 7 PreampGain steps, got {vm.PreampGainSteps.Count}.");
+        Assert(vm.SelectedPreampGainStep?.EnumValue == 2000, "Initial 0 dB must snap to 2.0x (6.02 dB).");
+        Assert(vm.GainRangeHintText.Contains("PreampGain"), $"Gain hint must mention PreampGain, got '{vm.GainRangeHintText}'.");
+        Assert(vm.GammaRangeHintText.Contains("Gamma phần mềm") && vm.GammaRangeHintText.Contains("Bayer BG 8"),
+            $"Bayer mode must explain Software Gamma LUT fallback, got '{vm.GammaRangeHintText}'.");
+        Assert(!vm.StatusMessage.Contains("không hỗ trợ"), $"StatusMessage must NOT claim unsupported, got '{vm.StatusMessage}'.");
+
+        // Snapshot ở Bayer BG 8 với Gamma = 0.5 phải sáng hơn 128 (~181) nhờ Software Gamma LUT
+        using (var snapBayer = await camService.CaptureSnapshotAsync())
+        {
+            Assert(snapBayer != null && snapBayer.At<Vec3b>(10, 10).Item0 >= 178,
+                "Snapshot in Bayer BG 8 with Gamma=0.5 must apply Software Gamma LUT.");
+        }
+
+        // Chọn nấc PreampGain 4.0x (~12.04 dB)
+        var step4x = vm.PreampGainSteps.First(s => s.EnumValue == 4000);
+        vm.SelectedPreampGainStep = step4x;
+        Assert(Math.Abs(vm.GainDb - step4x.GainDb) < 0.05f, "Selecting ComboBox PreampGain step must update GainDb.");
+
+        // Chuyển PixelFormat sang RGB 8 -> mở lại Gamma phần cứng
+        vm.SelectedPixelFormat = "RGB 8";
+        var applyMethod = typeof(JobCameraSettingsViewModel).GetMethod("ApplyCameraParametersAsync",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        await (Task)applyMethod.Invoke(vm, new object[] { false })!;
+
+        Assert(mvCh250.IsHardwareGammaApplied, "Switching to RGB 8 must enable hardware Gamma.");
+        Assert(vm.GammaRangeHintText.Contains("Gamma phần cứng"), $"RGB 8 hint must indicate hardware Gamma, got '{vm.GammaRangeHintText}'.");
+        Assert(!vm.StatusMessage.StartsWith("⚠️"), $"StatusMessage must not keep warning after valid apply, got '{vm.StatusMessage}'.");
+    }
+
+    private static void Test_16()
+    {
+        string xamlPath = Path.GetFullPath(Path.Combine(
+            AppDomain.CurrentDomain.BaseDirectory,
+            "..", "..", "..", "..",
+            "VisionInspectionApp.UI", "Views", "JobCameraSettingsWindow.xaml"));
+
+        Assert(File.Exists(xamlPath), $"JobCameraSettingsWindow.xaml not found at {xamlPath}");
+        string xaml = File.ReadAllText(xamlPath);
+
+        Assert(xaml.Contains("CmbPreampGainStep") &&
+               xaml.Contains("PreampGainSteps") &&
+               xaml.Contains("SelectedPreampGainStep") &&
+               xaml.Contains("UsesPreampGain"),
+            "JobCameraSettingsWindow.xaml must expose ComboBox CmbPreampGainStep bound to PreampGainSteps/SelectedPreampGainStep/UsesPreampGain.");
+        Assert(xaml.Contains("GainRangeHintText}\" Visibility=\"{Binding HasGainRangeHint, Converter={StaticResource BoolToVis}}\" TextWrapping=\"Wrap\"") &&
+               xaml.Contains("GammaRangeHintText}\" Visibility=\"{Binding HasGammaRangeHint, Converter={StaticResource BoolToVis}}\" TextWrapping=\"Wrap\""),
+            "Gain/Gamma hint TextBlocks must have TextWrapping=\"Wrap\".");
     }
 }

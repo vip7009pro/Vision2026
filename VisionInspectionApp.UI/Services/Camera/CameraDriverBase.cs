@@ -1,5 +1,6 @@
 using OpenCvSharp;
 using System;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -17,13 +18,19 @@ public abstract class CameraDriverBase : ICameraDriver
 
     protected bool _hardwareReverseXApplied;
     protected bool _hardwareReverseYApplied;
+    protected bool _hardwareGammaApplied = true;
     protected CameraParameterApplyReport _lastApplyReport = new();
+
+    private static readonly object _softwareGammaLutLock = new();
+    private static int _cachedSoftwareGammaKey = -1;
+    private static byte[]? _cachedSoftwareGammaLut;
 
     public CameraDeviceInfo DeviceInfo => _deviceInfo;
     public bool IsOpened => _isOpened;
     public bool IsGrabbing => _isGrabbing;
     public bool IsHardwareReverseXApplied => _hardwareReverseXApplied;
     public bool IsHardwareReverseYApplied => _hardwareReverseYApplied;
+    public bool IsHardwareGammaApplied => _hardwareGammaApplied;
 
     public virtual bool TryGetSensorMaxSize(out int width, out int height)
     {
@@ -78,19 +85,22 @@ public abstract class CameraDriverBase : ICameraDriver
         if (frame == null || frame.IsDisposed || frame.Empty()) return;
 
         CameraParameters p;
-        bool hwRevX, hwRevY;
+        bool hwRevX, hwRevY, hwGamma;
         lock (_lock)
         {
             p = _parameters;
             hwRevX = _hardwareReverseXApplied;
             hwRevY = _hardwareReverseYApplied;
+            hwGamma = _hardwareGammaApplied;
         }
 
         bool needFlipX = (p != null) && (p.ReverseX != hwRevX);
         bool needFlipY = (p != null) && (p.ReverseY != hwRevY);
+        bool needSoftwareGamma = (p != null) && !hwGamma && p.Gamma > 0.05f && Math.Abs(p.Gamma - 1.0f) > 0.01f;
 
         bool needProcessing = (p != null) &&
-            (Math.Abs(p.Contrast - 1.0) > 0.01 ||
+            (needSoftwareGamma ||
+             Math.Abs(p.Contrast - 1.0) > 0.01 ||
              Math.Abs(p.Brightness) > 0.01 ||
              p.IsGrayscale ||
              needFlipX ||
@@ -98,7 +108,7 @@ public abstract class CameraDriverBase : ICameraDriver
 
         if (needProcessing && p != null)
         {
-            using var processed = ApplySoftwarePostProcessing(frame, p, hwRevX, hwRevY);
+            using var processed = ApplySoftwarePostProcessing(frame, p, hwRevX, hwRevY, hwGamma);
             FrameCaptured?.Invoke(this, processed);
         }
         else
@@ -112,16 +122,38 @@ public abstract class CameraDriverBase : ICameraDriver
         ErrorOccurred?.Invoke(this, message);
     }
 
-    public static Mat ApplySoftwarePostProcessing(Mat input, CameraParameters paramsObj, bool hardwareReverseXApplied = false, bool hardwareReverseYApplied = false)
+    private static byte[] GetCachedSoftwareGammaLut(float gamma)
+    {
+        float clamped = Math.Clamp(gamma, 0.1f, 4.0f);
+        int key = (int)Math.Round(clamped * 1000.0f);
+        lock (_softwareGammaLutLock)
+        {
+            if (_cachedSoftwareGammaLut != null && _cachedSoftwareGammaKey == key)
+            {
+                return _cachedSoftwareGammaLut;
+            }
+
+            _cachedSoftwareGammaLut = CameraHardwareCapabilities.BuildSoftwareGammaLut(clamped);
+            _cachedSoftwareGammaKey = key;
+            return _cachedSoftwareGammaLut;
+        }
+    }
+
+    public static Mat ApplySoftwarePostProcessing(Mat input, CameraParameters paramsObj, bool hardwareReverseXApplied = false, bool hardwareReverseYApplied = false, bool hardwareGammaApplied = true)
     {
         if (input == null || input.IsDisposed || input.Empty()) return new Mat();
         if (paramsObj == null) return input;
 
         bool needFlipX = (paramsObj.ReverseX != hardwareReverseXApplied);
         bool needFlipY = (paramsObj.ReverseY != hardwareReverseYApplied);
+        bool needBrightnessContrast = Math.Abs(paramsObj.Contrast - 1.0) > 0.01 ||
+                                      Math.Abs(paramsObj.Brightness) > 0.01;
+        bool needSoftwareGamma = !hardwareGammaApplied &&
+                                 paramsObj.Gamma > 0.05f &&
+                                 Math.Abs(paramsObj.Gamma - 1.0f) > 0.01f;
 
-        bool needProcessing = Math.Abs(paramsObj.Contrast - 1.0) > 0.01 ||
-                              Math.Abs(paramsObj.Brightness) > 0.01 ||
+        bool needProcessing = needSoftwareGamma ||
+                              needBrightnessContrast ||
                               paramsObj.IsGrayscale ||
                               needFlipX ||
                               needFlipY;
@@ -138,7 +170,26 @@ public abstract class CameraDriverBase : ICameraDriver
             double contrast = paramsObj.Contrast <= 0.01 ? 1.0 : Math.Clamp(paramsObj.Contrast, 0.1, 5.0);
             double brightness = Math.Clamp(paramsObj.Brightness, -255.0, 255.0);
 
-            input.ConvertTo(output, -1, contrast, brightness);
+            if (needSoftwareGamma && input.Depth() == MatType.CV_8U)
+            {
+                byte[] lut = GetCachedSoftwareGammaLut(paramsObj.Gamma);
+                using var lutMat = new Mat(1, 256, MatType.CV_8UC1);
+                Marshal.Copy(lut, 0, lutMat.Data, 256);
+                Cv2.LUT(input, lutMat, output);
+
+                if (needBrightnessContrast)
+                {
+                    output.ConvertTo(output, -1, contrast, brightness);
+                }
+            }
+            else if (needBrightnessContrast)
+            {
+                input.ConvertTo(output, -1, contrast, brightness);
+            }
+            else
+            {
+                input.CopyTo(output);
+            }
 
             if (paramsObj.IsGrayscale)
             {

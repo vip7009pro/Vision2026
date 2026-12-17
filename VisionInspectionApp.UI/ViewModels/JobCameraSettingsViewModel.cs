@@ -460,9 +460,39 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
     private float _gainMinDb = 0.0f;
     private float _gainMaxDb = 24.0f;
     private string _gainRangeHintText = string.Empty;
+    private bool _usesPreampGain;
+    private CameraPreampGainStep? _selectedPreampGainStep;
+    private bool _isSyncingGainStep;
     private float _gammaMin = 0.1f;
     private float _gammaMax = 4.0f;
     private string _gammaRangeHintText = string.Empty;
+
+    public ObservableCollection<CameraPreampGainStep> PreampGainSteps { get; } = new();
+
+    public bool UsesPreampGain
+    {
+        get => _usesPreampGain;
+        private set => SetProperty(ref _usesPreampGain, value);
+    }
+
+    public CameraPreampGainStep? SelectedPreampGainStep
+    {
+        get => _selectedPreampGainStep;
+        set
+        {
+            if (!SetProperty(ref _selectedPreampGainStep, value) || _isSyncingGainStep || value == null)
+            {
+                return;
+            }
+
+            if (Math.Abs(_cameraParams.GainDb - value.GainDb) > 0.001f)
+            {
+                _cameraParams.GainDb = value.GainDb;
+                OnPropertyChanged(nameof(GainDb));
+                ScheduleApplyParameters();
+            }
+        }
+    }
 
     public float GainMinDb
     {
@@ -526,8 +556,31 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
             {
                 _cameraParams.GainDb = clamped;
                 OnPropertyChanged();
+                SyncSelectedPreampGainStepFromGainDb(clamped);
                 ScheduleApplyParameters();
             }
+        }
+    }
+
+    private void SyncSelectedPreampGainStepFromGainDb(float gainDb)
+    {
+        if (!UsesPreampGain || PreampGainSteps.Count == 0)
+        {
+            if (_selectedPreampGainStep != null)
+            {
+                _isSyncingGainStep = true;
+                try { SelectedPreampGainStep = null; }
+                finally { _isSyncingGainStep = false; }
+            }
+            return;
+        }
+
+        var closest = CameraHardwareCapabilities.FindClosestPreampGainStep(PreampGainSteps, gainDb);
+        if (closest != null && !ReferenceEquals(_selectedPreampGainStep, closest))
+        {
+            _isSyncingGainStep = true;
+            try { SelectedPreampGainStep = closest; }
+            finally { _isSyncingGainStep = false; }
         }
     }
 
@@ -1125,6 +1178,7 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
             {
                 _cameraParams = p.Clone();
                 TryUpdateSensorMaxSizeFromDriver();
+                SyncSelectedPreampGainStepFromGainDb(_cameraParams.GainDb);
                 SetIsHardwareRoiAppliedToCamera(_cameraParams.EnableHardwareRoi);
                 OnPropertyChanged(nameof(EnableHardwareRoi));
                 OnPropertyChanged(nameof(RoiOffsetX));
@@ -1191,6 +1245,8 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
                         OnPropertyChanged(nameof(GainDb));
                     }
 
+                    SyncSelectedPreampGainStepFromGainDb(_cameraParams.GainDb);
+
                     if (report.GammaApplied && report.AppliedGamma.HasValue && Math.Abs(_cameraParams.Gamma - report.AppliedGamma.Value) > 0.02f)
                     {
                         _cameraParams.Gamma = report.AppliedGamma.Value;
@@ -1204,6 +1260,10 @@ public sealed partial class JobCameraSettingsViewModel : ObservableObject, IDisp
                         {
                             StatusMessage = $"⚠️ {warn}";
                         }
+                    }
+                    else if (StatusMessage.StartsWith("⚠️", StringComparison.Ordinal))
+                    {
+                        StatusMessage = "✅ Đã áp dụng thông số camera.";
                     }
                 }
             }

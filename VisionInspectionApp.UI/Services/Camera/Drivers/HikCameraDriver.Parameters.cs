@@ -1,6 +1,9 @@
 using MvCamCtrl.NET;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 
 namespace VisionInspectionApp.UI.Services.Camera.Drivers;
@@ -88,12 +91,52 @@ public sealed partial class HikCameraDriver
                 caps.ExposureMaxUs = stExp.fMax;
             }
 
+            GetCurrentCameraPixelFormatInfo(null, out _, out string curPixName, out bool isBayer);
+            caps.ActivePixelFormat = curPixName;
+
+            var preampSteps = ReadPreampGainStepsInternal();
+            bool gainWritable = IsNodeWritable("Gain");
+
             var stGain = new MyCamera.MVCC_FLOATVALUE();
-            if (_camera.MV_CC_GetFloatValue_NET("Gain", ref stGain) == MyCamera.MV_OK && stGain.fMax >= stGain.fMin)
+            bool hasGainFloat = _camera.MV_CC_GetFloatValue_NET("Gain", ref stGain) == MyCamera.MV_OK;
+
+            if (preampSteps.Count > 0 && !gainWritable)
+            {
+                caps.UsesPreampGain = true;
+                caps.PreampGainSteps = preampSteps;
+                caps.HasGainRange = true;
+                caps.GainMinDb = preampSteps[0].GainDb;
+                caps.GainMaxDb = preampSteps[^1].GainDb;
+
+                if (hasGainFloat)
+                {
+                    if (stGain.fCurValue < caps.GainMinDb && Math.Abs(caps.GainMinDb - stGain.fCurValue) <= 0.25f)
+                    {
+                        caps.GainMinDb = stGain.fCurValue;
+                    }
+                    if (stGain.fCurValue > caps.GainMaxDb && Math.Abs(stGain.fCurValue - caps.GainMaxDb) <= 0.25f)
+                    {
+                        caps.GainMaxDb = stGain.fCurValue;
+                    }
+                }
+            }
+            else if (hasGainFloat && stGain.fMax >= stGain.fMin)
             {
                 caps.HasGainRange = true;
                 caps.GainMinDb = stGain.fMin;
                 caps.GainMaxDb = stGain.fMax;
+                if (preampSteps.Count > 0)
+                {
+                    caps.PreampGainSteps = preampSteps;
+                }
+            }
+            else if (preampSteps.Count > 0)
+            {
+                caps.UsesPreampGain = true;
+                caps.PreampGainSteps = preampSteps;
+                caps.HasGainRange = true;
+                caps.GainMinDb = preampSteps[0].GainDb;
+                caps.GainMaxDb = preampSteps[^1].GainDb;
             }
 
             var stGamma = new MyCamera.MVCC_FLOATVALUE();
@@ -103,6 +146,26 @@ public sealed partial class HikCameraDriver
                 caps.GammaMin = stGamma.fMin;
                 caps.GammaMax = stGamma.fMax;
                 caps.IsGammaSupported = true;
+                caps.IsSoftwareGammaFallback = false;
+                caps.IsGammaLockedByBayerPixelFormat = false;
+            }
+            else if (isBayer)
+            {
+                caps.HasGammaRange = true;
+                caps.GammaMin = 0.1f;
+                caps.GammaMax = 4.0f;
+                caps.IsGammaSupported = true;
+                caps.IsSoftwareGammaFallback = true;
+                caps.IsGammaLockedByBayerPixelFormat = true;
+            }
+            else if (!_hardwareGammaApplied)
+            {
+                caps.HasGammaRange = true;
+                caps.GammaMin = 0.1f;
+                caps.GammaMax = 4.0f;
+                caps.IsGammaSupported = true;
+                caps.IsSoftwareGammaFallback = true;
+                caps.IsGammaLockedByBayerPixelFormat = false;
             }
 
             lock (_lock)
@@ -147,11 +210,12 @@ public sealed partial class HikCameraDriver
                     ApplyExposureToCamera(parameters);
                     ApplyGainToCamera(parameters, report);
                     ApplyWhiteBalanceToCamera(parameters);
-                    ApplyGammaToCamera(parameters, report);
                     bool needTriggerWhileStopped = ApplyTriggerModeToCamera(parameters);
                     bool needReverseWhileStopped = ApplyReverseXYToCamera(parameters);
                     ApplyGigEPacketParameters(parameters);
                     ApplyGrabLockedParameters(parameters, needReverseWhileStopped, needTriggerWhileStopped, report);
+                    // Áp Gamma SAU ApplyGrabLockedParameters để PixelFormat mới (RGB8/BGR8/Mono8 vs Bayer) có hiệu lực trước khi bật Gamma ISP
+                    ApplyGammaToCamera(parameters, report);
                 }
                 catch (Exception ex)
                 {
@@ -214,6 +278,118 @@ public sealed partial class HikCameraDriver
         }
     }
 
+    private bool IsNodeWritable(string nodeName)
+    {
+        if (_camera == null) return false;
+        try
+        {
+            var accessMode = MyCamera.MV_XML_AccessMode.AM_Undefined;
+            int ret = _camera.MV_XML_GetNodeAccessMode_NET(nodeName, ref accessMode);
+            if (ret == MyCamera.MV_OK)
+            {
+                return accessMode == MyCamera.MV_XML_AccessMode.AM_RW ||
+                       accessMode == MyCamera.MV_XML_AccessMode.AM_WO;
+            }
+        }
+        catch { }
+
+        return true;
+    }
+
+    private bool IsNodeUnavailable(string nodeName)
+    {
+        if (_camera == null) return false;
+        try
+        {
+            var accessMode = MyCamera.MV_XML_AccessMode.AM_Undefined;
+            int ret = _camera.MV_XML_GetNodeAccessMode_NET(nodeName, ref accessMode);
+            if (ret == MyCamera.MV_OK)
+            {
+                return accessMode == MyCamera.MV_XML_AccessMode.AM_NA ||
+                       accessMode == MyCamera.MV_XML_AccessMode.AM_NI;
+            }
+        }
+        catch { }
+
+        return false;
+    }
+
+    private List<CameraPreampGainStep> ReadPreampGainStepsInternal()
+    {
+        var steps = new List<CameraPreampGainStep>();
+        if (_camera == null) return steps;
+
+        try
+        {
+            var stPreamp = new MyCamera.MVCC_ENUMVALUE();
+            if (_camera.MV_CC_GetEnumValue_NET("PreampGain", ref stPreamp) != MyCamera.MV_OK ||
+                stPreamp.nSupportedNum == 0 ||
+                stPreamp.nSupportValue == null)
+            {
+                return steps;
+            }
+
+            uint count = Math.Min(stPreamp.nSupportedNum, (uint)stPreamp.nSupportValue.Length);
+            var seenValues = new HashSet<uint>();
+            for (uint i = 0; i < count; i++)
+            {
+                uint val = stPreamp.nSupportValue[i];
+                if (!seenValues.Add(val)) continue;
+
+                string symbolic = string.Empty;
+                try
+                {
+                    var entry = new MyCamera.MVCC_ENUMENTRY
+                    {
+                        nValue = val,
+                        chSymbolic = new byte[64],
+                        nReserved = new uint[4]
+                    };
+                    if (_camera.MV_CC_GetEnumEntrySymbolic_NET("PreampGain", ref entry) == MyCamera.MV_OK && entry.chSymbolic != null)
+                    {
+                        symbolic = Encoding.ASCII.GetString(entry.chSymbolic).TrimEnd('\0', ' ');
+                    }
+                }
+                catch { }
+
+                var step = CameraHardwareCapabilities.BuildPreampGainStep(val, symbolic);
+                if (step != null)
+                {
+                    steps.Add(step);
+                }
+            }
+
+            steps.Sort((a, b) => a.Multiplier.CompareTo(b.Multiplier));
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[HikCameraDriver] ReadPreampGainStepsInternal warning: {ex.Message}");
+        }
+
+        return steps;
+    }
+
+    private void GetCurrentCameraPixelFormatInfo(CameraParameters? fallbackParams, out uint pixelCode, out string pixelName, out bool isBayer)
+    {
+        pixelCode = 0;
+        pixelName = fallbackParams?.PixelFormat ?? string.Empty;
+        isBayer = CameraHardwareCapabilities.IsBayerPixelFormatName(pixelName);
+
+        if (_camera == null) return;
+
+        try
+        {
+            var stPix = new MyCamera.MVCC_ENUMVALUE();
+            if (_camera.MV_CC_GetEnumValue_NET("PixelFormat", ref stPix) == MyCamera.MV_OK)
+            {
+                pixelCode = stPix.nCurValue;
+                pixelName = MapUintToPixelFormat(pixelCode);
+                isBayer = CameraHardwareCapabilities.IsBayerPixelFormatCode(pixelCode);
+            }
+        }
+        catch { }
+    }
+
     private void ApplyGainToCamera(CameraParameters parameters, CameraParameterApplyReport report)
     {
         if (_camera == null) return;
@@ -229,7 +405,9 @@ public sealed partial class HikCameraDriver
             report.GainApplied = retAuto == MyCamera.MV_OK;
             if (!report.GainApplied)
             {
-                report.GainMessage = $"Không bật được GainAuto (0x{retAuto:X8})";
+                report.GainMessage = ReadPreampGainStepsInternal().Count > 0
+                    ? $"Camera không hỗ trợ Auto Gain (tắt Auto để chỉnh nấc PreampGain, 0x{retAuto:X8})"
+                    : $"Không bật được GainAuto (0x{retAuto:X8})";
             }
             return;
         }
@@ -251,6 +429,13 @@ public sealed partial class HikCameraDriver
             }
         }
         catch { }
+
+        // Một số dòng cảm biến (vd: MV-CH250-90T* GMAX0505) khóa node float Gain (AM_RO) và dùng Enumeration PreampGain
+        bool gainWritable = IsNodeWritable("Gain");
+        if (!gainWritable && TryApplyPreampGainFallback(parameters.GainDb, report, out _))
+        {
+            return;
+        }
 
         var stGain = new MyCamera.MVCC_FLOATVALUE();
         int retGet = _camera.MV_CC_GetFloatValue_NET("Gain", ref stGain);
@@ -275,9 +460,11 @@ public sealed partial class HikCameraDriver
                     : targetGain;
 
                 report.GainApplied = true;
+                report.GainUsedPreampFallback = false;
                 report.AppliedGainDb = actualGain;
                 lock (_lock)
                 {
+                    _cachedCapabilities.UsesPreampGain = false;
                     _parameters.GainDb = actualGain;
                 }
 
@@ -285,6 +472,11 @@ public sealed partial class HikCameraDriver
                 {
                     report.GainMessage = $"Gain giới hạn theo dải camera [{minDb:F2}..{maxDb:F2}] dB (đã áp {actualGain:F2} dB)";
                 }
+                return;
+            }
+
+            if (TryApplyPreampGainFallback(parameters.GainDb, report, out int preampErr))
+            {
                 return;
             }
 
@@ -296,7 +488,12 @@ public sealed partial class HikCameraDriver
             }
 
             report.GainApplied = false;
-            report.GainMessage = $"Camera từ chối Gain={targetGain:F2} dB (0x{retSet:X8}, fallback 0x{fallbackRet:X8})";
+            report.GainMessage = $"Camera từ chối Gain={targetGain:F2} dB (0x{retSet:X8}, preamp 0x{preampErr:X8}, fallback 0x{fallbackRet:X8})";
+            return;
+        }
+
+        if (TryApplyPreampGainFallback(parameters.GainDb, report, out int preampErrGet))
+        {
             return;
         }
 
@@ -308,7 +505,62 @@ public sealed partial class HikCameraDriver
         }
 
         report.GainApplied = false;
-        report.GainMessage = $"Không đọc/ghi được Gain trên camera (0x{retGet:X8}, fallback 0x{rawRet:X8})";
+        report.GainMessage = $"Không đọc/ghi được Gain trên camera (0x{retGet:X8}, preamp 0x{preampErrGet:X8}, fallback 0x{rawRet:X8})";
+    }
+
+    private bool TryApplyPreampGainFallback(float requestedGainDb, CameraParameterApplyReport report, out int lastError)
+    {
+        lastError = MyCamera.MV_OK;
+        if (_camera == null) return false;
+
+        var steps = ReadPreampGainStepsInternal();
+        if (steps.Count == 0)
+        {
+            return false;
+        }
+
+        var step = CameraHardwareCapabilities.FindClosestPreampGainStep(steps, requestedGainDb);
+        if (step == null)
+        {
+            return false;
+        }
+
+        int ret = _camera.MV_CC_SetEnumValue_NET("PreampGain", step.EnumValue);
+        if (ret != MyCamera.MV_OK && !string.IsNullOrWhiteSpace(step.SymbolicName))
+        {
+            ret = _camera.MV_CC_SetEnumValueByString_NET("PreampGain", step.SymbolicName);
+        }
+
+        if (ret != MyCamera.MV_OK)
+        {
+            lastError = ret;
+            return false;
+        }
+
+        var stGainAfter = new MyCamera.MVCC_FLOATVALUE();
+        float actualGain = _camera.MV_CC_GetFloatValue_NET("Gain", ref stGainAfter) == MyCamera.MV_OK
+            ? stGainAfter.fCurValue
+            : step.GainDb;
+
+        float minDb = Math.Min(steps[0].GainDb, actualGain);
+        float maxDb = Math.Max(steps[^1].GainDb, actualGain);
+
+        lock (_lock)
+        {
+            _cachedCapabilities.UsesPreampGain = true;
+            _cachedCapabilities.PreampGainSteps = steps;
+            _cachedCapabilities.HasGainRange = true;
+            _cachedCapabilities.GainMinDb = minDb;
+            _cachedCapabilities.GainMaxDb = maxDb;
+            _parameters.GainDb = actualGain;
+        }
+
+        report.GainApplied = true;
+        report.GainUsedPreampFallback = true;
+        report.AppliedGainDb = actualGain;
+        report.AppliedPreampGainLabel = step.DisplayLabel;
+        report.GainMessage = null;
+        return true;
     }
 
     private bool TryApplyGainIntFallback(float requestedGain, out float appliedValue, out int lastError)
@@ -389,69 +641,87 @@ public sealed partial class HikCameraDriver
     {
         if (_camera == null) return;
 
-        try
+        GetCurrentCameraPixelFormatInfo(parameters, out _, out string curPixName, out bool isBayer);
+
+        bool gammaUnavailable = IsNodeUnavailable("Gamma") && IsNodeUnavailable("GammaEnable");
+        if (!gammaUnavailable)
         {
-            bool lutEnabled = false;
-            if (_camera.MV_CC_GetBoolValue_NET("LUTEnable", ref lutEnabled) == MyCamera.MV_OK && lutEnabled)
+            try
             {
-                _camera.MV_CC_SetBoolValue_NET("LUTEnable", false);
-            }
-        }
-        catch { }
-
-        int lastErr = MyCamera.MV_OK;
-
-        // Thứ tự 1: Bật GammaEnable -> chọn GammaSelector = "User"
-        _camera.MV_CC_SetBoolValue_NET("GammaEnable", true);
-        int retSel = _camera.MV_CC_SetEnumValueByString_NET("GammaSelector", "User");
-
-        if (TryWriteGammaFloat(parameters.Gamma, out float actualGamma, out float minG, out float maxG, out lastErr))
-        {
-            FinalizeGammaSuccess(parameters.Gamma, actualGamma, minG, maxG, report);
-            return;
-        }
-
-        // Thứ tự 2: Một số firmware yêu cầu GammaSelector = "User" TRƯỚC khi GammaEnable = true
-        retSel = _camera.MV_CC_SetEnumValueByString_NET("GammaSelector", "User");
-        _camera.MV_CC_SetBoolValue_NET("GammaEnable", true);
-
-        if (TryWriteGammaFloat(parameters.Gamma, out actualGamma, out minG, out maxG, out lastErr))
-        {
-            FinalizeGammaSuccess(parameters.Gamma, actualGamma, minG, maxG, report);
-            return;
-        }
-
-        // Thứ tự 3: Nếu chuỗi "User" không khớp tên enum trên firmware, thử từng giá trị hỗ trợ của GammaSelector
-        if (retSel != MyCamera.MV_OK)
-        {
-            var stSel = new MyCamera.MVCC_ENUMVALUE();
-            if (_camera.MV_CC_GetEnumValue_NET("GammaSelector", ref stSel) == MyCamera.MV_OK && stSel.nSupportedNum > 0 && stSel.nSupportValue != null)
-            {
-                uint count = Math.Min(stSel.nSupportedNum, (uint)stSel.nSupportValue.Length);
-                for (uint i = 0; i < count; i++)
+                bool lutEnabled = false;
+                if (_camera.MV_CC_GetBoolValue_NET("LUTEnable", ref lutEnabled) == MyCamera.MV_OK && lutEnabled)
                 {
-                    uint val = stSel.nSupportValue[i];
-                    if (val == stSel.nCurValue) continue;
+                    _camera.MV_CC_SetBoolValue_NET("LUTEnable", false);
+                }
+            }
+            catch { }
 
-                    if (_camera.MV_CC_SetEnumValue_NET("GammaSelector", val) == MyCamera.MV_OK)
+            // Thứ tự 1: Bật GammaEnable -> chọn GammaSelector = "User"
+            _camera.MV_CC_SetBoolValue_NET("GammaEnable", true);
+            int retSel = _camera.MV_CC_SetEnumValueByString_NET("GammaSelector", "User");
+
+            if (TryWriteGammaFloat(parameters.Gamma, out float actualGamma, out float minG, out float maxG, out _))
+            {
+                FinalizeGammaSuccess(parameters.Gamma, actualGamma, minG, maxG, curPixName, report);
+                return;
+            }
+
+            // Thứ tự 2: Một số firmware yêu cầu GammaSelector = "User" TRƯỚC khi GammaEnable = true
+            retSel = _camera.MV_CC_SetEnumValueByString_NET("GammaSelector", "User");
+            _camera.MV_CC_SetBoolValue_NET("GammaEnable", true);
+
+            if (TryWriteGammaFloat(parameters.Gamma, out actualGamma, out minG, out maxG, out _))
+            {
+                FinalizeGammaSuccess(parameters.Gamma, actualGamma, minG, maxG, curPixName, report);
+                return;
+            }
+
+            // Thứ tự 3: Nếu chuỗi "User" không khớp tên enum trên firmware, thử từng giá trị hỗ trợ của GammaSelector
+            if (retSel != MyCamera.MV_OK)
+            {
+                var stSel = new MyCamera.MVCC_ENUMVALUE();
+                if (_camera.MV_CC_GetEnumValue_NET("GammaSelector", ref stSel) == MyCamera.MV_OK && stSel.nSupportedNum > 0 && stSel.nSupportValue != null)
+                {
+                    uint count = Math.Min(stSel.nSupportedNum, (uint)stSel.nSupportValue.Length);
+                    for (uint i = 0; i < count; i++)
                     {
-                        _camera.MV_CC_SetBoolValue_NET("GammaEnable", true);
-                        if (TryWriteGammaFloat(parameters.Gamma, out actualGamma, out minG, out maxG, out lastErr))
+                        uint val = stSel.nSupportValue[i];
+                        if (val == stSel.nCurValue) continue;
+
+                        if (_camera.MV_CC_SetEnumValue_NET("GammaSelector", val) == MyCamera.MV_OK)
                         {
-                            FinalizeGammaSuccess(parameters.Gamma, actualGamma, minG, maxG, report);
-                            return;
+                            _camera.MV_CC_SetBoolValue_NET("GammaEnable", true);
+                            if (TryWriteGammaFloat(parameters.Gamma, out actualGamma, out minG, out maxG, out _))
+                            {
+                                FinalizeGammaSuccess(parameters.Gamma, actualGamma, minG, maxG, curPixName, report);
+                                return;
+                            }
                         }
                     }
                 }
             }
         }
 
+        // Fallback Hybrid (Phương án B): Khi Bayer khóa Gamma ISP trên camera hoặc firmware không hỗ trợ Gamma phần cứng,
+        // tự động chuyển sang Software Gamma LUT 256 mức trong ApplySoftwarePostProcessing để giữ tốc độ Bayer.
+        float clampedSoftwareGamma = CameraHardwareCapabilities.ClampFloatToRange(parameters.Gamma, 0.1f, 4.0f);
         lock (_lock)
         {
-            _cachedCapabilities.IsGammaSupported = false;
+            _hardwareGammaApplied = false;
+            _parameters.Gamma = clampedSoftwareGamma;
+            _cachedCapabilities.HasGammaRange = true;
+            _cachedCapabilities.GammaMin = 0.1f;
+            _cachedCapabilities.GammaMax = 4.0f;
+            _cachedCapabilities.IsGammaSupported = true;
+            _cachedCapabilities.IsSoftwareGammaFallback = true;
+            _cachedCapabilities.IsGammaLockedByBayerPixelFormat = isBayer;
+            _cachedCapabilities.ActivePixelFormat = curPixName;
         }
-        report.GammaApplied = false;
-        report.GammaMessage = $"Camera không hỗ trợ hoặc từ chối Gamma={parameters.Gamma:F2} (0x{lastErr:X8})";
+
+        report.GammaApplied = true;
+        report.GammaUsedSoftwareFallback = true;
+        report.AppliedGamma = clampedSoftwareGamma;
+        report.GammaMessage = null;
     }
 
     private bool TryWriteGammaFloat(float requestedGamma, out float actualGamma, out float minG, out float maxG, out int lastErr)
@@ -490,18 +760,23 @@ public sealed partial class HikCameraDriver
         return true;
     }
 
-    private void FinalizeGammaSuccess(float requestedGamma, float actualGamma, float minG, float maxG, CameraParameterApplyReport report)
+    private void FinalizeGammaSuccess(float requestedGamma, float actualGamma, float minG, float maxG, string activePixelFormat, CameraParameterApplyReport report)
     {
         lock (_lock)
         {
+            _hardwareGammaApplied = true;
             _cachedCapabilities.HasGammaRange = maxG > minG;
             _cachedCapabilities.GammaMin = minG;
             _cachedCapabilities.GammaMax = maxG;
             _cachedCapabilities.IsGammaSupported = true;
+            _cachedCapabilities.IsSoftwareGammaFallback = false;
+            _cachedCapabilities.IsGammaLockedByBayerPixelFormat = false;
+            _cachedCapabilities.ActivePixelFormat = activePixelFormat;
             _parameters.Gamma = actualGamma;
         }
 
         report.GammaApplied = true;
+        report.GammaUsedSoftwareFallback = false;
         report.AppliedGamma = actualGamma;
         float clampedTarget = CameraHardwareCapabilities.ClampFloatToRange(requestedGamma, minG, maxG);
         if (Math.Abs(clampedTarget - requestedGamma) > 0.02f)
@@ -977,10 +1252,24 @@ public sealed partial class HikCameraDriver
                 }
                 else
                 {
-                    var stGainRaw = new MyCamera.MVCC_INTVALUE_EX();
-                    if (_camera.MV_CC_GetIntValueEx_NET("GainRaw", ref stGainRaw) == MyCamera.MV_OK)
+                    var stPreamp = new MyCamera.MVCC_ENUMVALUE();
+                    if (_camera.MV_CC_GetEnumValue_NET("PreampGain", ref stPreamp) == MyCamera.MV_OK)
                     {
-                        p.GainDb = stGainRaw.nCurValue;
+                        var preampSteps = ReadPreampGainStepsInternal();
+                        var matched = preampSteps.FirstOrDefault(s => s.EnumValue == stPreamp.nCurValue)
+                                      ?? CameraHardwareCapabilities.BuildPreampGainStep(stPreamp.nCurValue, null);
+                        if (matched != null)
+                        {
+                            p.GainDb = matched.GainDb;
+                        }
+                    }
+                    else
+                    {
+                        var stGainRaw = new MyCamera.MVCC_INTVALUE_EX();
+                        if (_camera.MV_CC_GetIntValueEx_NET("GainRaw", ref stGainRaw) == MyCamera.MV_OK)
+                        {
+                            p.GainDb = stGainRaw.nCurValue;
+                        }
                     }
                 }
 

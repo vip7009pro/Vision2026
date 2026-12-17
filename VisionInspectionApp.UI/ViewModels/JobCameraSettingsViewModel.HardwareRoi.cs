@@ -1,5 +1,7 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
@@ -502,18 +504,73 @@ public sealed partial class JobCameraSettingsViewModel
         RoiOffsetXStep = newOxStep;
         RoiOffsetYStep = newOyStep;
 
-        if (caps.HasGainRange && caps.GainMaxDb >= caps.GainMinDb)
+        if (caps.UsesPreampGain && caps.PreampGainSteps.Count > 0)
         {
+            bool stepsChanged = PreampGainSteps.Count != caps.PreampGainSteps.Count ||
+                                PreampGainSteps.Where((s, idx) => s.EnumValue != caps.PreampGainSteps[idx].EnumValue).Any();
+            if (stepsChanged)
+            {
+                _isSyncingGainStep = true;
+                try
+                {
+                    PreampGainSteps.Clear();
+                    foreach (var step in caps.PreampGainSteps)
+                    {
+                        PreampGainSteps.Add(step.Clone());
+                    }
+                }
+                finally
+                {
+                    _isSyncingGainStep = false;
+                }
+            }
+
+            UsesPreampGain = true;
             GainMinDb = caps.GainMinDb;
             GainMaxDb = caps.GainMaxDb;
-            GainRangeHintText = $"Dải phần cứng: {caps.GainMinDb:F2} – {caps.GainMaxDb:F2} dB";
+            string stepList = string.Join(", ", caps.PreampGainSteps.Select(s => $"{s.Multiplier.ToString("0.##", CultureInfo.InvariantCulture)}x"));
+            GainRangeHintText = $"PreampGain phần cứng ({caps.GainMinDb:F2} – {caps.GainMaxDb:F2} dB): {stepList}";
+            SyncSelectedPreampGainStepFromGainDb(_cameraParams.GainDb);
         }
         else
         {
-            GainRangeHintText = string.Empty;
+            UsesPreampGain = false;
+            if (PreampGainSteps.Count > 0)
+            {
+                _isSyncingGainStep = true;
+                try
+                {
+                    PreampGainSteps.Clear();
+                    SelectedPreampGainStep = null;
+                }
+                finally
+                {
+                    _isSyncingGainStep = false;
+                }
+            }
+
+            if (caps.HasGainRange && caps.GainMaxDb >= caps.GainMinDb)
+            {
+                GainMinDb = caps.GainMinDb;
+                GainMaxDb = caps.GainMaxDb;
+                GainRangeHintText = $"Dải phần cứng: {caps.GainMinDb:F2} – {caps.GainMaxDb:F2} dB";
+            }
+            else
+            {
+                GainRangeHintText = string.Empty;
+            }
         }
 
-        if (!caps.IsGammaSupported)
+        if (caps.IsSoftwareGammaFallback)
+        {
+            GammaMin = caps.HasGammaRange && caps.GammaMax > caps.GammaMin ? caps.GammaMin : 0.1f;
+            GammaMax = caps.HasGammaRange && caps.GammaMax > caps.GammaMin ? caps.GammaMax : 4.0f;
+            string pf = string.IsNullOrWhiteSpace(caps.ActivePixelFormat) ? "Bayer" : caps.ActivePixelFormat;
+            GammaRangeHintText = caps.IsGammaLockedByBayerPixelFormat
+                ? $"ℹ️ Đang áp Gamma phần mềm (LUT 256) do {pf} khóa Gamma ISP; đổi sang RGB 8 / BGR 8 / Mono 8 để dùng Gamma phần cứng."
+                : "ℹ️ Đang áp Gamma phần mềm (LUT 256) do camera không hỗ trợ Gamma phần cứng.";
+        }
+        else if (!caps.IsGammaSupported)
         {
             GammaRangeHintText = "⚠️ Camera không hỗ trợ Gamma phần cứng";
         }
@@ -521,7 +578,7 @@ public sealed partial class JobCameraSettingsViewModel
         {
             GammaMin = caps.GammaMin;
             GammaMax = caps.GammaMax;
-            GammaRangeHintText = $"Dải phần cứng: {caps.GammaMin:F2} – {caps.GammaMax:F2}";
+            GammaRangeHintText = $"✅ Gamma phần cứng ({caps.GammaMin:F2} – {caps.GammaMax:F2})";
         }
         else
         {

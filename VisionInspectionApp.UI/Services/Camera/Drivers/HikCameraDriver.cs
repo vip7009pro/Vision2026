@@ -462,6 +462,7 @@ public sealed partial class HikCameraDriver : CameraDriverBase
         _isOpened = false;
         _hardwareReverseXApplied = false;
         _hardwareReverseYApplied = false;
+        _hardwareGammaApplied = true;
         lock (_lock)
         {
             _hasCapabilities = false;
@@ -690,14 +691,15 @@ public sealed partial class HikCameraDriver : CameraDriverBase
                             _latestContinuousFrame = null;
 
                             CameraParameters p;
-                            bool hwX, hwY;
+                            bool hwX, hwY, hwGamma;
                             lock (_lock)
                             {
                                 p = _parameters;
                                 hwX = _hardwareReverseXApplied;
                                 hwY = _hardwareReverseYApplied;
+                                hwGamma = _hardwareGammaApplied;
                             }
-                            var processed = ApplySoftwarePostProcessing(freshMat, p, hwX, hwY);
+                            var processed = ApplySoftwarePostProcessing(freshMat, p, hwX, hwY, hwGamma);
                             if (!ReferenceEquals(processed, freshMat))
                             {
                                 freshMat.Dispose();
@@ -761,14 +763,15 @@ public sealed partial class HikCameraDriver : CameraDriverBase
                     if (rawMat != null && !rawMat.IsDisposed && !rawMat.Empty())
                     {
                         CameraParameters p;
-                        bool hwX, hwY;
+                        bool hwX, hwY, hwGamma;
                         lock (_lock)
                         {
                             p = _parameters;
                             hwX = _hardwareReverseXApplied;
                             hwY = _hardwareReverseYApplied;
+                            hwGamma = _hardwareGammaApplied;
                         }
-                        var processed = ApplySoftwarePostProcessing(rawMat, p, hwX, hwY);
+                        var processed = ApplySoftwarePostProcessing(rawMat, p, hwX, hwY, hwGamma);
                         // QUAN TRỌNG: rawMat được quản lý bởi _matPool (Ring Buffer nội bộ của Driver).
                         // Caller của GrabFrameAsync (Snapshot / ToolEditor / ManualInspection) cần sở hữu Mat riêng biệt
                         // để có thể Dispose tự do mà không phá hủy ô nhớ của Ring Buffer.

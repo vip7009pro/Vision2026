@@ -357,7 +357,20 @@
                                         <Slider Grid.Column="0" Minimum="{Binding GainMinDb}" Maximum="{Binding GainMaxDb}" Value="{Binding GainDb}" IsEnabled="{Binding AutoGain, Converter={StaticResource InverseBoolConverter}}" VerticalAlignment="Center" />
                                         <TextBox Grid.Column="1" Text="{Binding GainDb, StringFormat='{}{0:F1}', UpdateSourceTrigger=LostFocus}" KeyDown="OnRoiTextBoxKeyDown" IsEnabled="{Binding AutoGain, Converter={StaticResource InverseBoolConverter}}" Margin="6,0,0,0" Padding="4,2" TextAlignment="Right" />
                                     </Grid>
-                                    <TextBlock Text="{Binding GainRangeHintText}" Visibility="{Binding HasGainRangeHint, Converter={StaticResource BoolToVis}}" FontSize="9.5" Foreground="#888" Margin="0,0,0,4" />
+                                    <Grid Margin="0,2,0,2" Visibility="{Binding UsesPreampGain, Converter={StaticResource BoolToVis}}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="Nấc PreampGain:" FontSize="10" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <ComboBox x:Name="CmbPreampGainStep" Grid.Column="1"
+                                                  ItemsSource="{Binding PreampGainSteps}"
+                                                  SelectedItem="{Binding SelectedPreampGainStep, Mode=TwoWay}"
+                                                  DisplayMemberPath="DisplayLabel"
+                                                  IsEnabled="{Binding AutoGain, Converter={StaticResource InverseBoolConverter}}"
+                                                  FontSize="10.5" Padding="4,2" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding GainRangeHintText}" Visibility="{Binding HasGainRangeHint, Converter={StaticResource BoolToVis}}" TextWrapping="Wrap" FontSize="9.5" Foreground="#888" Margin="0,0,0,4" />
 
                                     <TextBlock Text="Gamma Correction:" FontSize="11" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,2" />
                                     <Grid Margin="0,0,0,2">
@@ -368,7 +381,7 @@
                                         <Slider Grid.Column="0" Minimum="{Binding GammaMin}" Maximum="{Binding GammaMax}" Value="{Binding Gamma}" VerticalAlignment="Center" />
                                         <TextBox Grid.Column="1" Text="{Binding Gamma, StringFormat='{}{0:F2}', UpdateSourceTrigger=LostFocus}" KeyDown="OnRoiTextBoxKeyDown" Margin="6,0,0,0" Padding="4,2" TextAlignment="Right" />
                                     </Grid>
-                                    <TextBlock Text="{Binding GammaRangeHintText}" Visibility="{Binding HasGammaRangeHint, Converter={StaticResource BoolToVis}}" FontSize="9.5" Foreground="#888" Margin="0,0,0,2" />
+                                    <TextBlock Text="{Binding GammaRangeHintText}" Visibility="{Binding HasGammaRangeHint, Converter={StaticResource BoolToVis}}" TextWrapping="Wrap" FontSize="9.5" Foreground="#888" Margin="0,0,0,2" />
                                 </StackPanel>
                             </GroupBox>
 
