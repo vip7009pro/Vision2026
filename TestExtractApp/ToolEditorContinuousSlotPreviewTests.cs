@@ -9,11 +9,13 @@ using System.Windows.Data;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using System.Xml.Linq;
 using OpenCvSharp;
 using VisionInspectionApp.Application;
 using VisionInspectionApp.Models;
 using VisionInspectionApp.UI.Controls;
+using VisionInspectionApp.UI.HMI;
 using VisionInspectionApp.UI.Services;
 using VisionInspectionApp.UI.ViewModels;
 using VisionInspectionApp.UI.Views;
@@ -61,8 +63,9 @@ public static class ToolEditorContinuousSlotPreviewTests
         Test_21_RightSlotPreview_LargeOkSlotFromFile_OriginalQualityReloadsFromSourceFile();
         Test_22_RecentSlotOverlayBuilder_AllTools_NoConfigRois_MeaningfulRedErrorOverlays();
         Test_23_RecentSlotRenderCanvasCheckbox_StaticOkWhileRunning_RealCanvasOnPlcStopAndError();
+        Test_24_ResetQueueInContinuous_AutoFitsAllImagePreviews_And_CtrlHomeShortcut();
 
-        Console.WriteLine("✅ ALL 23 TOOL EDITOR CONTINUOUS SLOT PREVIEW & PIN TESTS PASSED!");
+        Console.WriteLine("✅ ALL 24 TOOL EDITOR CONTINUOUS SLOT PREVIEW & PIN TESTS PASSED!");
         Console.WriteLine("=========================================================\n");
     }
 
@@ -1622,6 +1625,174 @@ public static class ToolEditorContinuousSlotPreviewTests
             "Khi user check lại, preview phải quay về ảnh thật 320px");
         Assert(vm.RecentSlotOverlayItems.Count > 0,
             "Khi user check lại, preview phải quay về dựng overlay thật");
+
+        Console.WriteLine("PASSED");
+    }
+
+    private static void Test_24_ResetQueueInContinuous_AutoFitsAllImagePreviews_And_CtrlHomeShortcut()
+    {
+        Console.Write("--- [24/24] Reset Queue khi chạy liên tục tự Fit View mọi Image Preview & phím tắt Ctrl+Home... ");
+
+        // 1. Kiểm tra XAML KeyBinding Ctrl+Home & ToolTip trên 2 nút Fit View
+        var xamlPath = FindRepoFile("VisionInspectionApp.UI", "Views", "ToolEditorView.xaml");
+        var doc = XDocument.Load(xamlPath);
+        XNamespace xNs = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+        var inputBindings = doc.Descendants().FirstOrDefault(el => el.Name.LocalName == "UserControl.InputBindings");
+        Assert(inputBindings != null, "ToolEditorView.xaml phải có UserControl.InputBindings");
+        var ctrlHomeBinding = inputBindings!.Elements().FirstOrDefault(el =>
+            el.Name.LocalName == "KeyBinding" &&
+            string.Equals((string?)el.Attribute("Key"), "Home", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals((string?)el.Attribute("Modifiers"), "Control", StringComparison.OrdinalIgnoreCase));
+        Assert(ctrlHomeBinding != null, "Phải có <KeyBinding Key='Home' Modifiers='Control' /> trong ToolEditorView.xaml");
+        Assert(((string?)ctrlHomeBinding!.Attribute("Command"))?.Contains("FitAllImagePreviewsCommand", StringComparison.Ordinal) == true,
+            "KeyBinding Ctrl+Home phải trỏ tới FitAllImagePreviewsCommand");
+
+        var btnFitMain = doc.Descendants().FirstOrDefault(el =>
+            el.Name.LocalName == "Button" && string.Equals((string?)el.Attribute(xNs + "Name"), "BtnFitImagePreview", StringComparison.Ordinal));
+        var btnFitSlot = doc.Descendants().FirstOrDefault(el =>
+            el.Name.LocalName == "Button" && string.Equals((string?)el.Attribute(xNs + "Name"), "BtnFitRecentSlotPreview", StringComparison.Ordinal));
+        Assert(btnFitMain != null && ((string?)btnFitMain.Attribute("ToolTip"))?.Contains("Ctrl+Home", StringComparison.OrdinalIgnoreCase) == true,
+            "BtnFitImagePreview phải có ToolTip nhắc phím tắt Ctrl+Home");
+        Assert(btnFitSlot != null && ((string?)btnFitSlot.Attribute("ToolTip"))?.Contains("Ctrl+Home", StringComparison.OrdinalIgnoreCase) == true,
+            "BtnFitRecentSlotPreview phải có ToolTip nhắc phím tắt Ctrl+Home");
+
+        // 2. Kiểm tra HmiShortcutHelper đánh dấu Ctrl+Home là phím tắt hệ thống
+        Assert(HmiShortcutHelper.IsReservedAppShortcut("Ctrl+Home"),
+            "HmiShortcutHelper.IsReservedAppShortcut('Ctrl+Home') phải trả về true");
+
+        // 3. Kiểm tra hành vi ViewModel (Headless)
+        var vm = new ToolEditorViewModel();
+        int mainFitCount = 0;
+        int slotFitCount = 0;
+        vm.RequestAutoFitImagePreview += () => mainFitCount++;
+        vm.RequestAutoFitRecentSlotPreview += () => slotFitCount++;
+
+        // 3a. Khi KHÔNG chạy liên tục: ResetQueueAndCounters không ép Fit View
+        vm.ResetQueueAndCounters();
+        Assert(mainFitCount == 0 && slotFitCount == 0,
+            $"Khi không chạy liên tục, ResetQueueAndCounters không được ép auto-fit (main={mainFitCount}, slot={slotFitCount})");
+
+        // 3b. FitAllImagePreviewsCommand luôn bắn cả 2 sự kiện khi dừng và khi chạy liên tục
+        vm.FitAllImagePreviewsCommand.Execute(null);
+        Assert(mainFitCount == 1 && slotFitCount == 1,
+            $"FitAllImagePreviewsCommand phải bắn cả 2 sự kiện (main={mainFitCount}, slot={slotFitCount})");
+
+        // 3c. Khi đang chạy liên tục: ExecuteResetSessionAndQueueCoreAsync bắn cả 2 sự kiện đúng 1 lần
+        vm.IsRunningFolderFlow = true;
+        mainFitCount = 0;
+        slotFitCount = 0;
+        vm.ExecuteResetSessionAndQueueCoreAsync().GetAwaiter().GetResult();
+        Assert(mainFitCount == 1 && slotFitCount == 1,
+            $"Reset Queue trong chế độ chạy liên tục phải bắn đúng 1 lần cả 2 sự kiện (main={mainFitCount}, slot={slotFitCount})");
+
+        // 3d. Khi đang chạy liên tục + EnableRecentSlotCanvasRendering=false + JobStopPoint=0 -> vẫn bắn cả 2
+        mainFitCount = 0;
+        slotFitCount = 0;
+        vm.EnableRecentSlotCanvasRendering = false;
+        vm.JobStopPoint = 0;
+        vm.ResetQueueAndCounters();
+        Assert(mainFitCount == 1 && slotFitCount == 1,
+            $"Khi tắt Render canvas & JobStopPoint=0, ResetQueueAndCounters lúc chạy liên tục vẫn phải Fit cả 2 preview (main={mainFitCount}, slot={slotFitCount})");
+
+        vm.FitAllImagePreviewsCommand.Execute(null);
+        Assert(mainFitCount == 2 && slotFitCount == 2,
+            $"FitAllImagePreviewsCommand khi chạy liên tục phải bắn cả 2 sự kiện (main={mainFitCount}, slot={slotFitCount})");
+
+        // 4. Kiểm tra trên luồng STA WPF thực tế với 2 ImageViewerControl
+        Exception? staException = null;
+        var staThread = new Thread(() =>
+        {
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            try
+            {
+                void PumpDispatcher(DispatcherPriority priority = DispatcherPriority.Background)
+                {
+                    dispatcher.Invoke(() => { }, priority);
+                }
+
+                var staVm = new ToolEditorViewModel();
+                var viewerMain = new ImageViewerControl();
+                var viewerSlot = new ImageViewerControl();
+                var viewerZeroSize = new ImageViewerControl();
+
+                staVm.RequestAutoFitImagePreview += () => dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => viewerMain.ResetView()));
+                staVm.RequestAutoFitRecentSlotPreview += () => dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => viewerSlot.ResetView()));
+
+                var bmpMain = BitmapSource.Create(800, 600, 96, 96, PixelFormats.Bgr24, null, new byte[800 * 600 * 3], 800 * 3);
+                bmpMain.Freeze();
+                var bmpSlot = BitmapSource.Create(640, 480, 96, 96, PixelFormats.Bgr24, null, new byte[640 * 480 * 3], 640 * 3);
+                bmpSlot.Freeze();
+
+                viewerMain.ImageSource = bmpMain;
+                viewerSlot.ImageSource = bmpSlot;
+                viewerZeroSize.ImageSource = bmpSlot;
+
+                viewerMain.Measure(new System.Windows.Size(600, 400));
+                viewerMain.Arrange(new System.Windows.Rect(0, 0, 600, 400));
+                viewerMain.UpdateLayout();
+
+                viewerSlot.Measure(new System.Windows.Size(600, 400));
+                viewerSlot.Arrange(new System.Windows.Rect(0, 0, 600, 400));
+                viewerSlot.UpdateLayout();
+
+                viewerMain.ResetView();
+                viewerSlot.ResetView();
+                double defaultScaleMain = viewerMain.ViewportMatrix.M11;
+                double defaultScaleSlot = viewerSlot.ViewportMatrix.M11;
+                Assert(defaultScaleMain > 0 && defaultScaleSlot > 0, "Scale mặc định phải dương");
+
+                // Zoom cả 2 viewer lên > 1.5x rồi nhấn FitAllImagePreviewsCommand (Ctrl+Home)
+                viewerMain.ZoomIn(2.0);
+                viewerSlot.ZoomIn(2.0);
+                Assert(viewerMain.ViewportMatrix.M11 > defaultScaleMain * 1.5, "Viewer chính phải đang phóng to");
+                Assert(viewerSlot.ViewportMatrix.M11 > defaultScaleSlot * 1.5, "Viewer nấc phải đang phóng to");
+
+                staVm.FitAllImagePreviewsCommand.Execute(null);
+                PumpDispatcher();
+
+                Assert(Math.Abs(viewerMain.ViewportMatrix.M11 - defaultScaleMain) < 1e-3,
+                    $"FitAllImagePreviews phải đưa viewer chính về scale mặc định ({defaultScaleMain:F4}), thực tế {viewerMain.ViewportMatrix.M11:F4}");
+                Assert(Math.Abs(viewerSlot.ViewportMatrix.M11 - defaultScaleSlot) < 1e-3,
+                    $"FitAllImagePreviews phải đưa viewer nấc về scale mặc định ({defaultScaleSlot:F4}), thực tế {viewerSlot.ViewportMatrix.M11:F4}");
+
+                // Zoom cả 2 viewer lại, bật chế độ chạy liên tục + tắt Render canvas và gọi ResetQueueAndCounters()
+                viewerMain.ZoomIn(2.0);
+                viewerSlot.ZoomIn(2.0);
+                staVm.IsRunningFolderFlow = true;
+                staVm.EnableRecentSlotCanvasRendering = false;
+                staVm.ResetQueueAndCounters();
+                PumpDispatcher();
+
+                Assert(Math.Abs(viewerMain.ViewportMatrix.M11 - defaultScaleMain) < 1e-3,
+                    $"ResetQueueAndCounters khi chạy liên tục phải đưa viewer chính về scale mặc định ({defaultScaleMain:F4}), thực tế {viewerMain.ViewportMatrix.M11:F4}");
+                Assert(Math.Abs(viewerSlot.ViewportMatrix.M11 - defaultScaleSlot) < 1e-3,
+                    $"ResetQueueAndCounters khi chạy liên tục phải đưa viewer nấc về scale mặc định ({defaultScaleSlot:F4}), thực tế {viewerSlot.ViewportMatrix.M11:F4}");
+
+                // Kiểm tra viewer kích thước 0x0 có ImageSource != null không bị vòng lặp Render vô hạn
+                viewerZeroSize.ResetView();
+                PumpDispatcher(DispatcherPriority.Render);
+                PumpDispatcher(DispatcherPriority.ContextIdle);
+                Assert(viewerZeroSize.ViewportMatrix.IsIdentity,
+                    "Viewer kích thước 0x0 sau ResetView không được treo và phải giữ Matrix.Identity");
+            }
+            catch (Exception ex)
+            {
+                staException = ex;
+            }
+            finally
+            {
+                dispatcher.InvokeShutdown();
+            }
+        });
+        staThread.SetApartmentState(ApartmentState.STA);
+        staThread.Start();
+        staThread.Join();
+
+        if (staException != null)
+        {
+            throw new Exception($"STA WPF test lỗi: {staException.Message}", staException);
+        }
 
         Console.WriteLine("PASSED");
     }

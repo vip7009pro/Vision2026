@@ -433,11 +433,19 @@ public partial class ImageViewerControl : UserControl
         c.Dispatcher.BeginInvoke(new Action(c.RedrawOverlays), System.Windows.Threading.DispatcherPriority.Render);
     }
 
+    private bool _pendingResetViewRetry;
+
     public void ResetView()
+    {
+        ResetViewCore(allowDefer: true);
+    }
+
+    private void ResetViewCore(bool allowDefer)
     {
         _panning = false;
         if (ImageSource is not BitmapSource bmp || bmp.PixelWidth <= 0 || bmp.PixelHeight <= 0)
         {
+            _hasFirstFit = false;
             _transform.Matrix = Matrix.Identity;
             UpdateInfoText();
             return;
@@ -453,7 +461,18 @@ public partial class ImageViewerControl : UserControl
 
         if (containerW <= 0 || containerH <= 0)
         {
-            Dispatcher.BeginInvoke(new Action(ResetView), System.Windows.Threading.DispatcherPriority.Render);
+            _hasFirstFit = false;
+            _transform.Matrix = Matrix.Identity;
+            UpdateInfoText();
+            if (allowDefer && IsLoaded && IsVisible && !_pendingResetViewRetry)
+            {
+                _pendingResetViewRetry = true;
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _pendingResetViewRetry = false;
+                    ResetViewCore(allowDefer: false);
+                }), System.Windows.Threading.DispatcherPriority.Render);
+            }
             return;
         }
 
@@ -463,6 +482,7 @@ public partial class ImageViewerControl : UserControl
 
         if (imgW <= 0 || imgH <= 0)
         {
+            _hasFirstFit = false;
             _transform.Matrix = Matrix.Identity;
             UpdateInfoText();
             return;
@@ -476,6 +496,8 @@ public partial class ImageViewerControl : UserControl
 
         var tx = (containerW - imgW * scale) / 2.0;
         var ty = (containerH - imgH * scale) / 2.0;
+
+        _hasFirstFit = true;
 
         var m = Matrix.Identity;
         m.Scale(scale, scale);

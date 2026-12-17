@@ -100,6 +100,7 @@
         <KeyBinding Key="Z" Modifiers="Control+Shift" Command="{Binding RedoCommand}" />
         <KeyBinding Key="Delete" Command="{Binding DeleteSelectionCommand}" />
         <KeyBinding Key="R" Modifiers="Control" Command="{Binding ToggleToolOrientationCommand}" />
+        <KeyBinding Key="Home" Modifiers="Control" Command="{Binding FitAllImagePreviewsCommand}" />
         <KeyBinding Key="F4" Modifiers="Control" Command="{Binding DataContext.CloseJobCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" />
     </UserControl.InputBindings>
 
@@ -5727,7 +5728,7 @@
                                 <CheckBox Content="Show ROI" IsChecked="{Binding ShowRoisInSelectedPreview, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,10,0" VerticalAlignment="Center" />
                                 <CheckBox Content="Ảnh gốc" IsChecked="{Binding IsOriginalQualityPreview, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,10,0" FontWeight="SemiBold" VerticalAlignment="Center" ToolTip="Chuyển đổi giữa Preview nguyên gốc (100% độ phân giải, sắc nét khi zoom) và Preview giảm chất lượng (tối ưu hiệu năng, mượt mà)" />
                                 <ToggleButton Content="🖐️ Pan PDF" IsChecked="{Binding ImageSource_PdfIsPanDragEnabled, Mode=TwoWay}" Visibility="{Binding ImageSource_IsPdf, Converter={StaticResource BoolToVis}}" Margin="0,0,10,0" Padding="6,1" Height="24" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" ToolTip="Kéo chuột trực tiếp trên Canvas xem trước để Pan vùng hiển thị PDF (Esc để hủy)" VerticalAlignment="Center" />
-                                <Button Content="🎯 Fit View" Height="24" Padding="8,0" Click="BtnFitImagePreview_Click" Background="{DynamicResource ButtonBackgroundBrush}" Foreground="{DynamicResource TextBrush}" BorderBrush="{DynamicResource DarkBorderBrush}" FontWeight="SemiBold" ToolTip="Tự động cân chỉnh (Auto Fit) ảnh vừa vặn toàn bộ với khung Preview" VerticalAlignment="Center" />
+                                <Button x:Name="BtnFitImagePreview" Content="🎯 Fit View" Height="24" Padding="8,0" Click="BtnFitImagePreview_Click" Background="{DynamicResource ButtonBackgroundBrush}" Foreground="{DynamicResource TextBrush}" BorderBrush="{DynamicResource DarkBorderBrush}" FontWeight="SemiBold" ToolTip="Tự động cân chỉnh (Auto Fit) ảnh vừa vặn toàn bộ với khung Preview (Ctrl+Home: Fit tất cả ảnh preview)" VerticalAlignment="Center" />
                             </StackPanel>
                         </Grid>
 
@@ -6555,7 +6556,7 @@
                                         Background="{DynamicResource ButtonBackgroundBrush}"
                                         Foreground="{DynamicResource TextBrush}"
                                         BorderBrush="{DynamicResource DarkBorderBrush}"
-                                        ToolTip="Tự động cân chỉnh (Auto Fit) ảnh vừa vặn khung preview nấc"
+                                        ToolTip="Tự động cân chỉnh (Auto Fit) ảnh vừa vặn khung preview nấc (Ctrl+Home: Fit tất cả ảnh preview)"
                                         VerticalAlignment="Center" />
                             </WrapPanel>
                         </StackPanel>

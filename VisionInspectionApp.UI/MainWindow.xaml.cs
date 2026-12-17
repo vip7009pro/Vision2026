@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using VisionInspectionApp.UI.ViewModels;
 
 namespace VisionInspectionApp.UI;
@@ -48,6 +50,29 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Phím tắt Ctrl + Home: Fit View tất cả các ảnh Preview về mặc định
+        if (!e.Handled &&
+            HMI.HmiShortcutHelper.NormalizeModifiers(e.KeyboardDevice.Modifiers) == ModifierKeys.Control &&
+            HMI.HmiShortcutHelper.ResolveActualKey(e) == Key.Home &&
+            !HMI.HmiShortcutHelper.IsTextInputFocused(Keyboard.FocusedElement as DependencyObject))
+        {
+            if (DataContext is MainWindowViewModel fitVm && fitVm.SelectedTabIndex == 0 && fitVm.ToolEditor != null)
+            {
+                if (!e.IsRepeat)
+                {
+                    fitVm.ToolEditor.FitAllImagePreviews();
+                }
+                e.Handled = true;
+                return;
+            }
+
+            if (!e.IsRepeat && ResetAllVisibleImageViewers(this))
+            {
+                e.Handled = true;
+                return;
+            }
+        }
+
         // Phím tắt Ctrl + F4: Đóng Job đang mở
         if (e.KeyboardDevice.Modifiers == ModifierKeys.Control && e.Key == Key.F4)
         {
@@ -73,6 +98,30 @@ public partial class MainWindow : Window
                 return;
             }
         }
+    }
+
+    private static bool ResetAllVisibleImageViewers(DependencyObject root)
+    {
+        bool anyReset = false;
+        var stack = new Stack<DependencyObject>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            if (current is Controls.ImageViewerControl viewer && viewer.IsVisible)
+            {
+                viewer.ResetView();
+                anyReset = true;
+            }
+
+            int childCount = VisualTreeHelper.GetChildrenCount(current);
+            for (int i = 0; i < childCount; i++)
+            {
+                stack.Push(VisualTreeHelper.GetChild(current, i));
+            }
+        }
+
+        return anyReset;
     }
 
     private static bool IsTabNavigationKeyGesture(KeyEventArgs e)

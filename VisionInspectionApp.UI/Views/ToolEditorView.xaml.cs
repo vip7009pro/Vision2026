@@ -117,6 +117,21 @@ public partial class ToolEditorView : UserControl
             }
         }
 
+        // Phím tắt Ctrl + Home: Fit View tất cả các ảnh Preview về mặc định
+        if (!e.Handled &&
+            HmiShortcutHelper.NormalizeModifiers(e.KeyboardDevice.Modifiers) == ModifierKeys.Control &&
+            HmiShortcutHelper.ResolveActualKey(e) == Key.Home &&
+            !HmiShortcutHelper.IsTextInputFocused(Keyboard.FocusedElement as DependencyObject) &&
+            DataContext is ToolEditorViewModel fitPreviewVm)
+        {
+            if (!e.IsRepeat)
+            {
+                fitPreviewVm.FitAllImagePreviews();
+            }
+            e.Handled = true;
+            return;
+        }
+
         if (e.KeyboardDevice.Modifiers == ModifierKeys.Control &&
             e.Key == Key.A &&
             Keyboard.FocusedElement is not TextBoxBase &&
@@ -386,9 +401,13 @@ public partial class ToolEditorView : UserControl
             && _fitOnNextPreviewImageUntil != DateTime.MinValue)
         {
             bool inWindow = DateTime.UtcNow <= _fitOnNextPreviewImageUntil;
-            _fitOnNextPreviewImageUntil = DateTime.MinValue;
-            if (inWindow)
+            if (!inWindow)
             {
+                _fitOnNextPreviewImageUntil = DateTime.MinValue;
+            }
+            else if (_subscribedVm?.SelectedNodePreviewImage != null)
+            {
+                _fitOnNextPreviewImageUntil = DateTime.MinValue;
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => PreviewImageViewer?.ResetView());
             }
         }
@@ -396,9 +415,13 @@ public partial class ToolEditorView : UserControl
             && _fitOnNextRecentSlotPreviewUntil != DateTime.MinValue)
         {
             bool inWindow = DateTime.UtcNow <= _fitOnNextRecentSlotPreviewUntil;
-            _fitOnNextRecentSlotPreviewUntil = DateTime.MinValue;
-            if (inWindow)
+            if (!inWindow)
             {
+                _fitOnNextRecentSlotPreviewUntil = DateTime.MinValue;
+            }
+            else if (_subscribedVm?.RecentSlotPreviewImage != null)
+            {
+                _fitOnNextRecentSlotPreviewUntil = DateTime.MinValue;
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => RecentSlotPreviewViewer?.ResetView());
             }
         }

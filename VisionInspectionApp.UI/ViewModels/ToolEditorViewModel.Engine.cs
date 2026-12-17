@@ -3228,6 +3228,17 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public event Action? RequestAutoFitImagePreview;
 
+        /// <summary>
+        /// Fit View tất cả các khung Image Preview trong Tab Tool Editor về mặc định
+        /// (Preview chính và Preview nấc thanh 20 nấc).
+        /// </summary>
+        [RelayCommand]
+        public void FitAllImagePreviews()
+        {
+            RequestAutoFitImagePreview?.Invoke();
+            RequestAutoFitRecentSlotPreview?.Invoke();
+        }
+
         [ObservableProperty]
         private string _instantaneousSpeedText = "0.0";
 
@@ -4856,7 +4867,8 @@ namespace VisionInspectionApp.UI.ViewModels
             UpdateQueueVisuals();
             if (IsRunningContinuous)
             {
-                SelectJobStopPointSlotForContinuousPreview(autoFit: true);
+                SelectJobStopPointSlotForContinuousPreview(autoFit: false);
+                FitAllImagePreviews();
             }
             UpdateContinuousStats();
         }

@@ -859,7 +859,14 @@ public sealed partial class ToolEditorViewModel
     {
         if (ShouldShowStaticOkOnRecentSlotPreview())
         {
-            DispatchSlotPreviewUiUpdate(() => ApplyRecentSlotStaticOkOverride(selectedSlotIndex));
+            DispatchSlotPreviewUiUpdate(() =>
+            {
+                ApplyRecentSlotStaticOkOverride(selectedSlotIndex);
+                if (autoFit)
+                {
+                    RequestAutoFitRecentSlotPreview?.Invoke();
+                }
+            });
             return;
         }
 
@@ -893,7 +900,14 @@ public sealed partial class ToolEditorViewModel
             {
                 Interlocked.Exchange(ref _isSlotPreviewLoadInFlight, 0);
             }
-            DispatchSlotPreviewUiUpdate(() => ApplyRecentSlotStaticOkOverride(selectedSlotIndex));
+            DispatchSlotPreviewUiUpdate(() =>
+            {
+                ApplyRecentSlotStaticOkOverride(selectedSlotIndex);
+                if (autoFit)
+                {
+                    RequestAutoFitRecentSlotPreview?.Invoke();
+                }
+            });
             return;
         }
 
@@ -919,6 +933,10 @@ public sealed partial class ToolEditorViewModel
                 RecentSlotOverlayItems = new List<OverlayItem>();
                 UpdateRecentSlotPreviewHeader(null, selectedSlotIndex, resolvedSlotIndex, isPinnedNg: false);
                 SyncDisplayedRecentSlotDetails(null, selectedSlotIndex, resolvedSlotIndex, IsPinnedRecentSlot);
+                if (autoFit)
+                {
+                    RequestAutoFitRecentSlotPreview?.Invoke();
+                }
             });
             return;
         }

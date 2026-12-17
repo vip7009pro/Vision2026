@@ -19,7 +19,7 @@ public static class HmiShortcutHelper
         "F1", "F2", "F3", "F4", "F5", "F6",
         "Ctrl+N", "Ctrl+O", "Ctrl+S", "Ctrl+F1", "Ctrl+F4",
         "Ctrl+C", "Ctrl+V", "Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z",
-        "Ctrl+A", "Ctrl+R", "Delete"
+        "Ctrl+A", "Ctrl+R", "Ctrl+Home", "Delete"
     };
 
     public static Key ResolveActualKey(KeyEventArgs e)
