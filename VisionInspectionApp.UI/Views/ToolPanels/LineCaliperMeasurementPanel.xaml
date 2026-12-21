@@ -1,0 +1,562 @@
+<UserControl x:Class="VisionInspectionApp.UI.Views.ToolPanels.LineCaliperMeasurementPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:controls="clr-namespace:VisionInspectionApp.UI.Controls"
+             xmlns:views="clr-namespace:VisionInspectionApp.UI.Views"
+             xmlns:models="clr-namespace:VisionInspectionApp.Models;assembly=VisionInspectionApp.Models"
+             xmlns:converters="clr-namespace:VisionInspectionApp.UI.Converters"
+             mc:Ignorable="d">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/VisionInspectionApp.UI;component/Views/ToolPanels/ToolPanelResources.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <StackPanel>
+                            <StackPanel Visibility="{Binding IsLineNode, Converter={StaticResource BoolToVis}}">
+                                <Border Background="{DynamicResource BorderBrush}" Padding="3,1" Margin="0,3,0,0">
+                                    <TextBlock Text="Line Params" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" />
+                                </Border>
+
+                                <CheckBox Content="Preview" IsChecked="{Binding LinePreviewEnabled, UpdateSourceTrigger=LostFocus}" Margin="0,0,0,6" Foreground="{DynamicResource TextBrush}" />
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="4" Margin="0,0,0,6">
+                                    <Image Source="{Binding LinePreviewImage}" Stretch="Uniform" Height="120" />
+                                </Border>
+
+                                <StackPanel Margin="0,0,0,2">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                        <TextBlock Text="Canny Thresh 1" Width="100" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="{Binding Line_Canny1}" Width="40" Foreground="{DynamicResource TextBrush}" />
+                                    </StackPanel>
+                                    <Slider Minimum="0" Maximum="255" Value="{Binding Line_Canny1, UpdateSourceTrigger=LostFocus}" IsSnapToTickEnabled="True" TickFrequency="1" />
+                                </StackPanel>
+
+                                <StackPanel Margin="0,0,0,2">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                        <TextBlock Text="Canny Thresh 2" Width="100" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="{Binding Line_Canny2}" Width="40" Foreground="{DynamicResource TextBrush}" />
+                                    </StackPanel>
+                                    <Slider Minimum="0" Maximum="255" Value="{Binding Line_Canny2, UpdateSourceTrigger=LostFocus}" IsSnapToTickEnabled="True" TickFrequency="1" />
+                                </StackPanel>
+
+                                <StackPanel Margin="0,0,0,2">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                        <TextBlock Text="Hough Thresh" Width="100" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="{Binding Line_HoughThreshold}" Width="40" Foreground="{DynamicResource TextBrush}" />
+                                    </StackPanel>
+                                    <Slider Minimum="1" Maximum="200" Value="{Binding Line_HoughThreshold, UpdateSourceTrigger=LostFocus}" IsSnapToTickEnabled="True" TickFrequency="1" />
+                                </StackPanel>
+
+                                <StackPanel Margin="0,0,0,2">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                        <TextBlock Text="Min Line Length" Width="100" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="{Binding Line_MinLineLength}" Width="40" Foreground="{DynamicResource TextBrush}" />
+                                    </StackPanel>
+                                    <Slider Minimum="1" Maximum="400" Value="{Binding Line_MinLineLength, UpdateSourceTrigger=LostFocus}" IsSnapToTickEnabled="True" TickFrequency="1" />
+                                </StackPanel>
+
+                                <StackPanel Margin="0,0,0,6">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                        <TextBlock Text="Max Line Gap" Width="100" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="{Binding Line_MaxLineGap}" Width="40" Foreground="{DynamicResource TextBrush}" />
+                                    </StackPanel>
+                                    <Slider Minimum="0" Maximum="100" Value="{Binding Line_MaxLineGap, UpdateSourceTrigger=LostFocus}" IsSnapToTickEnabled="True" TickFrequency="1" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding IsCaliperNode, Converter={StaticResource BoolToVis}}">
+                                <Border Background="{DynamicResource BorderBrush}" Padding="3,1" Margin="0,3,0,0">
+                                    <TextBlock Text="Caliper Params" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" />
+                                </Border>
+
+                                <!-- Caliper Unified ROI Control -->
+                                <Border Background="{DynamicResource PanelAltBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="4,3">
+                                    <Button Content="🎯 Chọn Khung Caliper ROI" 
+                                            Click="BtnCaliperRoi_Click"
+                                            Height="25" Margin="0" FontSize="11" FontWeight="SemiBold"
+                                            Foreground="#00E5FF" Background="{DynamicResource ButtonBackgroundBrush}"
+                                            ToolTip="Khung Caliper ROI Hợp Nhất chuẩn công nghiệp: Kéo cạnh quét để chỉnh Strip Length, kéo cạnh biên để chỉnh chiều dài biên" />
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Ori" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}" ToolTip="Hướng quét: Vertical (Dọc) hoặc Horizontal (Ngang) [Ctrl+R]"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableCaliperOrientations}" SelectedItem="{Binding Caliper_Orientation, UpdateSourceTrigger=LostFocus}" ToolTip="Chuyển qua lại Vertical và Horizontal (Ctrl+R)" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Pol" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableEdgePolarities}" SelectedItem="{Binding Caliper_Polarity, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Strips" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding Caliper_StripCount, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Width" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding Caliper_StripWidth, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Length" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding Caliper_StripLength, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="MinStr" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding Caliper_MinEdgeStrength, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                    <TextBlock Text="Found" Width="60" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Caliper_LastRunFound, TargetNullValue='-'}" Width="80" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <TextBlock Text="Avg" Width="60" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Caliper_LastRunAvgStrength, TargetNullValue='-'}" Width="80" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding IsAnyDistanceNode, Converter={StaticResource BoolToVis}}">
+                                <Border Background="{DynamicResource BorderBrush}" Padding="3,1" Margin="0,3,0,0">
+                                    <TextBlock Text="Distance Spec" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" />
+                                </Border>
+
+                                <StackPanel Visibility="{Binding IsDistanceNode, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Inputs" FontWeight="SemiBold" Margin="0,0,0,6" />
+
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="A" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableDistanceRefNames}" SelectedItem="{Binding Distance_PointA, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="B" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableDistanceRefNames}" SelectedItem="{Binding Distance_PointB, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                </StackPanel>
+
+                                <StackPanel Visibility="{Binding IsLineLineDistanceNode, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Inputs" FontWeight="SemiBold" Margin="0,0,0,6" />
+
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Mode" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableLineLineDistanceModes}" SelectedItem="{Binding LineLineDistance_Mode}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="A" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableLineNames}" SelectedItem="{Binding LineLineDistance_LineA}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="B" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableLineNames}" SelectedItem="{Binding LineLineDistance_LineB}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                </StackPanel>
+
+                                <StackPanel Visibility="{Binding IsPointLineDistanceNode, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Inputs" FontWeight="SemiBold" Margin="0,0,0,6" />
+
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Mode" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailablePointLineDistanceModes}" SelectedItem="{Binding PointLineDistance_Mode, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="P" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailablePointNames}" SelectedItem="{Binding PointLineDistance_Point, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="L" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableLineNames}" SelectedItem="{Binding PointLineDistance_Line}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                </StackPanel>
+
+                                 <StackPanel Visibility="{Binding IsSegmentLineDistanceNode, Converter={StaticResource BoolToVis}}">
+                                     <TextBlock Text="Inputs" FontWeight="SemiBold" Margin="0,0,0,6" />
+
+                                     <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                     <Grid>
+                                         <Grid.ColumnDefinitions>
+                                             <ColumnDefinition Width="120" />
+                                             <ColumnDefinition Width="*" />
+                                         </Grid.ColumnDefinitions>
+                                         <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                             <TextBlock Text="Mode" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                         </Border>
+                                         <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                             <ComboBox ItemsSource="{Binding AvailableSegmentLineDistanceModes}" SelectedItem="{Binding SegmentLineDistance_Mode}" Margin="2,1" FontSize="11" />
+                                         </Border>
+                                     </Grid>
+                                 </Border>
+
+                                     <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                     <Grid>
+                                         <Grid.ColumnDefinitions>
+                                             <ColumnDefinition Width="120" />
+                                             <ColumnDefinition Width="*" />
+                                         </Grid.ColumnDefinitions>
+                                         <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                             <TextBlock Text="Extension" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                         </Border>
+                                         <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                             <ComboBox ItemsSource="{Binding AvailableSegmentLineExtensionModes}" SelectedItem="{Binding SegmentLineDistance_ExtensionMode}" Margin="2,1" FontSize="11" />
+                                         </Border>
+                                     </Grid>
+                                 </Border>
+
+                                     <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                     <Grid>
+                                         <Grid.ColumnDefinitions>
+                                             <ColumnDefinition Width="120" />
+                                             <ColumnDefinition Width="*" />
+                                         </Grid.ColumnDefinitions>
+                                         <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                             <TextBlock Text="Segment (A)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                         </Border>
+                                         <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                             <ComboBox ItemsSource="{Binding AvailableLineNames}" SelectedItem="{Binding SegmentLineDistance_LineA}" Margin="2,1" FontSize="11" />
+                                         </Border>
+                                     </Grid>
+                                 </Border>
+                                     <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                     <Grid>
+                                         <Grid.ColumnDefinitions>
+                                             <ColumnDefinition Width="120" />
+                                             <ColumnDefinition Width="*" />
+                                         </Grid.ColumnDefinitions>
+                                         <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                             <TextBlock Text="Infinite Line (B)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                         </Border>
+                                         <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                             <ComboBox ItemsSource="{Binding AvailableLineNames}" SelectedItem="{Binding SegmentLineDistance_LineB}" Margin="2,1" FontSize="11" />
+                                         </Border>
+                                     </Grid>
+                                 </Border>
+                                 </StackPanel>
+
+                                <StackPanel Visibility="{Binding IsAngleNode, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Inputs" FontWeight="SemiBold" Margin="0,0,0,6" />
+
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="A" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableLineNames}" SelectedItem="{Binding Angle_LineA}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="B" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableLineNames}" SelectedItem="{Binding Angle_LineB}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                </StackPanel>
+
+                                <StackPanel Visibility="{Binding IsEdgePairNode, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Inputs" FontWeight="SemiBold" Margin="0,0,0,6" />
+
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                        <TextBlock Text="A" Width="60" VerticalAlignment="Center" />
+                                        <TextBlock Text="Ref A" Width="60" VerticalAlignment="Center" />
+                                        <ComboBox Width="160" ItemsSource="{Binding AvailableLineNames}" SelectedItem="{Binding EdgePair_RefA}" />
+                                    </StackPanel>
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Ref B" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableLineNames}" SelectedItem="{Binding EdgePair_RefB}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                </StackPanel>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Nominal" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding Distance_Nominal, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" ToolTip="Kích thước danh định (Nominal) dùng cho Spec/Tolerance khi đo kiểm. Muốn hiệu chuẩn Calib theo số đo thực tế, hãy nhập vào ô 'Đo thực tế (mm)' nằm cạnh nút Đặt Hệ Số Calib - ô đó là field riêng, không ghi đè giá trị Nominal này." />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Tolerance+" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding Distance_TolPlus, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Tolerance-" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding Distance_TolMinus, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                    <TextBlock Text="Value" Width="60" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding SelectedRunValue, TargetNullValue='-'}" Width="80" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <TextBlock Text="Pass" Width="60" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding SelectedRunPass, TargetNullValue='-'}" Width="80" />
+                                </StackPanel>
+
+                                <Grid Margin="0,4,0,2"
+                                      Visibility="{Binding IsDistanceCalibratableNode, Converter={StaticResource BoolToVis}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Task 376: Ô nhập SỐ ĐO THỰC TẾ (mm) - field riêng, tách khỏi ô Nominal (Spec) -->
+                                    <TextBlock Grid.Column="0" Text="Đo thực tế (mm)" VerticalAlignment="Center" Margin="0,0,4,0"
+                                               FontSize="11" Foreground="{DynamicResource TextBrush}"
+                                               ToolTip="Nhập kết quả đo THỰC TẾ (mm) của cữ mẫu/chi tiết chuẩn (đo bằng thước hoặc dụng cụ ngoài). Đây là field riêng, KHÔNG ghi đè ô Nominal (Spec) nên Spec/Tolerance của công cụ vẫn giữ nguyên." />
+                                    <TextBox Grid.Column="1" Width="52" FontSize="11" Margin="0,0,6,0"
+                                             VerticalContentAlignment="Center"
+                                             Text="{Binding CalibActualMmText, UpdateSourceTrigger=PropertyChanged}"
+                                             ToolTip="Số đo thực tế (mm) dùng riêng cho hiệu chuẩn Calib. Ví dụ: 50.02 hoặc 50,02. Để trống thì hệ số Calib sẽ được tính theo ô Nominal (Spec)." />
+                                    <Button Grid.Column="2" Content="🎯 Đặt Hệ Số Calib"
+                                            Command="{Binding SetAsCalibFactorCommand}"
+                                            Padding="4,4" FontSize="11" FontWeight="Bold" Cursor="Hand"
+                                            Background="#1B5E20" Foreground="White"
+                                            ToolTip="Đặt làm Hệ Số Calib (Set as Calib Factor): Lấy kết quả đo pixel của công cụ chia cho SỐ ĐO THỰC TẾ (mm) ở ô bên trái để tính tỉ lệ pixel/mm và lưu vào cấu hình Job. Nếu để trống ô đó sẽ dùng ô Nominal (Spec)." />
+                                </Grid>
+
+                                <TextBlock Text="{Binding CalibActualMmHint}"
+                                           Visibility="{Binding HasCalibActualMm, Converter={StaticResource BoolToVis}}"
+                                           FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
+                                           TextWrapping="Wrap" Margin="0,0,0,4" />
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding IsConditionNode, Converter={StaticResource BoolToVis}}">
+                                <Border Background="{DynamicResource BorderBrush}" Padding="3,1" Margin="0,3,0,0">
+                                    <TextBlock Text="Condition Params" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" />
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Inputs" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding Condition_InputCount, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <TextBlock Text="Expression" Margin="0,0,0,2" />
+                                <TextBox Text="{Binding Condition_Expression, UpdateSourceTrigger=LostFocus}"
+                                         controls:IntellisenseBehavior.Enable="True"
+                                         AcceptsReturn="True"
+                                         Height="80"
+                                         TextWrapping="Wrap"
+                                         ToolTip="Ví dụ số: Caliper1 &gt; 10 &amp;&amp; Origin.Pass&#x0a;Ví dụ chữ: QR1.Text == &quot;ABC123&quot; || QR1.Text == &quot;LOT-01&quot;&#x0a;Biến trong Condition lấy theo đúng tên tool: Origin, Caliper1, QR1, EP.MyEdge, SC.MySurface, ...&#x0a;So sánh chữ hỗ trợ == và !=; so sánh số hỗ trợ &gt;, &lt;, &gt;=, &lt;=, ==, !=" />
+                                <TextBlock Text="Ví dụ: Caliper1 &gt; 10 || QR1.Text == &quot;ABC123&quot; | biến theo tên tool: Origin, Caliper1, QR1, EP.*, SC.*"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           Margin="0,2,0,0"
+                                           TextWrapping="Wrap" />
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="6" Margin="0,6,0,0" Background="{DynamicResource PanelAltBackgroundBrush}">
+                                    <StackPanel>
+                                        <TextBlock Text="Condition cheatsheet" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                        <TextBlock Text="{}/ Caliper1 &gt; 10  - số" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{}/ Origin.Pass &amp;&amp; QR1.Pass  - bool" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{}/ QR1.Text == &quot;ABC123&quot;  - text từ CodeDetection" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+    </StackPanel>
+</UserControl>

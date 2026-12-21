@@ -1,0 +1,781 @@
+<UserControl x:Class="VisionInspectionApp.UI.Views.ToolPanels.SurfaceAndContourComparePanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:controls="clr-namespace:VisionInspectionApp.UI.Controls"
+             xmlns:views="clr-namespace:VisionInspectionApp.UI.Views"
+             xmlns:models="clr-namespace:VisionInspectionApp.Models;assembly=VisionInspectionApp.Models"
+             xmlns:converters="clr-namespace:VisionInspectionApp.UI.Converters"
+             mc:Ignorable="d">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/VisionInspectionApp.UI;component/Views/ToolPanels/ToolPanelResources.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <StackPanel>
+                            <StackPanel Visibility="{Binding IsSurfaceCompareNode, Converter={StaticResource BoolToVis}}">
+                                <Border Background="{DynamicResource BorderBrush}" Padding="3,1" Margin="0,3,0,0">
+                                    <TextBlock Text="Surface Compare" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" />
+                                </Border>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                    <Button Content="Set Search ROI" Command="{Binding SurfaceCompare_SetSearchRoiCommand}" Width="100" Margin="0,0,6,0" />
+                                    <Button Content="Set Template ROI" Command="{Binding SurfaceCompare_SetTemplateRoiCommand}" Width="100" />
+                                </StackPanel>
+                                <Button Content="Set Template" Command="{Binding SurfaceCompare_SetTemplateCommand}" Margin="0,0,0,6" Height="26" FontWeight="SemiBold" ToolTip="Chốt ghi ảnh template từ vùng Template ROI hiện tại" />
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Algorithm" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableSurfaceCompareAlgorithms}" SelectedItem="{Binding SurfaceCompare_Algorithm}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Thr" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding SurfaceCompare_DiffThreshold, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="SSIM Win Size" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding SurfaceCompare_SsimWindowSize, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="SSIM Thr" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding SurfaceCompare_SsimThreshold, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                         </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Grad Weight" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding SurfaceCompare_GradientWeight, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Morph" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding SurfaceCompare_MorphKernel, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Edge Tol (Px)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding SurfaceCompare_EdgeTolerancePx, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Auto Align" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <CheckBox IsChecked="{Binding SurfaceCompare_AutoAlign}" Margin="4,2" VerticalAlignment="Center" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="SubPixel Align" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <CheckBox IsChecked="{Binding SurfaceCompare_SubPixelAlign}" Margin="4,2" VerticalAlignment="Center" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="AutoAlign MaxShift" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding SurfaceCompare_AutoAlignMaxShiftPx, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="AutoAlign MaxAngle°" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}" ToolTip="Bù góc xoay cục bộ (±độ, 0 = chỉ dịch chuyển X/Y). Gợi ý: 2.0 - 3.0° khi ROI chữ bị nghiêng nhẹ so với mẫu."/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding SurfaceCompare_AutoAlignMaxAngleDeg, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" ToolTip="Bù góc xoay cục bộ (±độ, tối đa 15°, 0 = tắt bù góc xoay)"/>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Normalize Light" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <CheckBox IsChecked="{Binding SurfaceCompare_NormalizeLighting}" Margin="4,2" VerticalAlignment="Center" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="MinA" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding SurfaceCompare_MinBlobArea, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="MaxA" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding SurfaceCompare_MaxBlobArea, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="4">
+                                    <StackPanel>
+                                        <TextBlock Text="MinA / MaxA — kích thước blob tương đương (px²)" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4" />
+                                        <Grid Height="82">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Border Width="88" Height="58" Background="#18222C" BorderBrush="#52606D" BorderThickness="1">
+                                                    <Ellipse Width="{Binding SurfaceCompare_MinAreaPreviewWidth}" Height="{Binding SurfaceCompare_MinAreaPreviewHeight}" Fill="#4FC3F7" Stroke="#B3E5FC" StrokeThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <TextBlock Text="{Binding SurfaceCompare_MinAreaPreviewText}" FontSize="9" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Border Width="88" Height="58" Background="#18222C" BorderBrush="#52606D" BorderThickness="1">
+                                                    <Ellipse Width="{Binding SurfaceCompare_MaxAreaPreviewWidth}" Height="{Binding SurfaceCompare_MaxAreaPreviewHeight}" Fill="#FFB74D" Stroke="#FFE0B2" StrokeThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <TextBlock Text="{Binding SurfaceCompare_MaxAreaPreviewText}" FontSize="9" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="MinCount" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding SurfaceCompare_MinCount, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="MaxCount" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding SurfaceCompare_MaxCount, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                    <TextBlock Text="Count" Width="60" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding SurfaceCompare_LastRunCount, TargetNullValue='-'}" Width="80" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <TextBlock Text="MaxArea" Width="60" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding SurfaceCompare_LastRunMaxArea, TargetNullValue='-'}" Width="80" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding IsObjectCountingNode, Converter={StaticResource BoolToVis}}">
+                                <Border Background="{DynamicResource BorderBrush}" Padding="3,1" Margin="0,3,0,0">
+                                    <TextBlock Text="Đếm Vật Thể (Object Counting)" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" />
+                                </Border>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,4">
+                                    <Button Content="Set Search ROI" Command="{Binding ObjectCounting_SetSearchRoiCommand}" Width="100" Margin="0,0,6,0" ToolTip="Vẽ vùng tìm kiếm các vật thể" />
+                                    <Button Content="Set Template ROI" Command="{Binding ObjectCounting_SetTemplateRoiCommand}" Width="100" ToolTip="Vẽ vùng mẫu vật thể cần dạy" />
+                                </StackPanel>
+                                <Button Content="Dạy Mẫu (Set Template)" Command="{Binding ObjectCounting_SetTemplateCommand}" Margin="0,0,0,6" Height="26" FontWeight="SemiBold" ToolTip="Chốt ghi ảnh template từ vùng Template ROI hiện tại" />
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="4" Margin="0,0,0,4" Background="{DynamicResource PanelAltBackgroundBrush}">
+                                    <Grid Height="120">
+                                        <Image Source="{Binding ObjectCounting_TemplatePreviewImage}" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                        <TextBlock Text="Chưa lưu template (Vẽ Template ROI rồi bấm Dạy Mẫu)" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap" TextAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ObjectCounting_TemplatePreviewImage}" Value="{x:Null}">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </Border>
+                                <TextBlock Text="{Binding ObjectCounting_TemplateInfoText}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+
+                                <!-- Spec: Số lượng chuẩn (Nominal) -->
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Số lượng chuẩn (Nominal)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ObjectCounting_NominalCount, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Spec: Dung sai đối xứng (±) -->
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Dung sai (± Tol)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ObjectCounting_Tolerance, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" ToolTip="Nhập dung sai đối xứng ±. Sẽ tự động gán Tol- và Tol+" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Spec: Dung sai âm (-) & Dung sai dương (+) -->
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="20" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Tol (- / +)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ObjectCounting_ToleranceMinus, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" ToolTip="Dung sai âm (Số lượng tối thiểu = Nominal - TolMinus)" />
+                                        </Border>
+                                        <TextBlock Grid.Column="2" Text="/" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" />
+                                        <Border Grid.Column="3" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ObjectCounting_TolerancePlus, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" ToolTip="Dung sai dương (Số lượng tối đa = Nominal + TolPlus)" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Thuật toán -->
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Thuật toán (Algorithm)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableObjectCountingAlgorithms}" SelectedItem="{Binding ObjectCounting_Algorithm}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Min Score -->
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Điểm tối thiểu (Min Score)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ObjectCounting_MinScore, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" ToolTip="Điểm tương đồng tối thiểu (0.1 - 1.0)" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Góc xoay: Min Angle / Max Angle -->
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="20" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Góc xoay (Min / Max)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ObjectCounting_MinAngle, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" ToolTip="Góc quét nhỏ nhất (-180° đến 180°)" />
+                                        </Border>
+                                        <TextBlock Grid.Column="2" Text="→" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" />
+                                        <Border Grid.Column="3" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ObjectCounting_MaxAngle, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" ToolTip="Góc quét lớn nhất (-180° đến 180°)" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Bước góc quét (Angle Step) -->
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Bước góc (Angle Step)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ObjectCounting_AngleStep, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" ToolTip="Độ phân giải góc quét (độ), ví dụ 3° hoặc 5°" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Ngưỡng chồng lấp (Max Overlap IoU) -->
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Khử lặp (Max Overlap)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ObjectCounting_MaxOverlap, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" ToolTip="Tỉ lệ chồng lấp tối đa giữa 2 vật thể (0.1 - 0.9), tránh đếm lặp" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Kết quả chạy gần nhất -->
+                                <Border Background="{DynamicResource BorderBrush}" Padding="3,1" Margin="0,6,0,2">
+                                    <TextBlock Text="Kết Quả Kiểm Tra" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" FontSize="11" />
+                                </Border>
+                                <Grid Margin="4,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="100" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Số lượng đếm:" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{Binding ObjectCounting_LastRunCount}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                </Grid>
+                                <Grid Margin="4,2,4,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="100" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Đánh giá Spec:" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                    <Border Grid.Column="1" CornerRadius="3" Padding="6,2" HorizontalAlignment="Left" Background="{Binding ObjectCounting_PassColor}">
+                                        <TextBlock Text="{Binding ObjectCounting_PassStatus}" FontWeight="Bold" FontSize="12" Foreground="White" />
+                                    </Border>
+                                </Grid>
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding IsContourCompareNode, Converter={StaticResource BoolToVis}}">
+                                <Border Background="{DynamicResource BorderBrush}" Padding="3,1" Margin="0,3,0,0">
+                                    <TextBlock Text="Contour Compare" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" />
+                                </Border>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,4">
+                                    <Button Content="Set Search ROI" Command="{Binding ContourCompare_SetSearchRoiCommand}" Width="100" Margin="0,0,6,0"
+                                            ToolTip="Chọn vẽ khung vùng tìm kiếm (Search ROI - viền xanh dương).&#x0a;Nếu lớn hơn Template ROI ≥ 6px mỗi chiều, tool sẽ tự dò vị trí mẫu chuẩn bên trong vùng này trước khi so sánh." />
+                                    <Button Content="Set Template ROI" Command="{Binding ContourCompare_SetTemplateRoiCommand}" Width="100"
+                                            ToolTip="Chọn vẽ khung vùng mẫu chuẩn (Template ROI - viền xanh ngọc).&#x0a;Di chuyển/resize khung này sẽ KHÔNG tự ghi đè ảnh mẫu. Hãy căn khung ôm gọn chi tiết chuẩn rồi bấm nút 'Set Template' bên dưới." />
+                                </StackPanel>
+                                <Button Content="Set Template" Command="{Binding ContourCompare_SetTemplateCommand}" Margin="0,0,0,6" Height="26" FontWeight="SemiBold"
+                                        ToolTip="Chốt lưu ảnh mẫu chuẩn từ vùng Template ROI trên ảnh hiện tại (đã qua Preprocess đầu vào).&#x0a;Chỉ bấm nút này khi đặt đúng mẫu chuẩn OK." />
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="4" Margin="0,0,0,4" Background="{DynamicResource PanelAltBackgroundBrush}">
+                                    <Grid Height="120">
+                                        <Image Source="{Binding ContourCompare_TemplatePreviewImage}" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                        <TextBlock Text="Chưa lưu template (Vẽ Template ROI rồi bấm Set Template)" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap" TextAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ContourCompare_TemplatePreviewImage}" Value="{x:Null}">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </Border>
+                                <TextBlock Text="{Binding ContourCompare_TemplateInfoText}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                           ToolTip="Kích thước ảnh mẫu đã lưu và số đường viền hợp lệ trích xuất được theo cặp ngưỡng Canny / Min Area hiện tại." />
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                                        ToolTip="Phương pháp đánh giá OK / NG:&#x0a;• HuMoments: So sánh bất biến hình dạng tổng thể (hoặc đạt nếu 0 đoạn lệch). Dùng Max Shape Score.&#x0a;• HausdorffDistance: Đo độ lệch pixel lớn nhất giữa 2 viền. Chính xác nhất cho kiểm tra thiếu/dư/mẻ nét. Dùng Max Hausdorff (Px).&#x0a;• AreaPerimeterDiff: So sánh chênh lệch % tổng diện tích contour. Dùng Max Area Diff (%).">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Match Method" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableContourMatchMethods}" SelectedItem="{Binding ContourCompare_MatchMethod}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                                        ToolTip="Ngưỡng dưới của bộ dò biên Canny (1 - 255).&#x0a;Dùng để nối các đoạn biên yếu liên kết với biên mạnh. Giảm xuống (vd 20-40) nếu viền mẫu bị đứt khúc; tăng lên (vd 60-100) nếu nền bị nhiễu vân.">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Canny Thr 1" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <Grid Margin="2,1">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="42" />
+                                                </Grid.ColumnDefinitions>
+                                                <Slider Minimum="1" Maximum="255" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                        Value="{Binding ContourCompare_CannyThreshold1, UpdateSourceTrigger=PropertyChanged}"
+                                                        VerticalAlignment="Center" Margin="2,0,4,0" />
+                                                <TextBox Grid.Column="1" Text="{Binding ContourCompare_CannyThreshold1, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"
+                                                         FontSize="11" TextAlignment="Right" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                                        ToolTip="Ngưỡng trên của bộ dò biên Canny (1 - 255, nên đặt gấp 2 - 3 lần Canny Thr 1).&#x0a;Quyết định độ tương phản tối thiểu để bắt đầu một đường viền chính. Gợi ý mặc định: 50 / 150.">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Canny Thr 2" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <Grid Margin="2,1">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="42" />
+                                                </Grid.ColumnDefinitions>
+                                                <Slider Minimum="1" Maximum="255" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                        Value="{Binding ContourCompare_CannyThreshold2, UpdateSourceTrigger=PropertyChanged}"
+                                                        VerticalAlignment="Center" Margin="2,0,4,0" />
+                                                <TextBox Grid.Column="1" Text="{Binding ContourCompare_CannyThreshold2, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"
+                                                         FontSize="11" TextAlignment="Right" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                                        ToolTip="Lọc bỏ các đường viền nhiễu quá nhỏ (pixel² hoặc chu vi ≥ MinArea/2).&#x0a;Tăng lên nếu có nhiều chấm nhiễu li ti bám vào làm sai lệch Score / MaxDist; giảm xuống (vd 10-30) nếu cần giữ chi tiết nét nhỏ.">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Min Area (Px)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ContourCompare_MinContourArea, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                                        ToolTip="Tự động tìm và căn chỉnh vị trí + góc xoay cục bộ của phôi thực tế khớp với Template trước khi tách viền so sánh.&#x0a;Bật khi sản phẩm bị xê dịch hoặc xoay nhẹ so với Origin / mẫu chuẩn.">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Auto Align" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <CheckBox IsChecked="{Binding ContourCompare_AutoAlign}" Margin="4,2" VerticalAlignment="Center" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                                        ToolTip="Nội suy parabol đỉnh khớp mẫu ở mức dưới 1 pixel (sub-pixel) và nội suy song tuyến khi đo khoảng cách contour.&#x0a;Giúp giảm sai số răng cưa/lệch nửa pixel khi chi tiết sắc nét hoặc bị xoay nhẹ.">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="SubPixel Align" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <CheckBox IsChecked="{Binding ContourCompare_SubPixelAlign}" Margin="4,2" VerticalAlignment="Center" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                                        ToolTip="Biên độ dịch chuyển tối đa (pixel, 1 - 100) cho phép Auto Align tìm kiếm quanh vị trí Template ROI (khi dùng Template ROI tự mở rộng).&#x0a;Gợi ý: 10 - 30 px tùy độ rơ cơ khí.">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Align MaxShift" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ContourCompare_AutoAlignMaxShiftPx, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                                        ToolTip="Góc xoay tối đa (±độ, 0 - 180°) cho phép Auto Align quét và xoay cân chỉnh contour trước khi so sánh.&#x0a;• Đặt 0 = chỉ dịch chuyển X/Y (nhanh nhất).&#x0a;• Đặt 5 - 30° (hoặc lớn hơn) khi mẫu hàng có thể xoay lệch so với mẫu chuẩn.">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Align MaxAngle°" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ContourCompare_AutoAlignMaxAngleDeg, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                                        ToolTip="Ngưỡng sai khác hình dạng Hu Moments tối đa cho phép khi dùng Match Method = HuMoments (càng nhỏ càng khắt khe, 0 = giống hệt).&#x0a;Gợi ý: 0.05 - 0.20 (nên đặt thấp hơn nếu muốn bắt lỗi tinh).">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Max Shape Score" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ContourCompare_MaxShapeMatchScore, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                                        ToolTip="Khoảng cách lệch tối đa (pixel) cho phép giữa bất kỳ điểm nào của đường viền thực tế và đường viền mẫu (2 chiều).&#x0a;• Dùng để tô Xanh (≤ ngưỡng) / Đỏ (&gt; ngưỡng) từng đoạn viền trên màn hình.&#x0a;• Khi Match Method = HausdorffDistance: bắt buộc Max Dist ≤ ngưỡng này mới PASS.">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Max Hausdorff (Px)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ContourCompare_MaxHausdorffDistPx, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                                        ToolTip="Độ chênh lệch diện tích contour tối đa (%) cho phép khi dùng Match Method = AreaPerimeterDiff.&#x0a;Công thức: |AreaTest - AreaTpl| / AreaTpl × 100%. Gợi ý: 3% - 10%.">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Max Area Diff (%)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ContourCompare_MaxAreaDiffPercent, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0"
+                                            ToolTip="Chỉ số sai khác Hu Moments lần chạy gần nhất (0 = giống hệt, 999 = không tìm thấy contour hợp lệ).">
+                                    <TextBlock Text="Score:" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Width="80" />
+                                    <TextBlock Text="{Binding ContourCompare_LastRunScore, TargetNullValue='-', StringFormat={}{0:0.####}}" Width="80" FontSize="11" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0"
+                                            ToolTip="Khoảng cách lệch lớn nhất (pixel) giữa 2 contour lần chạy gần nhất (999px = không bắt được contour hoặc thiếu tệp mẫu).">
+                                    <TextBlock Text="Max Dist:" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Width="80" />
+                                    <TextBlock Text="{Binding ContourCompare_LastRunMaxDist, TargetNullValue='-', StringFormat={}{0:0.##} px}" Width="80" FontSize="11" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0"
+                                            ToolTip="Độ chênh lệch diện tích contour (%) lần chạy gần nhất.">
+                                    <TextBlock Text="Area Diff:" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Width="80" />
+                                    <TextBlock Text="{Binding ContourCompare_LastRunAreaDiff, TargetNullValue='-', StringFormat={}{0:0.##} %}" Width="80" FontSize="11" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0"
+                                            ToolTip="Độ lệch đã được Auto Align / ICP bù ở lần chạy gần nhất (tịnh tiến dx, dy và góc Δθ).">
+                                    <TextBlock Text="Align:" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Width="80" />
+                                    <TextBlock Text="{Binding ContourCompare_LastRunAlignInfo, TargetNullValue='-'}" FontSize="11" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                    <TextBlock Text="Result:" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Width="80" />
+                                    <TextBlock Text="{Binding ContourCompare_LastRunStatus, TargetNullValue='-'}" FontWeight="Bold" FontSize="11" Width="80">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ContourCompare_LastRunStatus}" Value="PASS (OK)">
+                                                        <Setter Property="Foreground" Value="LimeGreen" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding ContourCompare_LastRunStatus}" Value="NG (LỖI)">
+                                                        <Setter Property="Foreground" Value="#FF5252" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                                <TextBlock Text="{Binding ContourCompare_LastRunDiagnostic}" Margin="0,4,0,0" FontSize="10" Foreground="#FF8A65" TextWrapping="Wrap">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ContourCompare_LastRunDiagnostic}" Value="{x:Null}">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding ContourCompare_LastRunDiagnostic}" Value="">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+    </StackPanel>
+</UserControl>

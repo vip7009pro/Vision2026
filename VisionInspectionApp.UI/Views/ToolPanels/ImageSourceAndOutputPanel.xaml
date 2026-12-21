@@ -1,0 +1,1003 @@
+<UserControl x:Class="VisionInspectionApp.UI.Views.ToolPanels.ImageSourceAndOutputPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:controls="clr-namespace:VisionInspectionApp.UI.Controls"
+             xmlns:views="clr-namespace:VisionInspectionApp.UI.Views"
+             xmlns:models="clr-namespace:VisionInspectionApp.Models;assembly=VisionInspectionApp.Models"
+             xmlns:converters="clr-namespace:VisionInspectionApp.UI.Converters"
+             mc:Ignorable="d">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/VisionInspectionApp.UI;component/Views/ToolPanels/ToolPanelResources.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <StackPanel>
+                            <StackPanel Visibility="{Binding IsImageSourceNode, Converter={StaticResource BoolToVis}}">
+                                <Border Background="{DynamicResource BorderBrush}" Padding="3,1" Margin="0,3,0,0">
+                                    <TextBlock Text="Image Source Params" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" />
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Source Type" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableImageSourceTypes}" SelectedItem="{Binding ImageSource_SourceType, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Visibility="{Binding ImageSource_IsFile, Converter={StaticResource BoolToVis}}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="File Path" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ImageSource_FilePath, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                        <Button Grid.Column="2" Content="..." Command="{Binding ImageSource_BrowseFileCommand}" Margin="4" Padding="8,4" />
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Visibility="{Binding ImageSource_IsUrl, Converter={StaticResource BoolToVis}}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Server Image URL" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ImageSource_ImageUrl, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" ToolTip="Đường dẫn URL ảnh mẫu từ máy chủ XAMPP / Web API (VD: uploads/teach_images/teach_XYZ.png hoặc http://...)" />
+                                        </Border>
+                                        <Button Grid.Column="2" Content="📥 Nạp Ảnh" Command="{Binding ImageSource_FetchUrlImageCommand}" Margin="4" Padding="6,3" FontWeight="SemiBold" ToolTip="Tải và nạp ảnh từ Server URL vào Tool Editor" />
+                                        <Button Grid.Column="3" Content="🌐 Quản Lý Job" Command="{Binding ImageSource_OpenJobManagerCommand}" Margin="0,4,4,4" Padding="6,3" Background="#6A1B9A" Foreground="White" FontWeight="SemiBold" ToolTip="Mở cửa sổ Quản Lý Job &amp; Huấn Luyện Từ Xa" />
+                                    </Grid>
+                                </Border>
+
+                                <!-- Nguồn Bản Vẽ PDF (Khớp 1:1 Camera & Khung hình) -->
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Visibility="{Binding ImageSource_IsPdf, Converter={StaticResource BoolToVis}}">
+                                    <StackPanel>
+                                        <!-- PDF File Path -->
+                                        <Grid Margin="0,0,0,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                <TextBlock Text="Bản Vẽ PDF" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                            </Border>
+                                            <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                <TextBox Text="{Binding ImageSource_PdfPath, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" ToolTip="Đường dẫn tệp bản vẽ kỹ thuật PDF" />
+                                            </Border>
+                                            <Button Grid.Column="2" Content="..." Command="{Binding ImageSource_BrowsePdfCommand}" Margin="4" Padding="8,4" ToolTip="Chọn tệp bản vẽ PDF (*.pdf)" />
+                                        </Grid>
+
+                                        <!-- PDF Page Selection -->
+                                        <Grid Margin="0,0,0,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                <TextBlock Text="Trang PDF" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                            </Border>
+                                            <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="2,1">
+                                                    <Button Content="◀" Command="{Binding ImageSource_PdfPrevPageCommand}" Width="24" Height="22" Margin="0,0,4,0" ToolTip="Trang trước" />
+                                                    <TextBox Text="{Binding ImageSource_PdfPageNumber, UpdateSourceTrigger=LostFocus}" Width="45" TextAlignment="Center" FontSize="11" VerticalContentAlignment="Center" Margin="0,0,4,0" />
+                                                    <TextBlock Text="/ " VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextBrush}" />
+                                                    <TextBlock Text="{Binding ImageSource_PdfTotalPages}" VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Margin="0,0,4,0" />
+                                                    <TextBlock Text="trang" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextBrush}" Margin="0,0,6,0" />
+                                                    <Button Content="▶" Command="{Binding ImageSource_PdfNextPageCommand}" Width="24" Height="22" Margin="0,0,4,0" ToolTip="Trang sau" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+
+                                        <!-- PDF Mode Selector (Match Camera vs Fixed DPI) -->
+                                        <Grid Margin="0,0,0,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                <TextBlock Text="Chế Độ Kết Xuất" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}" ToolTip="Chọn chế độ kết xuất bản vẽ PDF để dạy học"/>
+                                            </Border>
+                                            <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,2">
+                                                    <RadioButton Content="🎯 Khớp Chuẩn Camera 1:1" IsChecked="{Binding ImageSource_PdfIsMatchCamera, Mode=TwoWay}" Margin="0,0,12,0" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" ToolTip="Tự động tính tỉ lệ theo hệ số quang học Calib (PixelsPerMm) và đặt vào kích thước cảm biến Camera để dạy học chuẩn 100% như đặt hàng thật"/>
+                                                    <RadioButton Content="⚙️ DPI Cố Định" IsChecked="{Binding ImageSource_PdfIsFixedDpi, Mode=TwoWay}" FontSize="11" Foreground="{DynamicResource TextBrush}" ToolTip="Kết xuất bản vẽ theo độ phân giải DPI cố định (150, 200, 300, 600 DPI)"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+
+                                        <!-- Panels for Camera Matching Mode -->
+                                        <StackPanel Visibility="{Binding ImageSource_PdfIsMatchCamera, Converter={StaticResource BoolToVis}}">
+                                            <!-- Camera Preset Selection -->
+                                            <Grid Margin="0,0,0,1">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="120" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                    <TextBlock Text="Mẫu Cảm Biến" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                                </Border>
+                                                <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                    <ComboBox ItemsSource="{Binding AvailableCameraPresets}" SelectedItem="{Binding SelectedCameraPreset, Mode=TwoWay}" Margin="2,1" FontSize="11" ToolTip="Chọn kích thước cảm biến Camera (20MP mặc định, hoặc tùy biến)" />
+                                                </Border>
+                                            </Grid>
+
+                                            <!-- Camera Sensor Dimensions (Width x Height px) & Sync Button -->
+                                            <Grid Margin="0,0,0,1">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="120" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                    <TextBlock Text="Cảm Biến (W × H)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                                </Border>
+                                                <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                    <Grid Margin="2,1">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="65" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="65" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBox Text="{Binding ImageSource_PdfCameraWidth, UpdateSourceTrigger=LostFocus}" TextAlignment="Center" FontSize="11" ToolTip="Chiều rộng cảm biến Camera (pixel)" VerticalContentAlignment="Center"/>
+                                                        <TextBlock Grid.Column="1" Text="×" Margin="4,0" VerticalAlignment="Center" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
+                                                        <TextBox Grid.Column="2" Text="{Binding ImageSource_PdfCameraHeight, UpdateSourceTrigger=LostFocus}" TextAlignment="Center" FontSize="11" ToolTip="Chiều cao cảm biến Camera (pixel)" VerticalContentAlignment="Center"/>
+                                                        <TextBlock Grid.Column="3" Text="px" Margin="4,0,8,0" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                                        <Button Grid.Column="4" Content="⚡ Nhận Diện Cam" Command="{Binding ImageSource_PdfSyncFromCameraCommand}" Padding="6,2" FontSize="10" HorizontalAlignment="Right" ToolTip="Đọc kích thước từ Camera thực tế hoặc Calib đang kết nối" />
+                                                    </Grid>
+                                                </Border>
+                                            </Grid>
+
+                                            <!-- Optical PixelsPerMm Manual Input & Calib Sync -->
+                                            <Grid Margin="0,0,0,1">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="120" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                    <TextBlock Text="Tỉ Lệ (px/mm)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}" ToolTip="Hệ số pixel trên mỗi milimet thực tế của Camera"/>
+                                                </Border>
+                                                <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                    <Grid Margin="2,1">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="65" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBox Text="{Binding ImageSource_PdfPixelsPerMm, UpdateSourceTrigger=LostFocus}" TextAlignment="Center" FontSize="11" FontWeight="SemiBold" ToolTip="Nhập tay tỉ lệ pixel/mm thực tế" VerticalContentAlignment="Center"/>
+                                                        <TextBlock Grid.Column="1" Text="{Binding ImageSource_PdfEquivalentDpiText}" VerticalAlignment="Center" Margin="4,0,4,0" FontSize="10" Foreground="#10B981" FontWeight="SemiBold"/>
+                                                        <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                                                            <Button Content="⚡ Từ Calib" Command="{Binding ImageSource_PdfSyncPixelsPerMmFromCalibCommand}" Padding="5,2" FontSize="10" Margin="0,0,3,0" ToolTip="Đồng bộ tỉ lệ px/mm từ Calib của Job hoặc Chessboard" />
+                                                            <Button Content="💾 Cho Job" Command="{Binding ImageSource_PdfApplyPixelsPerMmToJobCommand}" Padding="5,2" FontSize="10" ToolTip="Ghi đè tỉ lệ này vào toàn bộ Job để các công cụ đo lường tính đúng mm" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                            </Grid>
+
+                                            <!-- Canvas Alignment & Rotation -->
+                                            <Grid Margin="0,0,0,1">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="120" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                    <TextBlock Text="Căn Lề &amp; Xoay" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                                </Border>
+                                                <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                    <Grid Margin="2,1">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <ComboBox ItemsSource="{Binding AvailablePdfCanvasAlignments}" SelectedItem="{Binding SelectedPdfCanvasAlignment, Mode=TwoWay}" FontSize="11" Margin="0,0,4,0" ToolTip="Chọn vị trí đặt bản vẽ: Tâm, Đỉnh-Giữa (cho bản vẽ đứng), Đáy-Giữa, v.v." />
+                                                        <Button Grid.Column="1" Content="🔄 Xoay 90°" Command="{Binding ImageSource_PdfRotate90Command}" Padding="6,2" FontSize="10" ToolTip="Xoay bản vẽ 90 độ (Xoay ngang bản vẽ đứng để khớp vừa Camera)" />
+                                                    </Grid>
+                                                </Border>
+                                            </Grid>
+
+                                            <!-- Pan Offset Controls (Move viewport) -->
+                                            <Grid Margin="0,0,0,1">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="120" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                    <TextBlock Text="Pan Dịch Chuyển" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}" ToolTip="Dịch chuyển bản vẽ để đưa phần muốn hiển thị vào trong khung hình"/>
+                                                </Border>
+                                                <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                    <Grid Margin="2,1">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="42" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="42" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="X:" VerticalAlignment="Center" Margin="2,0,2,0" FontSize="10" Foreground="{DynamicResource TextBrush}"/>
+                                                        <TextBox Grid.Column="1" Text="{Binding ImageSource_PdfCanvasOffsetX, UpdateSourceTrigger=LostFocus}" TextAlignment="Center" FontSize="11" VerticalContentAlignment="Center" ToolTip="Dịch chuyển tọa độ X (pixel)"/>
+                                                        <TextBlock Grid.Column="2" Text="Y:" VerticalAlignment="Center" Margin="4,0,2,0" FontSize="10" Foreground="{DynamicResource TextBrush}"/>
+                                                        <TextBox Grid.Column="3" Text="{Binding ImageSource_PdfCanvasOffsetY, UpdateSourceTrigger=LostFocus}" TextAlignment="Center" FontSize="11" VerticalContentAlignment="Center" ToolTip="Dịch chuyển tọa độ Y (pixel)"/>
+                                                        <StackPanel Grid.Column="4" Orientation="Horizontal" HorizontalAlignment="Right">
+                                                            <Button Content="◀" Command="{Binding ImageSource_PdfPanLeftCommand}" Width="25" Height="22" Margin="1,0" Padding="0" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextBrush}" ToolTip="Dịch sang trái (Pan X -200px)" />
+                                                            <Button Content="▶" Command="{Binding ImageSource_PdfPanRightCommand}" Width="25" Height="22" Margin="1,0" Padding="0" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextBrush}" ToolTip="Dịch sang phải (Pan X +200px)" />
+                                                            <Button Content="▲" Command="{Binding ImageSource_PdfPanUpCommand}" Width="25" Height="22" Margin="1,0" Padding="0" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextBrush}" ToolTip="Dịch lên trên (Pan Y -200px)" />
+                                                            <Button Content="▼" Command="{Binding ImageSource_PdfPanDownCommand}" Width="25" Height="22" Margin="1,0" Padding="0" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextBrush}" ToolTip="Dịch xuống dưới (Pan Y +200px)" />
+                                                            <Button Content="⟲ 0" Command="{Binding ImageSource_PdfPanResetCommand}" Width="32" Height="22" Margin="1,0" Padding="0" FontWeight="Bold" FontSize="10" Foreground="{DynamicResource TextBrush}" ToolTip="Reset Pan về gốc (X=0, Y=0)" />
+                                                            <ToggleButton Content="🖐️ Kéo Pan" IsChecked="{Binding ImageSource_PdfIsPanDragEnabled, Mode=TwoWay}" Height="22" Margin="3,0,0,0" Padding="6,0" FontWeight="SemiBold" FontSize="10" Foreground="{DynamicResource TextBrush}" ToolTip="Bật/Tắt thao tác kéo chuột trực tiếp trên Canvas xem trước để Pan vùng hiển thị PDF (Kéo chuột trái để di chuyển, Esc để hủy)" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                            </Grid>
+
+                                            <!-- Sensor Canvas Placement Options -->
+                                            <Grid Margin="0,0,0,1">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="120" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                    <TextBlock Text="Khung Hình Canvas" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                                </Border>
+                                                <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,2">
+                                                        <CheckBox Content="Ghép vào Khung hình Sensor Camera (Nền trắng)" IsChecked="{Binding ImageSource_PdfFitToCameraCanvas, Mode=TwoWay}" FontSize="11" VerticalAlignment="Center" Margin="0,0,12,0" ToolTip="Tạo canvas đúng bằng cảm biến camera với nền trắng, dán bản vẽ đúng vị trí đã căn lề/pan" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </Grid>
+
+                                            <!-- Optical & FOV Info Card -->
+                                            <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="#3B82F6" BorderThickness="1" CornerRadius="3" Margin="4,3,4,3" Padding="6,4">
+                                                <TextBlock Text="{Binding ImageSource_PdfOpticalInfoText}" FontSize="10.5" FontWeight="SemiBold" Foreground="#3B82F6" TextWrapping="Wrap" />
+                                            </Border>
+                                        </StackPanel>
+
+                                        <!-- Panels for Fixed DPI Mode -->
+                                        <Grid Margin="0,0,0,1" Visibility="{Binding ImageSource_PdfIsFixedDpi, Converter={StaticResource BoolToVis}}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                <TextBlock Text="Độ Phân Giải (DPI)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}" ToolTip="Tỉ lệ kết xuất DPI cố định"/>
+                                            </Border>
+                                            <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                <ComboBox ItemsSource="{Binding AvailablePdfScales}" SelectedValuePath="Scale" SelectedValue="{Binding ImageSource_PdfScale, UpdateSourceTrigger=PropertyChanged}" DisplayMemberPath="DisplayText" Margin="2,1" FontSize="11" ToolTip="Chọn tỉ lệ xuất ảnh (Khuyên dùng 300 DPI)" />
+                                            </Border>
+                                        </Grid>
+
+                                        <!-- Convert Button & Status -->
+                                        <Border Background="{DynamicResource PanelBackgroundBrush}" Padding="4,4">
+                                            <StackPanel>
+                                                <Button Command="{Binding ImageSource_ConvertPdfToImageCommand}" Background="#6D28D9" Foreground="White" FontWeight="Bold" Padding="8,6" Margin="0,2,0,4" ToolTip="Chuyển bản vẽ PDF ra hình ảnh chuẩn tỉ lệ 1:1 Camera và nạp trực tiếp vào Canvas để làm dữ liệu mẫu dạy học (Teach)">
+                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                                        <TextBlock Text="🎯" Margin="0,0,6,0" FontSize="13" />
+                                                        <TextBlock Text="Chuyển PDF Khớp 1:1 Camera &amp; Nạp Teach" FontSize="11" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+
+                                                <Grid Visibility="{Binding ImageSource_HasPdfRenderedImage, Converter={StaticResource BoolToVis}}">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="Ảnh kết xuất:" FontSize="10" Foreground="#10B981" FontWeight="SemiBold" Margin="0,0,4,0" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding ImageSource_PdfImageInfo}" FontSize="10" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding ImageSource_PdfRenderedImagePath}" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Visibility="{Binding ImageSource_IsFolder, Converter={StaticResource BoolToVis}}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Folder Path" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ImageSource_FolderPath, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                        <Button Grid.Column="2" Content="..." Command="{Binding ImageSource_BrowseFolderCommand}" Margin="4" Padding="8,4" />
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Visibility="{Binding ImageSource_IsFolder, Converter={StaticResource BoolToVis}}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Loop Folder" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <CheckBox IsChecked="{Binding ImageSource_LoopFolder, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" VerticalAlignment="Center" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Visibility="{Binding ImageSource_IsCamera, Converter={StaticResource BoolToVis}}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Camera" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableCameraItems}" SelectedItem="{Binding SelectedCameraItem, UpdateSourceTrigger=PropertyChanged}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Button to open Camera Settings for current Job -->
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Visibility="{Binding ImageSource_IsCamera, Converter={StaticResource BoolToVis}}" Padding="4,6" Background="{DynamicResource PanelBackgroundBrush}">
+                                    <Button Command="{Binding ImageSource_OpenJobCameraSettingsCommand}"
+                                            Background="#1565C0" Foreground="White" FontWeight="Bold"
+                                            Padding="8,7" BorderThickness="0" Cursor="Hand" ToolTip="Mở cửa sổ cấu hình Camera Settings và lưu riêng biệt cho Job hiện tại">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <TextBlock Text="⚙️ " />
+                                            <TextBlock Text="Cấu Hình Camera &amp; Đèn Cho Job Này..." />
+                                        </StackPanel>
+                                    </Button>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Visibility="{Binding ImageSource_IsCamera, Converter={StaticResource BoolToVis}}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="RTSP URL" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ImageSource_RtspUrl, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Nguồn Camera Android (Samsung Galaxy S24 Ultra - Pro Mode) -->
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Visibility="{Binding ImageSource_IsAndroidCamera, Converter={StaticResource BoolToVis}}">
+                                    <StackPanel>
+                                        <!-- Phương thức kết nối (USB ADB / Wi-Fi / LAN) -->
+                                        <Grid Margin="0,0,0,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                <TextBlock Text="Kết Nối S24 Ultra" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                            </Border>
+                                            <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                <ComboBox ItemsSource="{Binding AvailableAndroidConnectionModes}" SelectedItem="{Binding ImageSource_AndroidConnectionMode, UpdateSourceTrigger=PropertyChanged}" Margin="2,1" FontSize="11" />
+                                            </Border>
+                                        </Grid>
+
+                                        <!-- Host IP & Port + Nút ADB -->
+                                        <Grid Margin="0,0,0,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                <TextBlock Text="Địa Chỉ IP : Port" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                            </Border>
+                                            <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                <Grid Margin="2,1">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="50" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBox Text="{Binding ImageSource_AndroidHost, UpdateSourceTrigger=LostFocus}" FontSize="11" ToolTip="Nhập 127.0.0.1 khi dùng USB ADB, hoặc IP mạng Wi-Fi/Ethernet của S24 Ultra" />
+                                                    <TextBlock Grid.Column="1" Text=":" VerticalAlignment="Center" Margin="3,0" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
+                                                    <TextBox Grid.Column="2" Text="{Binding ImageSource_AndroidPort, UpdateSourceTrigger=LostFocus}" FontSize="11" TextAlignment="Center" />
+                                                </Grid>
+                                            </Border>
+                                            <Button Grid.Column="2" Content="⚡ ADB Forward" Command="{Binding ImageSource_AdbPortForwardCommand}" Margin="2,1,4,1" Padding="6,2" FontSize="10" FontWeight="Bold" ToolTip="Tự động mở cổng USB ADB forward tcp:8080 tcp:8080" />
+                                        </Grid>
+
+                                        <!-- Chọn Ống Kính Galaxy S24 Ultra -->
+                                        <Grid Margin="0,0,0,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                <TextBlock Text="Ống Kính (Lens)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                            </Border>
+                                            <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                <ComboBox ItemsSource="{Binding AvailableAndroidLenses}" SelectedItem="{Binding ImageSource_AndroidLens, UpdateSourceTrigger=PropertyChanged}" Margin="2,1" FontSize="11" ToolTip="PrimaryWide1x: 200MP • Tele3x: 10MP • Tele5x: 50MP • UltraWide: 12MP (Macro)" />
+                                            </Border>
+                                        </Grid>
+
+                                        <!-- Bù trừ phơi sáng EV Pro Mode -->
+                                        <Grid Margin="0,0,0,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                <TextBlock Text="Bù Trừ EV" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                            </Border>
+                                            <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                <Grid Margin="2,1">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="50" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Slider Minimum="-2.0" Maximum="2.0" SmallChange="0.1" LargeChange="0.5" Value="{Binding ImageSource_AndroidEv, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding ImageSource_AndroidEv, StringFormat='{}{0:+0.0;-0.0;0.0}'}" VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="Bold" Foreground="#FF9800" Margin="4,0,2,0" FontSize="11" />
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+
+                                        <!-- Lấy nét Focus (Auto / Macro / Manual) -->
+                                        <Grid Margin="0,0,0,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                <TextBlock Text="Lấy Nét Focus" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                            </Border>
+                                            <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                <Grid Margin="2,1">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="90" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <ComboBox ItemsSource="{Binding AvailableAndroidFocusModes}" SelectedItem="{Binding ImageSource_AndroidFocusMode, UpdateSourceTrigger=PropertyChanged}" FontSize="10.5" />
+                                                    <Grid Grid.Column="1" Margin="4,0,0,0" Visibility="{Binding ImageSource_IsAndroidManualFocus, Converter={StaticResource BoolToVis}}">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="38" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Slider Minimum="0.0" Maximum="1.0" SmallChange="0.01" Value="{Binding ImageSource_AndroidFocusDistance, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" ToolTip="Cự ly lấy nét thủ công (0.0 Vô cực ➔ 1.0 Cận cảnh)" />
+                                                        <TextBlock Grid.Column="1" Text="{Binding ImageSource_AndroidFocusDistance, StringFormat='{}{0:F2}'}" VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="Bold" Foreground="#00E5FF" FontSize="10" />
+                                                    </Grid>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+
+                                        <!-- ISO & Đèn Flash Torch -->
+                                        <Grid Margin="0,0,0,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                <TextBlock Text="ISO &amp; Đèn Flash" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                            </Border>
+                                            <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                <Grid Margin="2,1">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="70" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <ComboBox ItemsSource="{Binding AvailableAndroidIsoOptions}" SelectedItem="{Binding ImageSource_AndroidIso, UpdateSourceTrigger=PropertyChanged}" FontSize="10.5" ToolTip="Độ nhạy sáng ISO" />
+                                                    <ToggleButton Grid.Column="1" Content="💡 Đèn Flash Torch" IsChecked="{Binding ImageSource_AndroidEnableTorch, Mode=TwoWay}" Margin="4,0,0,0" Padding="6,2" FontSize="10" FontWeight="Bold" Foreground="#FFC107" ToolTip="Bật / Tắt đèn Flash LED trợ sáng trên Galaxy S24 Ultra" />
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+
+                                        <!-- Tùy chọn Chụp Full-Res Snapshot & Nút Cấu hình Job -->
+                                        <Border Padding="4,4" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <DockPanel>
+                                                <CheckBox Content="Chụp cảm biến gốc siêu nét (12MP/50MP/200MP)" IsChecked="{Binding ImageSource_AndroidHighResSnapshot, Mode=TwoWay}" VerticalAlignment="Center" FontSize="10.5" FontWeight="SemiBold" Foreground="#10B981" ToolTip="Tải trực tiếp ảnh nguyên bản từ cảm biến S24 Ultra qua /photo.jpg khi chạy kiểm tra" />
+                                                <Button DockPanel.Dock="Right" Command="{Binding ImageSource_OpenJobCameraSettingsCommand}" Content="⚙️ Cài Đặt..." Padding="6,2" FontSize="10" FontWeight="Bold" Background="#1565C0" Foreground="White" BorderThickness="0" HorizontalAlignment="Right" Cursor="Hand" ToolTip="Mở cửa sổ cấu hình Camera Settings cho Job" />
+                                            </DockPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Trigger Mode Selection -->
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Trigger Mode" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableImageSourceTriggerModes}" SelectedItem="{Binding ImageSource_TriggerMode, UpdateSourceTrigger=PropertyChanged}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Interval (ms) Setting (Visible for SoftTrigger / Folder / File) -->
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Visibility="{Binding ImageSource_IsIntervalVisible, Converter={StaticResource BoolToVis}}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Interval (ms)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}" ToolTip="Khoảng thời gian chu kỳ chụp ảnh khi chạy liên tục (ms). Đặt 0 để chụp liên tục tốc độ tối đa."/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ImageSource_FolderIntervalMs, UpdateSourceTrigger=LostFocus}" ToolTip="Khoảng thời gian chu kỳ chụp ảnh khi chạy liên tục (ms). Đặt 0 để chụp liên tục tốc độ tối đa." Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Continuous Mode Status Badge -->
+                                <Border Background="{DynamicResource ControlBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="6,4">
+                                    <TextBlock Text="{Binding ImageSource_ContinuousModeDescription}" FontSize="10" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap" />
+                                </Border>
+                                <!-- Line Trigger Settings -->
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Visibility="{Binding ImageSource_IsLineTrigger, Converter={StaticResource BoolToVis}}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Hardware Sensor" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ImageSource_LineTriggerName, UpdateSourceTrigger=LostFocus}" ToolTip="Hardware Line Signal (Line1, Line2...)" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- PLC Trigger Settings -->
+                                <StackPanel Visibility="{Binding ImageSource_IsPlcTrigger, Converter={StaticResource BoolToVis}}">
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                <TextBlock Text="PLC Target" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                            </Border>
+                                            <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                <ComboBox ItemsSource="{Binding AvailablePlcNames}" SelectedItem="{Binding ImageSource_PlcTriggerPlcId, UpdateSourceTrigger=PropertyChanged}" Margin="2,1" FontSize="11" />
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                <TextBlock Text="PLC Trigger Tag" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                            </Border>
+                                            <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                <ComboBox ItemsSource="{Binding AvailablePlcTagNames}" Text="{Binding ImageSource_PlcTriggerTagName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="True" StaysOpenOnEdit="True" MaxDropDownHeight="220" Margin="2,1" FontSize="11" />
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                                <TextBlock Text="Trigger Edge" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                            </Border>
+                                            <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                                <ComboBox ItemsSource="{Binding AvailablePlcTriggerEdges}" SelectedItem="{Binding ImageSource_PlcTriggerEdge, UpdateSourceTrigger=PropertyChanged}" Margin="2,1" FontSize="11" />
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- Enable Undistort (Chessboard Calibration) -->
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Undistort (Calib)" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}" ToolTip="Bật/tắt khử biến dạng ống kính camera (cần Chessboard Calibration trước)"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <CheckBox IsChecked="{Binding ImageSource_EnableUndistort, UpdateSourceTrigger=PropertyChanged}" Margin="2,1" FontSize="11" VerticalAlignment="Center" ToolTip="Tự động undistort ảnh đầu vào trước khi đưa vào pipeline" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding IsImageOutputNode, Converter={StaticResource BoolToVis}}">
+                                <Border Background="{DynamicResource BorderBrush}" Padding="3,1" Margin="0,3,0,0">
+                                    <TextBlock Text="Output Image Params" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" />
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Enable Output" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <CheckBox IsChecked="{Binding ImageOutput_EnableOutput, UpdateSourceTrigger=PropertyChanged}" Margin="2,1" FontSize="11" VerticalAlignment="Center" Content="Kích hoạt xuất ảnh ra file" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Input Image" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableImageNodes}" SelectedItem="{Binding ImageOutput_InputNodeChoice, UpdateSourceTrigger=PropertyChanged}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Save Folder" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ImageOutput_SaveFolderPath, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                        <Button Grid.Column="2" Content="..." Command="{Binding BrowseImageOutputFolderCommand}" Margin="4" Padding="8,4" />
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Phân Thư Mục" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}" Padding="2,2">
+                                            <StackPanel>
+                                                <CheckBox x:Name="ChkImageOutputOrganizeBySession"
+                                                          IsChecked="{Binding ImageOutput_OrganizeByProductDateSession, UpdateSourceTrigger=PropertyChanged}"
+                                                          Margin="2,1"
+                                                          FontSize="11"
+                                                          ToolTip="Tự động lưu ảnh vào thư mục con: SaveFolder/ProductName/yyyy-MM-dd/SessionCode">
+                                                    <TextBlock Text="Tự động chia: ProductName / Ngày / Phiên" TextWrapping="Wrap" />
+                                                </CheckBox>
+                                                <TextBlock Text="{Binding ImageOutput_ResolvedFolderPreview}"
+                                                           FontSize="9.5"
+                                                           Foreground="{DynamicResource TextMutedBrush}"
+                                                           Margin="4,1,4,2"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           ToolTip="{Binding ImageOutput_ResolvedFolderPreview}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="File Format" VerticalAlignment="Top" Margin="8,8,8,4" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <StackPanel Margin="4">
+                                                <TextBox Text="{Binding ImageOutput_FileNameFormat, UpdateSourceTrigger=LostFocus}" Padding="4"
+                                                         ToolTip="Nhập tên file mẫu kèm các thẻ tùy chọn bên dưới" />
+                                                <Border Margin="0,4,0,0" Padding="6" Background="{DynamicResource WindowBackgroundBrush}" CornerRadius="3" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                                                    <StackPanel>
+                                                        <TextBlock Text="💡 Thẻ tùy chọn đặt tên file (Placeholders):" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,0,4"/>
+                                                        <WrapPanel Margin="0,2">
+                                                            <Border Background="#2D2D30" CornerRadius="2" Padding="4,2" Margin="0,0,4,4" ToolTip="Năm 4 chữ số (VD: 2026)">
+                                                                <TextBlock Text="{}{YYYY}" FontWeight="SemiBold" Foreground="#4EC9B0" FontSize="11"/>
+                                                            </Border>
+                                                            <Border Background="#2D2D30" CornerRadius="2" Padding="4,2" Margin="0,0,4,4" ToolTip="Tháng 2 chữ số (01-12)">
+                                                                <TextBlock Text="{}{MM}" FontWeight="SemiBold" Foreground="#4EC9B0" FontSize="11"/>
+                                                            </Border>
+                                                            <Border Background="#2D2D30" CornerRadius="2" Padding="4,2" Margin="0,0,4,4" ToolTip="Ngày 2 chữ số (01-31)">
+                                                                <TextBlock Text="{}{DD}" FontWeight="SemiBold" Foreground="#4EC9B0" FontSize="11"/>
+                                                            </Border>
+                                                            <Border Background="#2D2D30" CornerRadius="2" Padding="4,2" Margin="0,0,4,4" ToolTip="Giờ 24h (00-23)">
+                                                                <TextBlock Text="{}{HH}" FontWeight="SemiBold" Foreground="#CE9178" FontSize="11"/>
+                                                            </Border>
+                                                            <Border Background="#2D2D30" CornerRadius="2" Padding="4,2" Margin="0,0,4,4" ToolTip="Phút (00-59)">
+                                                                <TextBlock Text="{}{mm}" FontWeight="SemiBold" Foreground="#CE9178" FontSize="11"/>
+                                                            </Border>
+                                                            <Border Background="#2D2D30" CornerRadius="2" Padding="4,2" Margin="0,0,4,4" ToolTip="Giây (00-59)">
+                                                                <TextBlock Text="{}{ss}" FontWeight="SemiBold" Foreground="#CE9178" FontSize="11"/>
+                                                            </Border>
+                                                            <Border Background="#2D2D30" CornerRadius="2" Padding="4,2" Margin="0,0,4,4" ToolTip="Số đếm / Ticks ngắn">
+                                                                <TextBlock Text="{}{Count}" FontWeight="SemiBold" Foreground="#DCDCAA" FontSize="11"/>
+                                                            </Border>
+                                                            <Border Background="#2D2D30" CornerRadius="2" Padding="4,2" Margin="0,0,4,4" ToolTip="Mã sản phẩm">
+                                                                <TextBlock Text="{}{ProductCode}" FontWeight="SemiBold" Foreground="#9CDCFE" FontSize="11"/>
+                                                            </Border>
+                                                            <Border Background="#2D2D30" CornerRadius="2" Padding="4,2" Margin="0,0,4,4" ToolTip="Tên sản phẩm (ProductName)">
+                                                                <TextBlock Text="{}{ProductName}" FontWeight="SemiBold" Foreground="#9CDCFE" FontSize="11"/>
+                                                            </Border>
+                                                            <Border Background="#2D2D30" CornerRadius="2" Padding="4,2" Margin="0,0,4,4" ToolTip="Trạng thái kết quả (PASS / FAIL)">
+                                                                <TextBlock Text="{}{Status}" FontWeight="SemiBold" Foreground="#569CD6" FontSize="11"/>
+                                                            </Border>
+                                                        </WrapPanel>
+                                                        <TextBlock Text="Ví dụ mẫu: IMG_{YYYY}{MM}{DD}_{HH}{mm}{ss}_{Status}" FontSize="10" Foreground="#888888" Margin="0,2,0,0"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Image Format" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableImageOutputFormats}" SelectedItem="{Binding ImageOutput_Format, UpdateSourceTrigger=PropertyChanged}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Burn Overlay" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <CheckBox IsChecked="{Binding ImageOutput_IncludeOverlay, UpdateSourceTrigger=PropertyChanged}" Margin="2,2" FontSize="11" VerticalAlignment="Center" VerticalContentAlignment="Center">
+                                                <TextBlock Text="Vẽ ROI &amp; Overlay vào ảnh xuất" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+                                            </CheckBox>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Show ROI Boxes" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <CheckBox IsChecked="{Binding ImageOutput_ShowRoi, UpdateSourceTrigger=PropertyChanged}" Margin="2,2" FontSize="11" VerticalAlignment="Center" VerticalContentAlignment="Center">
+                                                <TextBlock Text="Vẽ ô vuông ROI tìm kiếm (Bỏ chọn để chỉ hiện kết quả)" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+                                            </CheckBox>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Result Table" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <CheckBox IsChecked="{Binding ImageOutput_ShowResultTable, UpdateSourceTrigger=PropertyChanged}" Margin="2,2" FontSize="11" VerticalAlignment="Center" VerticalContentAlignment="Center" ToolTip="Ẩn/hiện bảng thông tin và kết quả đo đạc nhúng vào góc dưới bên phải ảnh đầu ra">
+                                                <TextBlock Text="Hiện bảng kết quả nhúng vào ảnh đầu ra (Tên SP, Mã SP, Ngày, Kết quả)" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+                                            </CheckBox>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Text Font Size" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ImageOutput_TextFontSize, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" ToolTip="Cỡ chữ khi render của Tool Text trên ảnh xuất (Mặc định: 18, Tùy chỉnh: 8-96)" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Overlay Scale" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding ImageOutput_OverlayScale, UpdateSourceTrigger=LostFocus, StringFormat={}{0:F2}}" Margin="2,1" FontSize="11" ToolTip="Hệ số tỷ lệ nét vẽ &amp; chữ overlay (Mặc định: 1.0 = Tự động thích ứng độ phân giải, 0.2 - 5.0)" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Save Condition" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <ComboBox ItemsSource="{Binding AvailableImageOutputConditions}" SelectedItem="{Binding ImageOutput_SaveCondition, UpdateSourceTrigger=PropertyChanged}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding IsTextNode, Converter={StaticResource BoolToVis}}">
+                                <Border Background="{DynamicResource BorderBrush}" Padding="3,1" Margin="0,3,0,0">
+                                    <TextBlock Text="Text Params" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" />
+                                </Border>
+
+                                <TextBlock Text="Text" Margin="0,0,0,2" />
+                                <TextBox Text="{Binding TextNode_Text, UpdateSourceTrigger=LostFocus}"
+                                         controls:IntellisenseBehavior.Enable="True"
+                                         AcceptsReturn="True"
+                                         Height="60"
+                                         TextWrapping="Wrap"
+                                         Margin="0,0,0,6"
+                                         ToolTip="Dùng placeholder để ghép kết quả từ tool khác vào text. Hỗ trợ cả {ToolName.Value} và ${ToolName.Value}. Ví dụ: Kết quả Caliper: {Caliper1.Value:0.000} mm | QR: {QR1.Text} | Origin pass: {Origin.Pass}" />
+                                <TextBlock Text="Ví dụ: Kết quả Caliper: {Caliper1.Value:0.000} mm | QR: {QR1.Text} | Origin pass: {Origin.Pass}"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           Margin="0,0,0,6"
+                                           TextWrapping="Wrap" />
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="6" Margin="0,0,0,8" Background="{DynamicResource PanelAltBackgroundBrush}">
+                                    <StackPanel>
+                                        <TextBlock Text="Placeholder cheatsheet" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                        <TextBlock Text="{}{Caliper1.Value}  - giá trị đo của Caliper" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{}{Origin.Pass}  - trạng thái pass/fail của Origin" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{}{QR1.Text}  - text đọc được từ QR/Barcode" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{}{SC.Surface1.Score}  - score/area của SurfaceCompare" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="X" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding TextNode_X, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                                            <TextBlock Text="Y" VerticalAlignment="Center" Margin="4,2" FontSize="11" Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="1" Background="{DynamicResource PanelBackgroundBrush}">
+                                            <TextBox Text="{Binding TextNode_Y, UpdateSourceTrigger=LostFocus}" Margin="2,1" FontSize="11" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <TextBlock Text="Color" Width="60" VerticalAlignment="Center" />
+                                    <Button Command="{Binding TextNode_PickDefaultColorCommand}" Margin="0,0,4,0" Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Click to pick a color">
+                                        <Rectangle Width="20" Height="20" Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1"
+                                                   Fill="{Binding TextNode_DefaultColor, Converter={StaticResource HexToBrush}}" />
+                                    </Button>
+                                    <TextBox Width="130" Text="{Binding TextNode_DefaultColor, UpdateSourceTrigger=LostFocus}" />
+                                </StackPanel>
+
+                                <Border Background="{DynamicResource BorderBrush}" Padding="3,1" Margin="0,3,0,0">
+                                    <TextBlock Text="Color Rules" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" />
+                                </Border>
+
+                                <Button Content="Add Rule" Command="{Binding TextNode_AddConditionCommand}" Width="90" Margin="0,0,0,6" />
+
+                                <ItemsControl ItemsSource="{Binding TextNode_ConditionRows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="4" Margin="0,0,0,6">
+                                                <StackPanel>
+                                                    <TextBlock Text="Expression" Margin="0,0,0,2" />
+                                                    <TextBox Text="{Binding Expression, UpdateSourceTrigger=LostFocus}"
+                                                             controls:IntellisenseBehavior.Enable="True"
+                                                             AcceptsReturn="True"
+                                                             Height="50"
+                                                             TextWrapping="Wrap"
+                                                             Margin="0,0,0,6"
+                                                             ToolTip="Ví dụ: text.Contains(&quot;OK&quot;) || text.Contains(&quot;FAIL&quot;)&#x0a;Trong Text rule, biến thường là text và có thể ghép nhiều điều kiện bằng &amp;&amp; / ||.&#x0a;Nếu muốn đổi màu theo kết quả tool khác, hãy đưa kết quả đó vào placeholder của Text rồi dùng expression ở đây." />
+                                                    <TextBlock Text="Ví dụ: text.Contains(&quot;OK&quot;) || text.Contains(&quot;FAIL&quot;)"
+                                                               FontSize="11"
+                                                               Foreground="{DynamicResource TextMutedBrush}"
+                                                               Margin="0,0,0,6"
+                                                               TextWrapping="Wrap" />
+
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="Color" Width="60" VerticalAlignment="Center" />
+                                                        <Button Command="{Binding DataContext.TextNode_PickConditionColorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}"
+                                                                Margin="0,0,4,0" Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Click to pick a color">
+                                                            <Rectangle Width="20" Height="20" Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1"
+                                                                       Fill="{Binding Color, Converter={StaticResource HexToBrush}}" />
+                                                        </Button>
+                                                        <TextBox Width="80" Text="{Binding Color, UpdateSourceTrigger=LostFocus}" Margin="0,0,6,0" />
+                                                        <Button Content="Remove" Width="60"
+                                                                Command="{Binding DataContext.TextNode_RemoveConditionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+    </StackPanel>
+</UserControl>

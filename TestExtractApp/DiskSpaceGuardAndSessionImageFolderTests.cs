@@ -360,11 +360,12 @@ public static class DiskSpaceGuardAndSessionImageFolderTests
         Assert(FindByName(mainDoc, "BtnOpenDiskAlertFolder") != null, "MainWindow must contain BtnOpenDiskAlertFolder");
         Assert(FindByName(mainDoc, "BtnDismissDiskAlert") != null, "MainWindow must contain BtnDismissDiskAlert");
 
-        // ToolEditorView.xaml: DiskSpaceStatusBadge, TxtDiskSpaceStatus, ChkImageOutputOrganizeBySession
+        // ToolEditorView.xaml: DiskSpaceStatusBadge, TxtDiskSpaceStatus, embeds ImageSourceAndOutputPanel
         var editorDoc = XDocument.Load(Path.Combine(root, "VisionInspectionApp.UI", "Views", "ToolEditorView.xaml"));
         Assert(FindByName(editorDoc, "DiskSpaceStatusBadge") != null, "ToolEditorView.xaml must contain DiskSpaceStatusBadge");
         Assert(FindByName(editorDoc, "TxtDiskSpaceStatus") != null, "ToolEditorView.xaml must contain TxtDiskSpaceStatus");
-        Assert(FindByName(editorDoc, "ChkImageOutputOrganizeBySession") != null, "ToolEditorView.xaml must contain ChkImageOutputOrganizeBySession");
+        var imgOutPanelDoc = XDocument.Load(Path.Combine(root, "VisionInspectionApp.UI", "Views", "ToolPanels", "ImageSourceAndOutputPanel.xaml"));
+        Assert(FindByName(imgOutPanelDoc, "ChkImageOutputOrganizeBySession") != null, "ImageSourceAndOutputPanel.xaml must contain ChkImageOutputOrganizeBySession");
 
         // InspectionLogWindow.xaml: BtnOpenSelectedSessionImages & BtnOpenRowImageFolder
         var logDoc = XDocument.Load(Path.Combine(root, "VisionInspectionApp.UI", "Views", "InspectionLogWindow.xaml"));

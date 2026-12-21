@@ -17,6 +17,7 @@ using OpenCvSharp.WpfExtensions;
 using VisionInspectionApp.Application;
 using VisionInspectionApp.Application.Services;
 using VisionInspectionApp.Models;
+using VisionInspectionApp.Models.Tools;
 using VisionInspectionApp.UI.Controls;
 using VisionInspectionApp.UI.Services;
 using VisionInspectionApp.VisionEngine;
@@ -365,6 +366,8 @@ namespace VisionInspectionApp.UI.ViewModels
         /// <summary>
         /// Nhân bản định nghĩa (definition) của một node theo Type. Tách riêng để dùng chung cho
         /// cả copy 1 node lẫn copy nhiều node cùng lúc.
+        /// <summary>
+        /// Sao chép sâu định nghĩa của Node qua <see cref="VisionToolRegistry"/>.
         /// </summary>
         private void CloneNodeDefinition(string type, string oldName, string newName, System.Text.Json.JsonSerializerOptions options)
         {
@@ -373,42 +376,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 return;
             }
 
-            if (type.Equals("Point", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.Points, oldName, newName, options);
-            else if (type.Equals("Line", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.Lines, oldName, newName, options);
-            else if (type.Equals("Caliper", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.Calipers, oldName, newName, options);
-            else if (type.Equals("Distance", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.Distances, oldName, newName, options);
-            else if (type.Equals("LineLineDistance", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.LineToLineDistances, oldName, newName, options);
-            else if (type.Equals("PointLineDistance", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.PointToLineDistances, oldName, newName, options);
-            else if (type.Equals("SegmentLineDistance", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.SegmentLineDistances, oldName, newName, options);
-            else if (type.Equals("Angle", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.Angles, oldName, newName, options);
-            else if (type.Equals("Condition", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.Conditions, oldName, newName, options);
-            else if (type.Equals("BlobDetection", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.BlobDetections, oldName, newName, options);
-            else if (type.Equals("LinePairDetection", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.LinePairDetections, oldName, newName, options);
-            else if (type.Equals("EdgePair", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.EdgePairs, oldName, newName, options);
-            else if (type.Equals("EdgePairDetect", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.EdgePairDetections, oldName, newName, options);
-            else if (type.Equals("CircleFinder", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.CircleFinders, oldName, newName, options);
-            else if (type.Equals("Diameter", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.Diameters, oldName, newName, options);
-            else if (type.Equals("CodeDetection", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.CodeDetections, oldName, newName, options);
-            else if (type.Equals("OCR", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.Ocrs, oldName, newName, options);
-            else if (type.Equals("SurfaceCompare", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.SurfaceCompares, oldName, newName, options);
-            else if (type.Equals("ContourCompare", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.ContourCompares, oldName, newName, options);
-            else if ((type.Equals("ObjectCounting", StringComparison.OrdinalIgnoreCase) || type.Equals("ObjectCouting", StringComparison.OrdinalIgnoreCase)) && _config.ObjectCountings is not null) CloneDefinition(_config.ObjectCountings, oldName, newName, options);
-            else if (type.Equals("Text", StringComparison.OrdinalIgnoreCase) || type.Equals("TextNode", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.TextNodes, oldName, newName, options);
-            else if (type.Equals("ImageSource", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.ImageSources, oldName, newName, options);
-            else if (type.Equals("ImageOutput", StringComparison.OrdinalIgnoreCase) || type.Equals("OutputImage", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.ImageOutputs, oldName, newName, options);
-            else if (type.Equals("Preprocess", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.PreprocessNodes, oldName, newName, options);
-            else if (type.Equals("Crop", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.Crops, oldName, newName, options);
-            else if (type.Equals("ColorDiff", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.ColorDiffs, oldName, newName, options);
-            else if (type.Equals("ImgArithmetic", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.ImgArithmetics, oldName, newName, options);
-            else if (type.Equals("CreatePoint", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.CreatePoints, oldName, newName, options);
-            else if (type.Equals("CreateLine", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.CreateLines, oldName, newName, options);
-            else if (type.Equals("CreateRect", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.CreateRects, oldName, newName, options);
-            else if (type.Equals("CreateCircle", StringComparison.OrdinalIgnoreCase)) CloneDefinition(_config.CreateCircles, oldName, newName, options);
-            else if (type.Equals("ResultTransfer", StringComparison.OrdinalIgnoreCase) && _config.ResultTransfers is not null) CloneDefinition(_config.ResultTransfers, oldName, newName, options);
-            else if (type.Equals("PlcRead", StringComparison.OrdinalIgnoreCase) && _config.PlcReads is not null) CloneDefinition(_config.PlcReads, oldName, newName, options);
-            else if (type.Equals("PlcWrite", StringComparison.OrdinalIgnoreCase) && _config.PlcWrites is not null) CloneDefinition(_config.PlcWrites, oldName, newName, options);
-            else if (type.Equals("PlcWait", StringComparison.OrdinalIgnoreCase) && _config.PlcWaits is not null) CloneDefinition(_config.PlcWaits, oldName, newName, options);
-            else if (type.Equals("PlcTrigger", StringComparison.OrdinalIgnoreCase) && _config.PlcTriggers is not null) CloneDefinition(_config.PlcTriggers, oldName, newName, options);
+            VisionToolRegistry.Default.CloneDefinition(_config, type, oldName, newName, options);
         }
 
         private void CloneDefinition<T>(List<T> list, string oldName, string newName, System.Text.Json.JsonSerializerOptions options) where T : class
@@ -572,73 +540,25 @@ namespace VisionInspectionApp.UI.ViewModels
 
         private NodeDefinitionSnapshot? CaptureNodeDefinition(ToolGraphNodeViewModel node)
         {
+            if (_config is null || string.IsNullOrWhiteSpace(node.RefName))
+                return null;
+
             var collection = GetNodeDefinitionCollection(node.Type);
-            if (collection is null || string.IsNullOrWhiteSpace(node.RefName))
+            if (collection is null)
                 return null;
 
-            var definition = collection.Cast<object>().FirstOrDefault(item =>
-                string.Equals(GetDefinitionName(item), node.RefName, StringComparison.OrdinalIgnoreCase));
-            if (definition is null)
-                return null;
-
-            var definitionType = definition.GetType();
-            var json = System.Text.Json.JsonSerializer.Serialize(definition, definitionType);
-            var clone = System.Text.Json.JsonSerializer.Deserialize(json, definitionType);
+            var clone = VisionToolRegistry.Default.CaptureSnapshot(_config, node.Type, node.RefName);
             return clone is null ? null : new NodeDefinitionSnapshot(collection, clone);
         }
 
         private System.Collections.IList? GetNodeDefinitionCollection(string type)
         {
-            if (_config is null)
-                return null;
-
-            return type.ToUpperInvariant() switch
-            {
-                "PREPROCESS" => _config.PreprocessNodes,
-                "POINT" => _config.Points,
-                "LINE" => _config.Lines,
-                "CALIPER" => _config.Calipers,
-                "DISTANCE" => _config.Distances,
-                "LINELINEDISTANCE" => _config.LineToLineDistances,
-                "POINTLINEDISTANCE" => _config.PointToLineDistances,
-                "SEGMENTLINEDISTANCE" => _config.SegmentLineDistances,
-                "ANGLE" => _config.Angles,
-                "CONDITION" => _config.Conditions,
-                "IMAGESOURCE" => _config.ImageSources,
-                "IMAGEOUTPUT" or "OUTPUTIMAGE" => _config.ImageOutputs,
-                "TEXT" or "TEXTNODE" => _config.TextNodes,
-                "BLOBDETECTION" => _config.BlobDetections,
-                "SURFACECOMPARE" => _config.SurfaceCompares,
-                "CONTOURCOMPARE" => _config.ContourCompares,
-                "OBJECTCOUNTING" or "OBJECTCOUTING" => _config.ObjectCountings,
-                "LINEPAIRDETECTION" => _config.LinePairDetections,
-                "EDGEPAIRDETECT" => _config.EdgePairDetections,
-                "CIRCLEFINDER" => _config.CircleFinders,
-                "DIAMETER" => _config.Diameters,
-                "EDGEPAIR" => _config.EdgePairs,
-                "CODEDETECTION" => _config.CodeDetections,
-                "OCR" => _config.Ocrs,
-                "CROP" => _config.Crops,
-                "COLORDIFF" => _config.ColorDiffs,
-                "IMGARITHMETIC" => _config.ImgArithmetics,
-                "CREATEPOINT" => _config.CreatePoints,
-                "CREATELINE" => _config.CreateLines,
-                "CREATERECT" => _config.CreateRects,
-                "CREATECIRCLE" => _config.CreateCircles,
-                "RESULTTRANSFER" => _config.ResultTransfers,
-                "PLCREAD" => _config.PlcReads,
-                "PLCWRITE" => _config.PlcWrites,
-                "PLCWAIT" => _config.PlcWaits,
-                "PLCTRIGGER" => _config.PlcTriggers,
-                "DBNODE" or "DATABASE" => _config.DbNodes,
-                _ => null
-            };
+            return _config is null ? null : VisionToolRegistry.Default.GetCollection(_config, type);
         }
 
         private static string? GetDefinitionName(object definition)
         {
-            var type = definition.GetType();
-            return (type.GetProperty("Name") ?? type.GetProperty("RefName"))?.GetValue(definition) as string;
+            return VisionToolRegistry.Default.GetDefinitionName(null, definition);
         }
 
         private void RemoveNodesFromGraph(IReadOnlyList<ToolGraphNodeViewModel> nodes)
@@ -701,217 +621,9 @@ namespace VisionInspectionApp.UI.ViewModels
     
             if (_config is not null && !string.IsNullOrWhiteSpace(toRemove.RefName))
             {
-                if (string.Equals(toRemove.Type, "Preprocess", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.PreprocessNodes.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "Point", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.Points.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "Line", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.Lines.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "Caliper", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.Calipers.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "Distance", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.Distances.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "LineLineDistance", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.LineToLineDistances.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "PointLineDistance", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.PointToLineDistances.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "SegmentLineDistance", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.SegmentLineDistances?.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "Angle", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.Angles.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "Condition", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.Conditions.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "ImageSource", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.ImageSources.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "ImageOutput", StringComparison.OrdinalIgnoreCase) || string.Equals(toRemove.Type, "OutputImage", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.ImageOutputs?.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "Text", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.TextNodes.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "BlobDetection", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.BlobDetections.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "SurfaceCompare", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.SurfaceCompares.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "ContourCompare", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.ContourCompares.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "ObjectCounting", StringComparison.OrdinalIgnoreCase) || string.Equals(toRemove.Type, "ObjectCouting", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.ObjectCountings?.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "LinePairDetection", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.LinePairDetections.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "EdgePairDetect", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.EdgePairDetections.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "CircleFinder", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.CircleFinders.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "Diameter", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.Diameters.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "EdgePair", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.EdgePairs.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-    
-                if (string.Equals(toRemove.Type, "CodeDetection", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.CodeDetections.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "OCR", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.Ocrs.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "Crop", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.Crops.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "ColorDiff", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.ColorDiffs.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "ImgArithmetic", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.ImgArithmetics.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "CreatePoint", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.CreatePoints.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "CreateLine", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.CreateLines.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "CreateRect", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.CreateRects.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "CreateCircle", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.CreateCircles.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "ResultTransfer", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.ResultTransfers?.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "PlcRead", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.PlcReads?.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "PlcWrite", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.PlcWrites?.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "PlcWait", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.PlcWaits?.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "PlcTrigger", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.PlcTriggers?.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "DbNode", StringComparison.OrdinalIgnoreCase) || string.Equals(toRemove.Type, "Database", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.DbNodes?.RemoveAll(x => string.Equals(x.RefName, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "TextNode", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.TextNodes?.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "ImageOutput", StringComparison.OrdinalIgnoreCase) || string.Equals(toRemove.Type, "OutputImage", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.ImageOutputs?.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "Preprocess", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.PreprocessNodes?.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "ImageSource", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.ImageSources?.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (string.Equals(toRemove.Type, "Condition", StringComparison.OrdinalIgnoreCase))
-                {
-                    _config.Conditions?.RemoveAll(x => string.Equals(x.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
-                }
+                VisionToolRegistry.Default.RemoveDefinition(_config, toRemove.Type, toRemove.RefName);
             }
-    
+
             Nodes.RemoveAt(idx);
             toRemove.PropertyChanged -= Node_PropertyChanged;
             for (var i = Edges.Count - 1; i >= 0; i--)

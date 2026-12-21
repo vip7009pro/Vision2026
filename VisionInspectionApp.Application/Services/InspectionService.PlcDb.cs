@@ -184,7 +184,7 @@ public partial class InspectionService
         };
     }
 
-    private static void EvaluateConditions(VisionConfig config, InspectionResult result)
+    internal static void EvaluateConditions(VisionConfig config, InspectionResult result)
     {
         if (config.Conditions is null || config.Conditions.Count == 0)
         {

@@ -326,6 +326,12 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && (args[0].Equals("plugin-arch", StringComparison.OrdinalIgnoreCase) || args[0].Equals("tool-registry", StringComparison.OrdinalIgnoreCase)))
+        {
+            VisionToolPluginArchitectureTests.RunAllTests();
+            return;
+        }
+
         HikApiTest.PrintApi();
         CameraTest.TestCameraParametersJobSerialization();
         CameraTest.TestNativeMatPoolAndMetadata();

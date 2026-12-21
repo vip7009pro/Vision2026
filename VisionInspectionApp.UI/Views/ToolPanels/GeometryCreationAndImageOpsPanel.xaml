@@ -1,0 +1,511 @@
+<UserControl x:Class="VisionInspectionApp.UI.Views.ToolPanels.GeometryCreationAndImageOpsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:controls="clr-namespace:VisionInspectionApp.UI.Controls"
+             xmlns:views="clr-namespace:VisionInspectionApp.UI.Views"
+             xmlns:models="clr-namespace:VisionInspectionApp.Models;assembly=VisionInspectionApp.Models"
+             xmlns:converters="clr-namespace:VisionInspectionApp.UI.Converters"
+             mc:Ignorable="d">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/VisionInspectionApp.UI;component/Views/ToolPanels/ToolPanelResources.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <StackPanel>
+            <!-- ================= PREPROCESS NODE PROPERTIES ================= -->
+            <StackPanel Visibility="{Binding IsPreprocessNode, Converter={StaticResource BoolToVis}}" Margin="0,0,0,8">
+                <views:PreprocessSettingsPanel Margin="0,0,0,8"/>
+
+                <!-- Preprocessor ROI Management Card -->
+                <Border Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="8">
+                    <StackPanel>
+                        <TextBlock Text="🎯 Region of Interest (ROI Mask)" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,6"/>
+
+                        <!-- Tùy chọn Màu Vùng Che (Mask Fill Color) -->
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Màu vùng che:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding AvailablePreprocessMaskColors}" SelectedItem="{Binding PreprocessMaskColor, UpdateSourceTrigger=PropertyChanged}" FontSize="11" ToolTip="Chọn màu che khi áp dụng mặt nạ (vùng ngoài Include hoặc trong Exclude)">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock>
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <Trigger Property="DataContext" Value="{x:Static models:PreprocessMaskColor.Black}">
+                                                            <Setter Property="Text" Value="⬛ Đen (Black)"/>
+                                                        </Trigger>
+                                                        <Trigger Property="DataContext" Value="{x:Static models:PreprocessMaskColor.White}">
+                                                            <Setter Property="Text" Value="⬜ Trắng (White)"/>
+                                                        </Trigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+
+                        <!-- Buttons to add ROI Shapes -->
+                        <UniformGrid Columns="3" Margin="0,0,0,6">
+                            <Button Content="➕ ⏹️ Square" Command="{Binding Preprocess_AddRectangleRoiCommand}" Margin="0,0,2,0" Padding="2" FontSize="10" ToolTip="Thêm ROI Hình Chữ Nhật/Vuông"/>
+                            <Button Content="➕ ⭕ Circle" Command="{Binding Preprocess_AddCircleRoiCommand}" Margin="2,0,2,0" Padding="2" FontSize="10" ToolTip="Thêm ROI Hình Tròn"/>
+                            <Button Content="➕ 🔷 Polygon" Command="{Binding Preprocess_AddPolygonRoiCommand}" Margin="2,0,0,0" Padding="2" FontSize="10" ToolTip="Thêm ROI Đa Giác"/>
+                        </UniformGrid>
+
+                        <!-- List of active ROIs -->
+                        <ItemsControl ItemsSource="{Binding PreprocessRois}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="3" Padding="6" Margin="0,0,0,4">
+                                        <StackPanel>
+                                            <Grid Margin="0,0,0,4">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Shape}" FontWeight="Bold" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}" Margin="0,0,8,0"/>
+                                                    <CheckBox Content="Bám Origin" IsChecked="{Binding FollowOrigin, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" FontSize="10" VerticalAlignment="Center" ToolTip="Tự động xoay và tịnh tiến theo vị trí thực tế của con hàng"/>
+                                                </StackPanel>
+                                                
+                                                <Button Grid.Column="2" Content="{Binding Mode}" Command="{Binding DataContext.Preprocess_ToggleRoiModeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Margin="0,0,4,0" Padding="6,1" FontSize="10" ToolTip="Chuyển đổi giữa Include (Cộng vùng) và Exclude (Trừ vùng)"/>
+                                                <Button Grid.Column="3" Content="🗑️" Command="{Binding DataContext.Preprocess_RemoveRoiCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Padding="4,1" FontSize="10" ToolTip="Xóa ROI này"/>
+                                            </Grid>
+
+                                            <!-- Coordinate Fields for Rectangle/Square ROI -->
+                                            <UniformGrid Columns="5" Margin="0,2,0,0" Visibility="{Binding Shape, Converter={StaticResource EnumToVis}, ConverterParameter=Rectangle}">
+                                                <StackPanel Margin="1,0">
+                                                    <TextBlock Text="X:" FontSize="9" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                    <TextBox Text="{Binding X, UpdateSourceTrigger=PropertyChanged}" FontSize="10" Padding="1"/>
+                                                </StackPanel>
+                                                <StackPanel Margin="1,0">
+                                                    <TextBlock Text="Y:" FontSize="9" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                    <TextBox Text="{Binding Y, UpdateSourceTrigger=PropertyChanged}" FontSize="10" Padding="1"/>
+                                                </StackPanel>
+                                                <StackPanel Margin="1,0">
+                                                    <TextBlock Text="W:" FontSize="9" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                    <TextBox Text="{Binding Width, UpdateSourceTrigger=PropertyChanged}" FontSize="10" Padding="1"/>
+                                                </StackPanel>
+                                                <StackPanel Margin="1,0">
+                                                    <TextBlock Text="H:" FontSize="9" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                    <TextBox Text="{Binding Height, UpdateSourceTrigger=PropertyChanged}" FontSize="10" Padding="1"/>
+                                                </StackPanel>
+                                                <StackPanel Margin="1,0">
+                                                    <TextBlock Text="Angle:" FontSize="9" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                    <TextBox Text="{Binding Angle, UpdateSourceTrigger=PropertyChanged}" FontSize="10" Padding="1" ToolTip="Góc nghiêng (độ)"/>
+                                                </StackPanel>
+                                            </UniformGrid>
+
+                                            <!-- Coordinate Fields for Circle ROI -->
+                                            <UniformGrid Columns="3" Margin="0,2,0,0" Visibility="{Binding Shape, Converter={StaticResource EnumToVis}, ConverterParameter=Circle}">
+                                                <StackPanel Margin="1,0">
+                                                    <TextBlock Text="Center X:" FontSize="9" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                    <TextBox Text="{Binding CircleCenterX, UpdateSourceTrigger=PropertyChanged}" FontSize="10" Padding="1"/>
+                                                </StackPanel>
+                                                <StackPanel Margin="1,0">
+                                                    <TextBlock Text="Center Y:" FontSize="9" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                    <TextBox Text="{Binding CircleCenterY, UpdateSourceTrigger=PropertyChanged}" FontSize="10" Padding="1"/>
+                                                </StackPanel>
+                                                <StackPanel Margin="1,0">
+                                                    <TextBlock Text="Radius:" FontSize="9" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                    <TextBox Text="{Binding CircleRadius, UpdateSourceTrigger=PropertyChanged}" FontSize="10" Padding="1"/>
+                                                </StackPanel>
+                                            </UniformGrid>
+
+                                            <!-- Polygon Vertex Points List (N-sided Polygon) -->
+                                            <StackPanel Visibility="{Binding Shape, Converter={StaticResource EnumToVis}, ConverterParameter=Polygon}" Margin="0,4,0,0">
+                                                <Grid Margin="0,0,0,4">
+                                                    <TextBlock Text="Polygon Corners (Đỉnh):" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
+                                                    <Button Content="➕ Thêm Đỉnh" Command="{Binding DataContext.Preprocess_AddPolygonPointCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" HorizontalAlignment="Right" Padding="4,1" FontSize="9" ToolTip="Thêm 1 đỉnh mới cho đa giác"/>
+                                                </Grid>
+                                                <ItemsControl ItemsSource="{Binding PolygonPoints}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Grid Margin="0,1">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="Auto"/>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                    <ColumnDefinition Width="Auto"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <TextBlock Text="P:" FontSize="9" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                                <TextBox Grid.Column="1" Text="{Binding X, UpdateSourceTrigger=PropertyChanged}" FontSize="10" Margin="1,0" Padding="1" ToolTip="Tọa độ X của đỉnh"/>
+                                                                <TextBox Grid.Column="2" Text="{Binding Y, UpdateSourceTrigger=PropertyChanged}" FontSize="10" Margin="1,0" Padding="1" ToolTip="Tọa độ Y của đỉnh"/>
+                                                                <Button Grid.Column="3" Content="✖" Command="{Binding DataContext.Preprocess_RemovePolygonPointCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Margin="2,0,0,0" Padding="4,0" FontSize="9" ToolTip="Xóa đỉnh này"/>
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Crop Card -->
+            <Border Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="8" Margin="0,4,0,0" Visibility="{Binding IsCropNode, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="✂️ Crop Tool Properties" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,6"/>
+                    <UniformGrid Columns="2" Margin="0,2">
+                        <StackPanel Margin="2">
+                            <TextBlock Text="ROI X (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding Crop_X, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                        </StackPanel>
+                        <StackPanel Margin="2">
+                            <TextBlock Text="ROI Y (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding Crop_Y, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                        </StackPanel>
+                        <StackPanel Margin="2">
+                            <TextBlock Text="ROI Width (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding Crop_Width, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                        </StackPanel>
+                        <StackPanel Margin="2">
+                            <TextBlock Text="ROI Height (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding Crop_Height, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                        </StackPanel>
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
+
+            <!-- ColorDiff Card -->
+            <Border Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="8" Margin="0,4,0,0" Visibility="{Binding IsColorDiffNode, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="🎨 ColorDiff Tool Properties" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,6"/>
+                    <Button Content="🎯 Lấy Màu Mẫu Từ ROI (Teach Ref Color)" Command="{Binding ColorDiff_TeachRefColorCommand}" Background="#007ACC" Foreground="White" Padding="6,4" FontWeight="Bold" Margin="0,0,0,8" ToolTip="Tính màu trung bình L,a,b trong khung ROI mẫu và lưu vào Job" />
+
+                    <CheckBox Content="Màu tham chiếu cố định (Manual Ref)" IsChecked="{Binding ColorDiff_UseRefColor, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Margin="0,0,0,6" Foreground="{DynamicResource TextBrush}"/>
+
+                    <StackPanel Visibility="{Binding ColorDiff_UseRefColor, Converter={StaticResource BoolToVis}}">
+                        <UniformGrid Columns="3" Margin="0,2">
+                            <StackPanel Margin="2">
+                                <TextBlock Text="Ref L:" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox Text="{Binding ColorDiff_RefL, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                            </StackPanel>
+                            <StackPanel Margin="2">
+                                <TextBlock Text="Ref a:" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox Text="{Binding ColorDiff_RefA, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                            </StackPanel>
+                            <StackPanel Margin="2">
+                                <TextBlock Text="Ref b:" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox Text="{Binding ColorDiff_RefB, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                            </StackPanel>
+                        </UniformGrid>
+                    </StackPanel>
+
+                    <StackPanel Margin="0,4,0,0">
+                        <TextBlock Text="Ngưỡng Delta E Tối Đa (Max Delta E):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                        <TextBox Text="{Binding ColorDiff_MaxDeltaE, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- ImgArithmetic Card -->
+            <Border Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="8" Margin="0,4,0,0" Visibility="{Binding IsImgArithmeticNode, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="🧮 ImgArithmetic Tool Properties" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,6"/>
+
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Phép Toán (Op):" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableImgArithmeticOps}" SelectedItem="{Binding ImgArithmetic_Op, UpdateSourceTrigger=PropertyChanged}" FontSize="11"/>
+                    </Grid>
+
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Ảnh A (Image A):" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableImageNodes}" SelectedItem="{Binding ImgArithmetic_ImageSourceRefA, UpdateSourceTrigger=LostFocus}" FontSize="11"/>
+                    </Grid>
+
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Ảnh B (Image B):" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableImageNodes}" SelectedItem="{Binding ImgArithmetic_ImageSourceRefB, UpdateSourceTrigger=LostFocus}" FontSize="11"/>
+                    </Grid>
+
+                    <UniformGrid Columns="3" Margin="0,4,0,0">
+                        <StackPanel Margin="2">
+                            <TextBlock Text="Weight A:" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding ImgArithmetic_WeightA, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                        </StackPanel>
+                        <StackPanel Margin="2">
+                            <TextBlock Text="Weight B:" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding ImgArithmetic_WeightB, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                        </StackPanel>
+                        <StackPanel Margin="2">
+                            <TextBlock Text="Offset:" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding ImgArithmetic_Offset, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                        </StackPanel>
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
+
+            <!-- CreatePoint Card -->
+            <Border Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="8" Margin="0,4,0,0" Visibility="{Binding IsCreatePointNode, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="📍 CreatePoint Properties" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,6"/>
+
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Point Ref:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding AvailablePointNames}" Text="{Binding CreatePoint_PointRef, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SelectedItem="{Binding CreatePoint_PointRef, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="True" StaysOpenOnEdit="True" PreviewMouseDown="ComboBox_PreviewMouseDown" FontSize="11" ToolTip="Chọn Point node nguồn (hoặc gõ tên/để trống nếu nhập thủ công)"/>
+                    </Grid>
+
+                    <UniformGrid Columns="2" Margin="0,4,0,0">
+                        <StackPanel Margin="2">
+                            <TextBlock Text="X (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding CreatePoint_X, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                        </StackPanel>
+                        <StackPanel Margin="2">
+                            <TextBlock Text="Y (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding CreatePoint_Y, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                        </StackPanel>
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
+
+            <!-- CreateLine Card -->
+            <Border Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="8" Margin="0,4,0,0" Visibility="{Binding IsCreateLineNode, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="📏 CreateLine Properties" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,6"/>
+
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Chế Độ (Mode):" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableCreateLineModes}" SelectedItem="{Binding CreateLine_Mode, UpdateSourceTrigger=PropertyChanged}" FontSize="11"/>
+                    </Grid>
+
+                    <!-- TwoPoints Mode Controls -->
+                    <StackPanel Visibility="{Binding CreateLine_IsTwoPointsMode, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="-- Point 1 --" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,2,0,2"/>
+                        <Grid Margin="0,0,0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Point 1 Ref:" VerticalAlignment="Center" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding AvailablePointNames}" Text="{Binding CreateLine_Point1Ref, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SelectedItem="{Binding CreateLine_Point1Ref, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="True" StaysOpenOnEdit="True" PreviewMouseDown="ComboBox_PreviewMouseDown" FontSize="11"/>
+                        </Grid>
+                        <UniformGrid Columns="2" Margin="0,0,0,4">
+                            <StackPanel Margin="2">
+                                <TextBlock Text="X1 (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox Text="{Binding CreateLine_X1, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                            </StackPanel>
+                            <StackPanel Margin="2">
+                                <TextBlock Text="Y1 (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox Text="{Binding CreateLine_Y1, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                            </StackPanel>
+                        </UniformGrid>
+
+                        <TextBlock Text="-- Point 2 --" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,4,0,2"/>
+                        <Grid Margin="0,0,0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Point 2 Ref:" VerticalAlignment="Center" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding AvailablePointNames}" Text="{Binding CreateLine_Point2Ref, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SelectedItem="{Binding CreateLine_Point2Ref, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="True" StaysOpenOnEdit="True" PreviewMouseDown="ComboBox_PreviewMouseDown" FontSize="11"/>
+                        </Grid>
+                        <UniformGrid Columns="2">
+                            <StackPanel Margin="2">
+                                <TextBlock Text="X2 (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox Text="{Binding CreateLine_X2, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                            </StackPanel>
+                            <StackPanel Margin="2">
+                                <TextBlock Text="Y2 (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox Text="{Binding CreateLine_Y2, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                            </StackPanel>
+                        </UniformGrid>
+                    </StackPanel>
+
+                    <!-- PointAndAngle Mode Controls -->
+                    <StackPanel Visibility="{Binding CreateLine_IsPointAndAngleMode, Converter={StaticResource BoolToVis}}">
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Point Ref:" VerticalAlignment="Center" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding AvailablePointNames}" Text="{Binding CreateLine_PointRef, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SelectedItem="{Binding CreateLine_PointRef, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="True" StaysOpenOnEdit="True" PreviewMouseDown="ComboBox_PreviewMouseDown" FontSize="11"/>
+                        </Grid>
+                        <UniformGrid Columns="2" Margin="0,0,0,4">
+                            <StackPanel Margin="2">
+                                <TextBlock Text="X (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox Text="{Binding CreateLine_X, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                            </StackPanel>
+                            <StackPanel Margin="2">
+                                <TextBlock Text="Y (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox Text="{Binding CreateLine_Y, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                            </StackPanel>
+                        </UniformGrid>
+                        <UniformGrid Columns="2">
+                            <StackPanel Margin="2">
+                                <TextBlock Text="Góc (Angle °):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox Text="{Binding CreateLine_Angle, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                            </StackPanel>
+                            <StackPanel Margin="2">
+                                <TextBlock Text="Chiều Dài (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox Text="{Binding CreateLine_Length, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                            </StackPanel>
+                        </UniformGrid>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- CreateRect Card -->
+            <Border Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="8" Margin="0,4,0,0" Visibility="{Binding IsCreateRectNode, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="▭ CreateRect Properties" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,6"/>
+
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Point Ref:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding AvailablePointNames}" Text="{Binding CreateRect_PointRef, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SelectedItem="{Binding CreateRect_PointRef, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="True" StaysOpenOnEdit="True" PreviewMouseDown="ComboBox_PreviewMouseDown" FontSize="11"/>
+                    </Grid>
+
+                    <UniformGrid Columns="2" Margin="0,0,0,4">
+                        <StackPanel Margin="2">
+                            <TextBlock Text="Point X (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding CreateRect_X, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                        </StackPanel>
+                        <StackPanel Margin="2">
+                            <TextBlock Text="Point Y (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding CreateRect_Y, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                        </StackPanel>
+                    </UniformGrid>
+
+                    <UniformGrid Columns="2" Margin="0,0,0,4">
+                        <StackPanel Margin="2">
+                            <TextBlock Text="Rộng (Width px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding CreateRect_Width, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                        </StackPanel>
+                        <StackPanel Margin="2">
+                            <TextBlock Text="Cao (Height px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding CreateRect_Height, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                        </StackPanel>
+                    </UniformGrid>
+
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Góc Xoay (°):" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                        <TextBox Grid.Column="1" Text="{Binding CreateRect_Angle, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                    </Grid>
+
+                    <Grid Margin="0,0,0,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Point Anchor:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableRectAnchors}" SelectedItem="{Binding CreateRect_Anchor, UpdateSourceTrigger=PropertyChanged}" FontSize="11"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- CreateCircle Card -->
+            <Border Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="8" Margin="0,4,0,0" Visibility="{Binding IsCreateCircleNode, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="⭕ CreateCircle Properties" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,6"/>
+
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Chế Độ (Mode):" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableCreateCircleModes}" SelectedItem="{Binding CreateCircle_Mode, UpdateSourceTrigger=PropertyChanged}" FontSize="11"/>
+                    </Grid>
+
+                    <TextBlock Text="-- Center Point --" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,2,0,2"/>
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Center Ref:" VerticalAlignment="Center" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding AvailablePointNames}" Text="{Binding CreateCircle_CenterPointRef, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SelectedItem="{Binding CreateCircle_CenterPointRef, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="True" StaysOpenOnEdit="True" PreviewMouseDown="ComboBox_PreviewMouseDown" FontSize="11"/>
+                    </Grid>
+                    <UniformGrid Columns="2" Margin="0,0,0,4">
+                        <StackPanel Margin="2">
+                            <TextBlock Text="Center X (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding CreateCircle_CenterX, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                        </StackPanel>
+                        <StackPanel Margin="2">
+                            <TextBlock Text="Center Y (px):" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding CreateCircle_CenterY, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                        </StackPanel>
+                    </UniformGrid>
+
+                    <!-- CenterAndRadius Mode Controls -->
+                    <StackPanel Visibility="{Binding CreateCircle_IsCenterAndRadiusMode, Converter={StaticResource BoolToVis}}">
+                        <Grid Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Bán Kính (Radius):" VerticalAlignment="Center" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Grid.Column="1" Text="{Binding CreateCircle_Radius, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- TwoPoints Mode Controls -->
+                    <StackPanel Visibility="{Binding CreateCircle_IsTwoPointsMode, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="-- Boundary Point --" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,4,0,2"/>
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Boundary Ref:" VerticalAlignment="Center" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding AvailablePointNames}" Text="{Binding CreateCircle_BoundaryPointRef, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SelectedItem="{Binding CreateCircle_BoundaryPointRef, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="True" StaysOpenOnEdit="True" PreviewMouseDown="ComboBox_PreviewMouseDown" FontSize="11"/>
+                        </Grid>
+                        <UniformGrid Columns="2">
+                            <StackPanel Margin="2">
+                                <TextBlock Text="Boundary X:" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox Text="{Binding CreateCircle_BoundaryX, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                            </StackPanel>
+                            <StackPanel Margin="2">
+                                <TextBlock Text="Boundary Y:" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox Text="{Binding CreateCircle_BoundaryY, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="2"/>
+                            </StackPanel>
+                        </UniformGrid>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+    </StackPanel>
+</UserControl>

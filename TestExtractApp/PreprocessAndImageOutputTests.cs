@@ -666,7 +666,12 @@ public static class PreprocessAndImageOutputTests
     {
         Console.Write("[Test 13] ImageOutput Result Table CheckBox ViewModel & XAML Binding... ");
 
-        string xamlPath = FindRepoFile("VisionInspectionApp.UI", "Views", "ToolEditorView.xaml");
+        string editorXamlPath = FindRepoFile("VisionInspectionApp.UI", "Views", "ToolEditorView.xaml");
+        var editorDoc = XDocument.Load(editorXamlPath);
+        Assert(editorDoc.Descendants().Any(el => el.Name.LocalName == "ImageSourceAndOutputPanel"),
+            "ToolEditorView.xaml must embed ImageSourceAndOutputPanel");
+
+        string xamlPath = FindRepoFile("VisionInspectionApp.UI", "Views", "ToolPanels", "ImageSourceAndOutputPanel.xaml");
         var doc = XDocument.Load(xamlPath);
 
         // Kiểm tra trong ToolEditorView.xaml có đúng CheckBox binding ImageOutput_ShowResultTable bên trong panel IsImageOutputNode

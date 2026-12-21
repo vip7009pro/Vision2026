@@ -129,3 +129,13 @@ local.properties
 *.dex
 *.jks
 *.keystore
+
+# Archived / temporary root scratch files
+archive/
+scratch/
+fix_*.py
+fix_*.ps1
+temp_*.cs
+original.cs
+ReplaceScript.cs
+TestExtract.cs

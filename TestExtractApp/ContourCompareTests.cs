@@ -752,23 +752,25 @@ public static class ContourCompareTests
 
         string root = ResolveRepoRoot();
         string xaml = File.ReadAllText(Path.Combine(root, "VisionInspectionApp.UI", "Views", "ToolEditorView.xaml"));
+        string panelXaml = File.ReadAllText(Path.Combine(root, "VisionInspectionApp.UI", "Views", "ToolPanels", "SurfaceAndContourComparePanel.xaml"));
         string engineCs = File.ReadAllText(Path.Combine(root, "VisionInspectionApp.UI", "ViewModels", "ToolEditorViewModel.Engine.cs"));
         string ccVmCs = File.ReadAllText(Path.Combine(root, "VisionInspectionApp.UI", "ViewModels", "ToolEditorViewModel.ToolContourCompare.cs"));
 
-        Assert(xaml.Contains("ContourCompare_SetTemplateCommand", StringComparison.Ordinal),
-            "ToolEditorView.xaml phải có nút Set Template gắn ContourCompare_SetTemplateCommand");
-        Assert(xaml.Contains("ContourCompare_AutoAlign", StringComparison.Ordinal)
-            && xaml.Contains("ContourCompare_SubPixelAlign", StringComparison.Ordinal)
-            && xaml.Contains("ContourCompare_AutoAlignMaxShiftPx", StringComparison.Ordinal)
-            && xaml.Contains("ContourCompare_AutoAlignMaxAngleDeg", StringComparison.Ordinal),
-            "ToolEditorView.xaml phải có đầy đủ control Auto Align & SubPixel Align cho ContourCompare");
+        Assert(xaml.Contains("SurfaceAndContourComparePanel", StringComparison.Ordinal),
+            "ToolEditorView.xaml phải nhúng SurfaceAndContourComparePanel");
+        Assert(panelXaml.Contains("ContourCompare_SetTemplateCommand", StringComparison.Ordinal),
+            "SurfaceAndContourComparePanel.xaml phải có nút Set Template gắn ContourCompare_SetTemplateCommand");
+        Assert(panelXaml.Contains("ContourCompare_AutoAlign", StringComparison.Ordinal)
+            && panelXaml.Contains("ContourCompare_SubPixelAlign", StringComparison.Ordinal)
+            && panelXaml.Contains("ContourCompare_AutoAlignMaxShiftPx", StringComparison.Ordinal)
+            && panelXaml.Contains("ContourCompare_AutoAlignMaxAngleDeg", StringComparison.Ordinal),
+            "SurfaceAndContourComparePanel.xaml phải có đầy đủ control Auto Align & SubPixel Align cho ContourCompare");
         Assert(xaml.Contains("CONTOUR COMPARE DEBUG", StringComparison.Ordinal)
             && xaml.Contains("ContourCompareDebugImage_MouseLeftButtonDown", StringComparison.Ordinal),
             "ToolEditorView.xaml phải có khối CONTOUR COMPARE DEBUG giống SurfaceCompare");
 
-        int ccStart = xaml.IndexOf("IsContourCompareNode", StringComparison.Ordinal);
-        int lpdStart = xaml.IndexOf("IsLinePairDetectionNode", ccStart, StringComparison.Ordinal);
-        string ccSection = xaml.Substring(ccStart, lpdStart - ccStart);
+        int ccStart = panelXaml.IndexOf("IsContourCompareNode", StringComparison.Ordinal);
+        string ccSection = panelXaml.Substring(ccStart);
         int toolTipCount = ccSection.Split("ToolTip=", StringSplitOptions.None).Length - 1;
         Assert(toolTipCount >= 14, $"Khối parameter ContourCompare phải có đầy đủ ToolTip giải thích (hiện có {toolTipCount})");
 

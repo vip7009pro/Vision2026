@@ -625,8 +625,13 @@ public static class PreprocessExpandedFiltersTests
 
         string toolEditorXamlPath = FindRepoFile("VisionInspectionApp.UI", "Views", "ToolEditorView.xaml");
         var toolDoc = XDocument.Load(toolEditorXamlPath);
-        bool toolHasPanel = toolDoc.Descendants().Any(e => e.Name.LocalName == "PreprocessSettingsPanel");
-        Assert(toolHasPanel, "ToolEditorView.xaml must embed PreprocessSettingsPanel");
+        Assert(toolDoc.Descendants().Any(e => e.Name.LocalName == "GeometryCreationAndImageOpsPanel"),
+            "ToolEditorView.xaml must embed GeometryCreationAndImageOpsPanel");
+
+        string geomPanelXamlPath = FindRepoFile("VisionInspectionApp.UI", "Views", "ToolPanels", "GeometryCreationAndImageOpsPanel.xaml");
+        var geomPanelDoc = XDocument.Load(geomPanelXamlPath);
+        bool toolHasPanel = geomPanelDoc.Descendants().Any(e => e.Name.LocalName == "PreprocessSettingsPanel");
+        Assert(toolHasPanel, "GeometryCreationAndImageOpsPanel.xaml must embed PreprocessSettingsPanel");
 
         string globalXamlPath = FindRepoFile("VisionInspectionApp.UI", "Views", "GlobalPreprocessWindow.xaml");
         var globalDoc = XDocument.Load(globalXamlPath);
