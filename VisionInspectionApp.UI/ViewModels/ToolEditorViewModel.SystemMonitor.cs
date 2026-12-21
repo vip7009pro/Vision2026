@@ -2,11 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Media;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using VisionInspectionApp.Application.Services;
+using VisionInspectionApp.Models;
+using VisionInspectionApp.UI.Services;
 
 namespace VisionInspectionApp.UI.ViewModels;
 
@@ -109,6 +114,177 @@ public partial class ToolEditorViewModel
 
     [ObservableProperty]
     private string _systemMonitorToolTip = "";
+
+    // ─── Disk Space Guard (chỉ cảnh báo UI, không tự xóa ảnh) ────────
+    private DiskSpaceGuardService? _diskSpaceGuardService;
+    private DateTime _lastDiskSpaceCheckUtc = DateTime.MinValue;
+    private static readonly Brush DiskWarningBrush = CreateFrozenBrush(0xF5, 0x9E, 0x0B);
+    private static readonly Brush DiskCriticalBrush = CreateFrozenBrush(0xEF, 0x44, 0x44);
+
+    [ObservableProperty]
+    private string _diskSpaceText = "Disk: --";
+
+    [ObservableProperty]
+    private Brush _diskSpaceBrush = Brushes.LimeGreen;
+
+    [ObservableProperty]
+    private string _diskSpaceToolTip = "Đang kiểm tra dung lượng ổ đĩa lưu ảnh...";
+
+    [ObservableProperty]
+    private bool _isDiskSpaceLow;
+
+    [ObservableProperty]
+    private bool _isDiskSpaceCritical;
+
+    [ObservableProperty]
+    private string _diskSpaceWarningMessage = "";
+
+    [ObservableProperty]
+    private string _diskSpaceTargetFolderPath = "";
+
+    [ObservableProperty]
+    private DiskSpaceStatusLevel _diskSpaceLevel = DiskSpaceStatusLevel.Ok;
+
+    public event EventHandler<DiskSpaceGuardSnapshot>? DiskSpaceStatusChanged;
+
+    private static Brush CreateFrozenBrush(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    private DiskSpaceGuardService GetOrCreateDiskSpaceGuardService()
+    {
+        if (_diskSpaceGuardService != null) return _diskSpaceGuardService;
+        _diskSpaceGuardService = (_serviceProvider?.GetService(typeof(DiskSpaceGuardService)) as DiskSpaceGuardService)
+                                 ?? new DiskSpaceGuardService();
+        return _diskSpaceGuardService;
+    }
+
+    private DiskSpaceGuardSettings GetEffectiveDiskSpaceGuardSettings()
+    {
+        var settingsService = _serviceProvider?.GetService(typeof(GlobalAppSettingsService)) as GlobalAppSettingsService;
+        var s = settingsService?.Settings?.DiskSpaceGuard;
+        if (s is null) return new DiskSpaceGuardSettings();
+        s.Sanitize();
+        return s;
+    }
+
+    private List<string> CollectDiskSpaceMonitoredPaths()
+    {
+        var paths = new List<string>();
+        if (_config?.ImageOutputs is { Count: > 0 })
+        {
+            foreach (var io in _config.ImageOutputs.Where(x => x.EnableOutput && !string.IsNullOrWhiteSpace(x.SaveFolderPath)))
+            {
+                paths.Add(io.SaveFolderPath);
+            }
+
+            if (paths.Count == 0)
+            {
+                foreach (var io in _config.ImageOutputs.Where(x => !string.IsNullOrWhiteSpace(x.SaveFolderPath)))
+                {
+                    paths.Add(io.SaveFolderPath);
+                }
+            }
+        }
+
+        if (paths.Count == 0)
+        {
+            paths.Add(ImageOutputPathHelper.DefaultRootFolder);
+        }
+
+        var localHistory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "VisionInspectionApp", "History");
+        paths.Add(localHistory);
+        return paths;
+    }
+
+    public DiskSpaceGuardSnapshot RefreshDiskSpaceStatusNow()
+    {
+        _lastDiskSpaceCheckUtc = DateTime.UtcNow;
+        var service = GetOrCreateDiskSpaceGuardService();
+        var settings = GetEffectiveDiskSpaceGuardSettings();
+        var paths = CollectDiskSpaceMonitoredPaths();
+        var snapshot = service.EvaluatePaths(paths, settings);
+
+        ApplyDiskSpaceSnapshot(snapshot);
+        return snapshot;
+    }
+
+    private void ApplyDiskSpaceSnapshot(DiskSpaceGuardSnapshot snapshot)
+    {
+        DiskSpaceLevel = snapshot.WorstLevel;
+        DiskSpaceText = snapshot.CompactBadgeText;
+        DiskSpaceToolTip = snapshot.DetailedToolTip;
+        DiskSpaceWarningMessage = snapshot.AlertMessage;
+        DiskSpaceTargetFolderPath = snapshot.PrimaryDrive?.MonitoredPath ?? snapshot.PrimaryDrive?.DriveRoot ?? string.Empty;
+        IsDiskSpaceLow = snapshot.IsAlertActive;
+        IsDiskSpaceCritical = snapshot.WorstLevel == DiskSpaceStatusLevel.Critical;
+
+        DiskSpaceBrush = snapshot.WorstLevel switch
+        {
+            DiskSpaceStatusLevel.Critical => DiskCriticalBrush,
+            DiskSpaceStatusLevel.Warning => DiskWarningBrush,
+            DiskSpaceStatusLevel.Ok => Brushes.LimeGreen,
+            _ => Brushes.Gray
+        };
+
+        DiskSpaceStatusChanged?.Invoke(this, snapshot);
+    }
+
+    [RelayCommand]
+    private void OpenDiskGuardFolder()
+    {
+        try
+        {
+            string? target = ResolveExistingFolderOrParent(DiskSpaceTargetFolderPath);
+            if (string.IsNullOrWhiteSpace(target))
+            {
+                target = ResolveExistingFolderOrParent(ImageOutputPathHelper.DefaultRootFolder);
+            }
+
+            if (!string.IsNullOrWhiteSpace(target) && Directory.Exists(target))
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{target}\"") { UseShellExecute = true });
+            }
+            else
+            {
+                StatusBarText = "⚠️ Chưa tìm thấy thư mục lưu ảnh trên máy để mở.";
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusBarText = $"⚠️ Không thể mở thư mục ổ đĩa: {ex.Message}";
+        }
+    }
+
+    private static string? ResolveExistingFolderOrParent(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        try
+        {
+            var cleaned = path.Trim();
+            int braceIdx = cleaned.IndexOf('{');
+            if (braceIdx >= 0)
+            {
+                cleaned = cleaned[..braceIdx].TrimEnd('\\', '/');
+            }
+
+            var current = cleaned;
+            while (!string.IsNullOrWhiteSpace(current))
+            {
+                if (Directory.Exists(current)) return current;
+                var parent = Path.GetDirectoryName(current);
+                if (string.Equals(parent, current, StringComparison.OrdinalIgnoreCase)) break;
+                current = parent;
+            }
+        }
+        catch { }
+        return null;
+    }
 
     // ─── Initialization ──────────────────────────────────────────────
 
@@ -236,11 +412,19 @@ public partial class ToolEditorViewModel
             double avgCpu = activeCount > 0 ? totalCpuPercent / activeCount : 0;
             CpuSystemText = $"CPU: {avgCpu:F0}%";
 
+            // ═══ Disk Space Guard (kiểm tra định kỳ theo CheckIntervalSeconds) ═══
+            var diskSettings = GetEffectiveDiskSpaceGuardSettings();
+            if ((DateTime.UtcNow - _lastDiskSpaceCheckUtc).TotalSeconds >= diskSettings.CheckIntervalSeconds)
+            {
+                RefreshDiskSpaceStatusNow();
+            }
+
             // ToolTip chi tiết
             string workerInfo = IsRunningFolderFlow ? $"  |  Pipeline Workers: {_activeContinuousWorkerPoolSize}" : "";
+            string diskLine = !string.IsNullOrWhiteSpace(DiskSpaceText) ? $"\n💿 {DiskSpaceText}" : "";
             SystemMonitorToolTip = $"💾 App RAM: {ramMb:F0} MB / System: {totalRamGb:F1} GB ({ramUsedPercent:F1}%)\n" +
                                    $"⚙️ App CPU: {CpuAppPercent:F1}%  |  System CPU: {avgCpu:F1}%\n" +
-                                   $"🔧 Logical Cores: {Environment.ProcessorCount}{workerInfo}";
+                                   $"🔧 Logical Cores: {Environment.ProcessorCount}{workerInfo}{diskLine}";
         }
         catch (Exception ex)
         {

@@ -51,6 +51,13 @@ namespace VisionInspectionApp.UI.ViewModels
             return perf;
         }
 
+        private ImageOutputSessionContext? GetCurrentImageOutputSessionContext()
+        {
+            var s = _inspectionLogService?.CurrentSession;
+            if (s is null) return null;
+            return new ImageOutputSessionContext(s.SessionCode, s.StartTime, s.ProductName);
+        }
+
         private InspectionExecutionOptions BuildContinuousInspectionOptions(PerformanceSettings perf, int workerCount)
         {
             int heavyLimit = perf.ResolveEffectiveMaxConcurrentHeavyTools(
@@ -64,7 +71,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 MaxConcurrentHeavyToolsOverride = heavyLimit,
                 EnableStaticTemplateCache = perf.EnableStaticTemplateCache,
                 EnableTracking = workerCount <= 1,
-                DeferPostFlowSideEffects = workerCount > 1
+                DeferPostFlowSideEffects = workerCount > 1,
+                SessionContextProvider = GetCurrentImageOutputSessionContext
             };
         }
 

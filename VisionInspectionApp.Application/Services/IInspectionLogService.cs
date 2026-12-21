@@ -32,6 +32,11 @@ public interface IInspectionLogService : IDisposable
     void UpdateCurrentSessionPlcTiming(TimeSpan pureRunTime, TimeSpan idleTime, TimeSpan stopWithErrorTime);
 
     /// <summary>
+    /// Ghi nhận đường dẫn thư mục lưu ảnh gắn với phiên kiểm tra hiện tại (để mở nhanh từ bảng SPC/CPK)
+    /// </summary>
+    void RegisterCurrentSessionImageOutputFolder(string? folderPath);
+
+    /// <summary>
     /// Ghi nhận kết quả kiểm tra 1 frame (Đẩy vào Channel Background không chặn luồng Vision)
     /// </summary>
     void EnqueueInspectionResult(InspectionResult result, VisionConfig? config, int partIndex);

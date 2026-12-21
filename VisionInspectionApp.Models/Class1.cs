@@ -607,6 +607,11 @@ public sealed class ImageOutputDefinition
     public double OverlayScale { get; set; } = 1.0;
 
     public ImageOutputCondition SaveCondition { get; set; } = ImageOutputCondition.Always;
+
+    /// <summary>
+    /// Tự động tổ chức thư mục con theo cấu trúc: {SaveFolderPath}/{ProductName}/{yyyy-MM-dd}/{SessionCode}
+    /// </summary>
+    public bool OrganizeByProductDateSession { get; set; } = true;
 }
 
 public sealed class TextColorConditionDefinition

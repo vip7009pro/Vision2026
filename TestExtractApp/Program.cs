@@ -320,6 +320,12 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && (args[0].Equals("disk-guard", StringComparison.OrdinalIgnoreCase) || args[0].Equals("disk-space", StringComparison.OrdinalIgnoreCase) || args[0].Equals("session-folder", StringComparison.OrdinalIgnoreCase)))
+        {
+            DiskSpaceGuardAndSessionImageFolderTests.RunAllTests();
+            return;
+        }
+
         HikApiTest.PrintApi();
         CameraTest.TestCameraParametersJobSerialization();
         CameraTest.TestNativeMatPoolAndMetadata();

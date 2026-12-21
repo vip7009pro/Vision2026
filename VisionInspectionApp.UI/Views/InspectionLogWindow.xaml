@@ -49,6 +49,21 @@
                             <TextBlock Text="Xóa Phiên" FontWeight="SemiBold"/>
                         </StackPanel>
                     </Button>
+
+                    <Button x:Name="BtnOpenSelectedSessionImages"
+                            Command="{Binding OpenSelectedSessionImageFolderCommand}"
+                            Padding="10,5"
+                            Margin="0,0,6,0"
+                            Background="#0EA5E9"
+                            Foreground="White"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            ToolTip="Mở thư mục chứa ảnh đã lưu của phiên đang chọn">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="📂" Margin="0,0,4,0"/>
+                            <TextBlock Text="Mở Thư Mục Ảnh" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
 
                 <!-- Right Action Buttons: Export & CPK Toggle -->
@@ -94,7 +109,7 @@
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <!-- Cột Trái: Danh sách Lịch sử (Sessions) -->
-                <ColumnDefinition Width="560" MinWidth="320" />
+                <ColumnDefinition Width="610" MinWidth="360" />
                 <!-- Splitter Dọc -->
                 <ColumnDefinition Width="6" />
                 <!-- Cột Phải: Chi tiết từng con hàng & 4 Biểu đồ CPK -->
@@ -207,6 +222,25 @@
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding FormattedStopWithErrorDuration}" Foreground="#EF4444" FontWeight="SemiBold"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <!-- Mở thư mục ảnh của phiên -->
+                            <DataGridTemplateColumn Header="Ảnh" Width="46">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button x:Name="BtnOpenRowImageFolder"
+                                                Command="{Binding DataContext.OpenSessionImageFolderCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                CommandParameter="{Binding}"
+                                                Content="📂"
+                                                Padding="4,1"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                Cursor="Hand"
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                ToolTip="Mở thư mục ảnh của phiên này" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using VisionInspectionApp.Application.Services;
 using VisionInspectionApp.Models;
 
 namespace VisionInspectionApp.UI.ViewModels
@@ -102,8 +103,39 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (def is null || def.SaveFolderPath == value) return;
                 def.SaveFolderPath = value ?? @"C:\VisionOutput";
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ImageOutput_ResolvedFolderPreview));
+                RefreshDiskSpaceStatusNow();
                 IsDirty = true;
                 RequestAutoSave();
+            }
+        }
+
+        public bool ImageOutput_OrganizeByProductDateSession
+        {
+            get => SelectedImageOutputDef()?.OrganizeByProductDateSession ?? true;
+            set
+            {
+                var def = SelectedImageOutputDef();
+                if (def is null || def.OrganizeByProductDateSession == value) return;
+                def.OrganizeByProductDateSession = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(ImageOutput_ResolvedFolderPreview));
+                IsDirty = true;
+                RequestAutoSave();
+            }
+        }
+
+        public string ImageOutput_ResolvedFolderPreview
+        {
+            get
+            {
+                var def = SelectedImageOutputDef();
+                if (def is null) return string.Empty;
+                var session = _inspectionLogService?.CurrentSession;
+                var ctx = session is not null
+                    ? new ImageOutputSessionContext(session.SessionCode, session.StartTime, session.ProductName)
+                    : new ImageOutputSessionContext($"SES-{DateTime.Now:yyyyMMdd-HHmmss}", DateTime.Now, GetEffectiveProductName());
+                return ImageOutputPathHelper.ResolveOutputDirectory(def, _config, ctx, DateTime.Now);
             }
         }
 
@@ -186,6 +218,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (def is null || def.EnableOutput == value) return;
                 def.EnableOutput = value;
                 OnPropertyChanged();
+                RefreshDiskSpaceStatusNow();
                 IsDirty = true;
                 RequestAutoSave();
             }

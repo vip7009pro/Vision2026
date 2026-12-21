@@ -4692,10 +4692,29 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (_inspectionLogService.CurrentSession is not null) return;
 
                 _ = _inspectionLogService.StartSessionAsync(GetEffectiveProductName(), CurrentJobFilePath, "-");
+                RegisterExpectedImageOutputFolderForCurrentSession();
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[EnsureInspectionLogSession] {ex.Message}");
+            }
+        }
+
+        private void RegisterExpectedImageOutputFolderForCurrentSession()
+        {
+            try
+            {
+                var session = _inspectionLogService?.CurrentSession;
+                if (session is null || _config is null) return;
+                var expectedDir = ImageOutputPathHelper.ResolvePrimaryExpectedFolderForSession(_config, session);
+                if (!string.IsNullOrWhiteSpace(expectedDir))
+                {
+                    _inspectionLogService?.RegisterCurrentSessionImageOutputFolder(expectedDir);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[RegisterExpectedImageOutputFolder] {ex.Message}");
             }
         }
 
@@ -4886,6 +4905,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 FlushFinalPlcTimingToInspectionLog();
                 await _inspectionLogService.EndSessionAsync();
                 await _inspectionLogService.StartSessionAsync(GetEffectiveProductName(), CurrentJobFilePath, "-");
+                RegisterExpectedImageOutputFolderForCurrentSession();
                 ResetLogSessionPlcTimingBaseline(useCurrentSnapshot: true);
             }
             catch (Exception ex)
@@ -5703,9 +5723,14 @@ namespace VisionInspectionApp.UI.ViewModels
             try
             {
                 _lastRunError = null;
+                EnsureInspectionLogSession();
+                var singleRunOptions = new InspectionExecutionOptions
+                {
+                    SessionContext = GetCurrentImageOutputSessionContext()
+                };
                 // mat is owned by this method and remains read-only during inspection.
                 // Passing it directly removes one full-resolution clone per file run.
-                inspectionResult = await Task.Run(() => _inspectionService.Inspect(mat, configCopy, _dbManagerService));
+                inspectionResult = await Task.Run(() => _inspectionService.Inspect(mat, configCopy, _dbManagerService, singleRunOptions));
                 __sw.Stop();
 
                 if (inspectionResult != null)
@@ -6030,9 +6055,14 @@ namespace VisionInspectionApp.UI.ViewModels
                 try
                 {
                     _lastRunError = null;
+                    EnsureInspectionLogSession();
+                    var singleRunOptions = new InspectionExecutionOptions
+                    {
+                        SessionContext = GetCurrentImageOutputSessionContext()
+                    };
                     // snap is owned by this method and is disposed after the read-only inspection.
                     // Do not clone a 20 MP frame solely for the Task boundary.
-                    inspectionResult = await Task.Run(() => _inspectionService.Inspect(snap, configCopy, _dbManagerService));
+                    inspectionResult = await Task.Run(() => _inspectionService.Inspect(snap, configCopy, _dbManagerService, singleRunOptions));
                     if (inspectionResult != null)
                     {
                         if (imageSourceMs.HasValue && !string.IsNullOrWhiteSpace(imageSourceNodeRefName))

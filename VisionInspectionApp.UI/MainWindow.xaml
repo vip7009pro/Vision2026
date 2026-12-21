@@ -354,6 +354,8 @@
         <Grid.RowDefinitions>
             <!-- Custom Frameless Title Bar + MenuStrip (Height: 42) -->
             <RowDefinition Height="Auto" />
+            <!-- Disk Space Guard Alert Banner (chỉ hiện khi ổ đĩa sắp đầy) -->
+            <RowDefinition Height="Auto" />
             <!-- Main Content Tabs -->
             <RowDefinition Height="*" />
             <!-- Bottom Global Status Bar -->
@@ -564,10 +566,72 @@
         </Border>
 
         <!-- =================================================================== -->
+        <!-- 1.5. DISK SPACE GUARD ALERT BANNER (chỉ hiện khi Warning/Critical)  -->
+        <!-- =================================================================== -->
+        <Border x:Name="DiskSpaceAlertBanner"
+                Grid.Row="1"
+                Visibility="{Binding IsDiskSpaceAlertVisible, Converter={StaticResource BoolToVis}}"
+                BorderThickness="0,0,0,1"
+                Padding="12,5">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Background" Value="#FEF3C7" />
+                    <Setter Property="BorderBrush" Value="#F59E0B" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding DiskSpaceAlertSeverity}" Value="Critical">
+                            <Setter Property="Background" Value="#FEE2E2" />
+                            <Setter Property="BorderBrush" Value="#EF4444" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                    <Button x:Name="BtnOpenDiskAlertFolder"
+                            Command="{Binding OpenDiskAlertFolderCommand}"
+                            Content="📂 Mở thư mục"
+                            Padding="10,2"
+                            Margin="0,0,6,0"
+                            FontSize="11.5"
+                            FontWeight="SemiBold"
+                            Background="#0EA5E9"
+                            Foreground="White"
+                            BorderThickness="0"
+                            Cursor="Hand" />
+                    <Button x:Name="BtnDismissDiskAlert"
+                            Command="{Binding DismissDiskAlertCommand}"
+                            Content="✕ Ẩn tạm"
+                            Padding="8,2"
+                            FontSize="11"
+                            Background="Transparent"
+                            BorderBrush="#60000000"
+                            BorderThickness="1"
+                            Cursor="Hand" />
+                </StackPanel>
+                <TextBlock Text="{Binding DiskSpaceAlertMessage}"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           TextWrapping="Wrap">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="#92400E" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding DiskSpaceAlertSeverity}" Value="Critical">
+                                    <Setter Property="Foreground" Value="#991B1B" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </DockPanel>
+        </Border>
+
+        <!-- =================================================================== -->
         <!-- 2. MAIN NAVIGATION TABS                                              -->
         <!-- =================================================================== -->
         <TabControl x:Name="MainNavigationTabControl"
-                    Grid.Row="1"
+                    Grid.Row="2"
                     Style="{StaticResource MainNavigationTabControlStyle}"
                     SelectionChanged="MainNavigationTabControl_SelectionChanged"
                     SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
@@ -595,7 +659,7 @@
         <!-- =================================================================== -->
         <!-- 3. GLOBAL STATUS BAR (BOTTOM)                                        -->
         <!-- =================================================================== -->
-        <StatusBar Grid.Row="2" Background="{DynamicResource DarkBackgroundBrush}" Foreground="{DynamicResource TextBrush}" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DarkBorderBrush}" Padding="8,3">
+        <StatusBar Grid.Row="3" Background="{DynamicResource DarkBackgroundBrush}" Foreground="{DynamicResource TextBrush}" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DarkBorderBrush}" Padding="8,3">
             <StatusBarItem>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="{Binding GlobalStatusMessage}" FontSize="11.5" VerticalAlignment="Center">

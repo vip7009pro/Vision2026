@@ -12,7 +12,7 @@ namespace VisionInspectionApp.Application;
 
 public partial class InspectionService
 {
-    private static void ExecuteImageOutputs(VisionConfig config, InspectionResult result, Mat rawInputImage, Func<string, Mat> getNodeOutputImage, Dictionary<string, ToolGraphNode> nodesById, List<ToolGraphEdge> edges)
+    private static void ExecuteImageOutputs(VisionConfig config, InspectionResult result, Mat rawInputImage, Func<string, Mat> getNodeOutputImage, Dictionary<string, ToolGraphNode> nodesById, List<ToolGraphEdge> edges, InspectionExecutionOptions? options = null)
     {
         if (config.ImageOutputs is null || config.ImageOutputs.Count == 0 || rawInputImage is null || rawInputImage.Empty())
         {
@@ -70,14 +70,14 @@ public partial class InspectionService
                 }
 
                 var now = DateTime.Now;
-                var prodName = !string.IsNullOrWhiteSpace(config.ProductName) ? config.ProductName : (config.ProductCode ?? "");
+                var sessionCtx = options?.ResolveSessionContext();
+                var prodName = !string.IsNullOrWhiteSpace(config.ProductName)
+                    ? config.ProductName
+                    : (!string.IsNullOrWhiteSpace(sessionCtx?.ProductName) ? sessionCtx!.ProductName! : (config.ProductCode ?? ""));
+                var sessionCodeSafe = ImageOutputPathHelper.SanitizePathSegment(sessionCtx?.SessionCode, $"Manual_{(sessionCtx?.SessionStartTime ?? now):yyyyMMdd}");
+                var dateFolderStr = (sessionCtx?.SessionStartTime ?? now).ToString("yyyy-MM-dd");
 
-                var folder = string.IsNullOrWhiteSpace(io.SaveFolderPath) ? @"C:\VisionOutput" : io.SaveFolderPath;
-                folder = folder.Replace("{ProductCode}", config.ProductCode ?? "")
-                               .Replace("{ProductName}", prodName)
-                               .Replace("{YYYY}", now.ToString("yyyy"))
-                               .Replace("{MM}", now.ToString("MM"))
-                               .Replace("{DD}", now.ToString("dd"));
+                var folder = ImageOutputPathHelper.ResolveOutputDirectory(io, config, sessionCtx, now);
 
                 var fileName = string.IsNullOrWhiteSpace(io.FileNameFormat) ? "IMG_{YYYY}{MM}{DD}_{HH}{mm}{ss}" : io.FileNameFormat;
                 fileName = fileName.Replace("{YYYY}", now.ToString("yyyy"))
@@ -89,6 +89,8 @@ public partial class InspectionService
                                    .Replace("{Count}", now.Ticks.ToString()[^6..])
                                    .Replace("{ProductCode}", config.ProductCode ?? "")
                                    .Replace("{ProductName}", prodName)
+                                   .Replace("{Session}", sessionCodeSafe)
+                                   .Replace("{Date}", dateFolderStr)
                                    .Replace("{Status}", result.Pass ? "PASS" : "FAIL");
 
                 var vars = ConditionEvaluator.BuildVariableMap(result, config);

@@ -2031,7 +2031,7 @@ public partial class InspectionService
                         ExecutePlcNodes(config, result, _plcManager);
                         ExecuteDbNodes(config, result, effectiveDbManager, DbExecutionTiming.AfterFlow);
                     }
-                    ExecuteImageOutputs(config, result, image, GetNodeOutputImage, nodesById, edges);
+                    ExecuteImageOutputs(config, result, image, GetNodeOutputImage, nodesById, edges, effectiveOptions);
 
                     result.Timings.ToolQueueWaitMs = TicksToMs(Interlocked.Read(ref toolWait.Ticks));
                     result.Timings.TotalMs = (int)Math.Max(0, swTotal.ElapsedMilliseconds);
@@ -3729,7 +3729,7 @@ public partial class InspectionService
                 ExecuteDbNodes(config, result, effectiveDbManager, DbExecutionTiming.AfterFlow);
             }
 
-            ExecuteImageOutputs(config, result, image, GetNodeOutputImage, nodesById, edges);
+            ExecuteImageOutputs(config, result, image, GetNodeOutputImage, nodesById, edges, effectiveOptions);
 
             result.Timings.ToolQueueWaitMs = TicksToMs(Interlocked.Read(ref toolWait.Ticks));
             result.Timings.TotalMs = (int)Math.Max(0, swTotal.ElapsedMilliseconds);

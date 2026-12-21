@@ -59,6 +59,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty]
     private string _licenseStatusTooltip = "Thông tin bản quyền phần mềm";
 
+    // Disk Space Guard alert banner state (xuyên suốt mọi tab)
+    private DiskSpaceStatusLevel? _dismissedDiskAlertLevel;
+
+    [ObservableProperty]
+    private bool _isDiskSpaceAlertVisible;
+
+    [ObservableProperty]
+    private string _diskSpaceAlertMessage = "";
+
+    [ObservableProperty]
+    private string _diskSpaceAlertSeverity = "Warning"; // Warning, Critical
+
+    [ObservableProperty]
+    private string _diskSpaceAlertFolderPath = "";
+
     private readonly IRecentJobsService? _recentJobsService;
     private readonly LightingControllerService? _lightingService;
     private readonly IOtaUpdateService? _otaService;
@@ -171,7 +186,26 @@ public sealed partial class MainWindowViewModel : ObservableObject
                     HandleContinuousRunningStateChanged();
                 }
             };
+            ToolEditor.DiskSpaceStatusChanged += (_, snapshot) =>
+            {
+                var dispatcher = System.Windows.Application.Current?.Dispatcher;
+                if (dispatcher != null && !dispatcher.CheckAccess())
+                {
+                    dispatcher.InvokeAsync(() => ApplyDiskSpaceGuardBanner(snapshot));
+                }
+                else
+                {
+                    ApplyDiskSpaceGuardBanner(snapshot);
+                }
+            };
         }
+
+        OpenDiskAlertFolderCommand = new RelayCommand(() => ToolEditor?.OpenDiskGuardFolderCommand.Execute(null));
+        DismissDiskAlertCommand = new RelayCommand(() =>
+        {
+            _dismissedDiskAlertLevel = ToolEditor?.DiskSpaceLevel;
+            IsDiskSpaceAlertVisible = false;
+        });
 
         CloseJobCommand = new RelayCommand(CloseJob);
         SwitchTabCommand = new RelayCommand<object>(ExecuteSwitchTab, CanExecuteSwitchTab);
@@ -200,6 +234,41 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             _ = CheckUpdateInBackgroundAsync();
         }
+
+        if (ToolEditor != null)
+        {
+            var initialDiskSnapshot = ToolEditor.RefreshDiskSpaceStatusNow();
+            ApplyDiskSpaceGuardBanner(initialDiskSnapshot);
+        }
+    }
+
+    public ICommand OpenDiskAlertFolderCommand { get; }
+    public ICommand DismissDiskAlertCommand { get; }
+
+    public void ApplyDiskSpaceGuardBanner(DiskSpaceGuardSnapshot snapshot)
+    {
+        if (snapshot is null || !snapshot.IsAlertActive)
+        {
+            _dismissedDiskAlertLevel = null;
+            IsDiskSpaceAlertVisible = false;
+            DiskSpaceAlertMessage = string.Empty;
+            DiskSpaceAlertSeverity = "Info";
+            DiskSpaceAlertFolderPath = string.Empty;
+            return;
+        }
+
+        DiskSpaceAlertMessage = snapshot.AlertMessage;
+        DiskSpaceAlertSeverity = snapshot.WorstLevel == DiskSpaceStatusLevel.Critical ? "Critical" : "Warning";
+        DiskSpaceAlertFolderPath = snapshot.PrimaryDrive?.MonitoredPath ?? snapshot.PrimaryDrive?.DriveRoot ?? string.Empty;
+
+        // Nếu người dùng đã ẩn tạm Warning nhưng sau đó tụt xuống Critical -> tự bật cảnh báo lại ngay
+        if (_dismissedDiskAlertLevel.HasValue && (int)snapshot.WorstLevel <= (int)_dismissedDiskAlertLevel.Value)
+        {
+            IsDiskSpaceAlertVisible = false;
+            return;
+        }
+
+        IsDiskSpaceAlertVisible = true;
     }
 
     public void SetGlobalStatus(string message, string severity = "Info")

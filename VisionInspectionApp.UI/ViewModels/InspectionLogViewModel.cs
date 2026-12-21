@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -43,6 +44,8 @@ public partial class InspectionLogViewModel : ObservableObject, IDisposable
         ToggleCpkPanelCommand = new RelayCommand(() => IsCpkPanelVisible = !IsCpkPanelVisible);
         DeleteSessionCommand = new AsyncRelayCommand(DeleteSelectedSessionAsync);
         ClearAllCommand = new AsyncRelayCommand(ClearAllHistoryAsync);
+        OpenSessionImageFolderCommand = new RelayCommand<InspectionSessionRecord?>(OpenSessionImageFolder);
+        OpenSelectedSessionImageFolderCommand = new RelayCommand(() => OpenSessionImageFolder(SelectedSession));
 
         _ = LoadSessionsAsync();
     }
@@ -211,6 +214,145 @@ public partial class InspectionLogViewModel : ObservableObject, IDisposable
     public IRelayCommand ToggleCpkPanelCommand { get; }
     public IAsyncRelayCommand DeleteSessionCommand { get; }
     public IAsyncRelayCommand ClearAllCommand { get; }
+    public IRelayCommand<InspectionSessionRecord?> OpenSessionImageFolderCommand { get; }
+    public IRelayCommand OpenSelectedSessionImageFolderCommand { get; }
+
+    /// <summary>
+    /// Delegate tùy chọn cho unit test (mặc định mở Windows Explorer).
+    /// </summary>
+    public Action<string>? OpenFolderAction { get; set; }
+
+    /// <summary>
+    /// Delegate tùy chọn hỏi người dùng có mở thư mục cha không khi thư mục phiên chưa có ảnh.
+    /// </summary>
+    public Func<string, string, bool>? ConfirmOpenParentFolderAction { get; set; }
+
+    public string? ResolveExistingImageFolderForSession(
+        InspectionSessionRecord? session,
+        out string expectedPath,
+        out bool isFallbackParent)
+    {
+        expectedPath = string.Empty;
+        isFallbackParent = false;
+        if (session is null) return null;
+
+        // 1. Ưu tiên các thư mục thực tế đã ghi nhận trong phiên
+        if (session.ImageOutputFolders is { Count: > 0 })
+        {
+            foreach (var f in session.ImageOutputFolders)
+            {
+                if (!string.IsNullOrWhiteSpace(f))
+                {
+                    if (string.IsNullOrWhiteSpace(expectedPath)) expectedPath = f;
+                    if (Directory.Exists(f)) return f;
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(session.ImageOutputFolderPath))
+        {
+            if (string.IsNullOrWhiteSpace(expectedPath)) expectedPath = session.ImageOutputFolderPath;
+            if (Directory.Exists(session.ImageOutputFolderPath)) return session.ImageOutputFolderPath;
+        }
+
+        // 2. Fallback theo cấu trúc chuẩn mặc định: C:\VisionOutput\{ProductName}\{yyyy-MM-dd}\{SessionCode}
+        var defaultFallback = ImageOutputPathHelper.BuildDefaultFallbackFolderForSession(session);
+        if (Directory.Exists(defaultFallback))
+        {
+            if (string.IsNullOrWhiteSpace(expectedPath)) expectedPath = defaultFallback;
+            return defaultFallback;
+        }
+
+        if (string.IsNullOrWhiteSpace(expectedPath)) expectedPath = defaultFallback;
+
+        // 3. Nếu phiên chưa có ảnh được lưu (VD: 100% PASS khi chỉ lưu NG), tìm thư mục cha gần nhất tồn tại
+        try
+        {
+            var current = Path.GetDirectoryName(expectedPath);
+            int maxLevelsUp = 3; // Ngày -> ProductName -> Root
+            while (!string.IsNullOrWhiteSpace(current) && maxLevelsUp-- > 0)
+            {
+                if (Directory.Exists(current))
+                {
+                    isFallbackParent = true;
+                    return current;
+                }
+                var parent = Path.GetDirectoryName(current);
+                if (string.Equals(parent, current, StringComparison.OrdinalIgnoreCase)) break;
+                current = parent;
+            }
+        }
+        catch { }
+
+        return null;
+    }
+
+    private void OpenSessionImageFolder(InspectionSessionRecord? session)
+    {
+        if (session is null)
+        {
+            StatusMessage = "⚠️ Vui lòng chọn một phiên để mở thư mục ảnh.";
+            return;
+        }
+
+        var resolved = ResolveExistingImageFolderForSession(session, out var expectedPath, out var isFallbackParent);
+        var opener = OpenFolderAction ?? DefaultOpenFolderInExplorer;
+
+        if (!string.IsNullOrWhiteSpace(resolved) && !isFallbackParent)
+        {
+            try
+            {
+                opener(resolved);
+                StatusMessage = $"📂 Đã mở thư mục ảnh phiên {session.SessionCode}: {resolved}";
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"❌ Lỗi mở thư mục ảnh: {ex.Message}";
+            }
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(resolved) && isFallbackParent)
+        {
+            StatusMessage = $"⚠️ Phiên {session.SessionCode} chưa có ảnh được lưu tại: {expectedPath}";
+            bool openParent = ConfirmOpenParentFolderAction != null
+                ? ConfirmOpenParentFolderAction(expectedPath, resolved)
+                : MessageBox.Show(
+                    $"Phiên '{session.SessionCode}' chưa có ảnh nào được lưu tại:\n{expectedPath}\n\nBạn có muốn mở thư mục cha gần nhất không?\n{resolved}",
+                    "Chưa có ảnh phiên",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Information) == MessageBoxResult.Yes;
+
+            if (openParent)
+            {
+                try
+                {
+                    opener(resolved);
+                    StatusMessage = $"📂 Đã mở thư mục cha: {resolved}";
+                }
+                catch (Exception ex)
+                {
+                    StatusMessage = $"❌ Lỗi mở thư mục cha: {ex.Message}";
+                }
+            }
+            return;
+        }
+
+        StatusMessage = $"⚠️ Chưa tìm thấy thư mục ảnh nào cho phiên {session.SessionCode} ({expectedPath}).";
+        if (OpenFolderAction == null)
+        {
+            MessageBox.Show(
+                $"Chưa tìm thấy thư mục ảnh nào cho phiên '{session.SessionCode}'.\nĐường dẫn dự kiến:\n{expectedPath}",
+                "Không tìm thấy thư mục ảnh",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+    }
+
+    private static void DefaultOpenFolderInExplorer(string path)
+    {
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+    }
 
     // ─── Change Handlers ─────────────────────────────────────────────
 

@@ -27,6 +27,37 @@ public sealed class InspectionSessionRecord
     public double IdleSeconds { get; set; }
     public double StopWithErrorSeconds { get; set; }
 
+    /// <summary>
+    /// Đường dẫn thư mục lưu ảnh chính của phiên kiểm tra (tương thích ngược JSON cũ).
+    /// </summary>
+    public string ImageOutputFolderPath { get; set; } = "";
+
+    /// <summary>
+    /// Danh sách các thư mục lưu ảnh đã ghi nhận trong phiên (hỗ trợ trường hợp có nhiều node ImageOutput).
+    /// </summary>
+    public List<string> ImageOutputFolders { get; set; } = new();
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasImageOutputFolder => !string.IsNullOrWhiteSpace(GetPrimaryImageOutputFolder());
+
+    public string GetPrimaryImageOutputFolder()
+    {
+        if (ImageOutputFolders is { Count: > 0 })
+        {
+            foreach (var f in ImageOutputFolders)
+            {
+                if (!string.IsNullOrWhiteSpace(f) && System.IO.Directory.Exists(f))
+                    return f;
+            }
+
+            var firstNonEmpty = ImageOutputFolders.Find(f => !string.IsNullOrWhiteSpace(f));
+            if (!string.IsNullOrWhiteSpace(firstNonEmpty))
+                return firstNonEmpty;
+        }
+
+        return ImageOutputFolderPath ?? "";
+    }
+
     public TimeSpan Duration => (EndTime ?? DateTime.Now) - StartTime;
     public TimeSpan PureRunDuration => TimeSpan.FromSeconds(Math.Max(0, PureRunSeconds));
     public TimeSpan IdleDuration => TimeSpan.FromSeconds(Math.Max(0, IdleSeconds));

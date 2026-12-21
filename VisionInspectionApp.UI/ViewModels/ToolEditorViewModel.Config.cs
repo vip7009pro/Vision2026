@@ -433,12 +433,14 @@ namespace VisionInspectionApp.UI.ViewModels
                         {
                             await dispatcher.InvokeAsync(() =>
                             {
+                                RefreshDiskSpaceStatusNow();
                                 RefreshOriginTemplatePreview();
                                 OnRunOnceClicked();
                             });
                         }
                         else
                         {
+                            RefreshDiskSpaceStatusNow();
                             RefreshOriginTemplatePreview();
                             OnRunOnceClicked();
                         }
@@ -449,6 +451,7 @@ namespace VisionInspectionApp.UI.ViewModels
                         {
                             await dispatcher.InvokeAsync(() =>
                             {
+                                RefreshDiskSpaceStatusNow();
                                 RefreshOriginTemplatePreview();
                                 RefreshPreviews();
                             });

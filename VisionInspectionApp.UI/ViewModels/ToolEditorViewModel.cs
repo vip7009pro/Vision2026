@@ -1577,6 +1577,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(AvailableImageNodes));
                 OnPropertyChanged(nameof(ImageOutput_InputNodeChoice));
                 OnPropertyChanged(nameof(ImageOutput_SaveFolderPath));
+                OnPropertyChanged(nameof(ImageOutput_OrganizeByProductDateSession));
+                OnPropertyChanged(nameof(ImageOutput_ResolvedFolderPreview));
                 OnPropertyChanged(nameof(ImageOutput_FileNameFormat));
                 OnPropertyChanged(nameof(ImageOutput_Format));
                 OnPropertyChanged(nameof(ImageOutput_EnableOutput));

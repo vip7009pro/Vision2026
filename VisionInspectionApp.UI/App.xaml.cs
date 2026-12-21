@@ -87,6 +87,7 @@ public partial class App : System.Windows.Application
                 // Camera & Batch Processing Services
                 services.AddSingleton<CameraService>();
                 services.AddSingleton<BatchProcessingService>();
+                services.AddSingleton<VisionInspectionApp.Application.Services.DiskSpaceGuardService>();
                 services.AddSingleton<VisionInspectionApp.Application.Services.IInspectionLogService, VisionInspectionApp.Application.Services.InspectionLogService>();
                 services.AddTransient<InspectionLogViewModel>();
 

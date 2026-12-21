@@ -37,6 +37,9 @@ public sealed class GlobalAppSettings
 
     // Cấu hình hiệu năng & đa luồng CPU (0 = Tự động tối ưu theo số nhân/luồng của máy)
     public PerformanceSettings Performance { get; set; } = new();
+
+    // Cảnh báo dung lượng ổ đĩa lưu ảnh (Disk Space Guard - chỉ cảnh báo UI, không tự xóa ảnh)
+    public DiskSpaceGuardSettings DiskSpaceGuard { get; set; } = new();
 }
 
 public sealed class OtaSettings

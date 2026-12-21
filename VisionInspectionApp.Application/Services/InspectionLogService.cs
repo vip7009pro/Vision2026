@@ -343,6 +343,43 @@ public sealed class InspectionLogService : IInspectionLogService
         }
     }
 
+    public void RegisterCurrentSessionImageOutputFolder(string? folderPath)
+    {
+        var session = _currentSession;
+        if (session == null || string.IsNullOrWhiteSpace(folderPath)) return;
+
+        if (RegisterImageFolderOnSession(session, folderPath))
+        {
+            _dirtySessions[session.Id] = 1;
+            SaveSessionsIndex();
+            SessionUpdated?.Invoke(this, session);
+        }
+    }
+
+    private bool RegisterImageFolderOnSession(InspectionSessionRecord session, string? folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath)) return false;
+
+        string normalized = folderPath.Trim();
+        bool changed = false;
+        lock (_lock)
+        {
+            session.ImageOutputFolders ??= new List<string>();
+            if (!session.ImageOutputFolders.Any(f => string.Equals(f, normalized, StringComparison.OrdinalIgnoreCase)))
+            {
+                session.ImageOutputFolders.Add(normalized);
+                changed = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(session.ImageOutputFolderPath))
+            {
+                session.ImageOutputFolderPath = normalized;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
     /// <summary>
     /// Đợi Background Worker xử lý hết toàn bộ part đã enqueue (hoặc tối đa <paramref name="timeoutMs"/> ms).
     /// Có timeout để không bao giờ treo ứng dụng khi tắt máy/thay Job.
@@ -365,6 +402,33 @@ public sealed class InspectionLogService : IInspectionLogService
         var session = _currentSession;
         var channel = _logChannel;
         if (session == null || channel == null || result == null) return;
+
+        // Ghi nhận thư mục lưu ảnh của phiên (từ file đã lưu thực tế hoặc dự kiến nếu phiên chưa có ảnh NG)
+        bool folderChanged = false;
+        if (result.ImageOutputs is { Count: > 0 })
+        {
+            foreach (var ioRes in result.ImageOutputs)
+            {
+                if (ioRes.Saved && !string.IsNullOrWhiteSpace(ioRes.SavedFilePath))
+                {
+                    var dir = Path.GetDirectoryName(ioRes.SavedFilePath);
+                    if (RegisterImageFolderOnSession(session, dir))
+                        folderChanged = true;
+                }
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(session.ImageOutputFolderPath) && config != null)
+        {
+            var expectedDir = ImageOutputPathHelper.ResolvePrimaryExpectedFolderForSession(config, session);
+            if (RegisterImageFolderOnSession(session, expectedDir))
+                folderChanged = true;
+        }
+
+        if (folderChanged)
+        {
+            _dirtySessions[session.Id] = 1;
+        }
 
         // Trích xuất bản ghi gọn nhẹ ngay trước khi đẩy vào channel để tránh ghim hàng nghìn InspectionResult nặng trong RAM
         var part = ExtractPartRecord(session.Id, partIndex, result, config);

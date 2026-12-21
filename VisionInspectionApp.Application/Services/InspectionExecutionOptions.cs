@@ -1,3 +1,6 @@
+using System;
+using VisionInspectionApp.Application.Services;
+
 namespace VisionInspectionApp.Application;
 
 /// <summary>
@@ -33,4 +36,17 @@ public sealed class InspectionExecutionOptions
     /// Hoãn thực thi PLC/DB AfterFlow ra bước Commit theo thứ tự FIFO (dùng cho chế độ Multi-Worker).
     /// </summary>
     public bool DeferPostFlowSideEffects { get; init; } = false;
+
+    /// <summary>
+    /// Ngữ cảnh phiên kiểm tra hiện tại dùng để tổ chức thư mục lưu ảnh theo ProductName/Ngày/Phiên.
+    /// </summary>
+    public ImageOutputSessionContext? SessionContext { get; init; }
+
+    /// <summary>
+    /// Delegate động trả về ngữ cảnh phiên hiện tại (ưu tiên dùng khi chạy liên tục để tự cập nhật nếu tách phiên giữa chừng).
+    /// </summary>
+    public Func<ImageOutputSessionContext?>? SessionContextProvider { get; init; }
+
+    public ImageOutputSessionContext? ResolveSessionContext()
+        => SessionContextProvider?.Invoke() ?? SessionContext;
 }
