@@ -1554,6 +1554,111 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
         }
     }
 
+    private static readonly System.Text.RegularExpressions.Regex CanonicalCameraNumberRegex =
+        new(@"^(?:camera|cam|imagesource|imgsource|source|channel|ch|c)[\s_\-]*([1-9]\d*)$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static string NormalizeCameraKey(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return string.Empty;
+        return new string(key.Trim().Where(ch => !char.IsWhiteSpace(ch) && ch != '_' && ch != '-').ToArray());
+    }
+
+    private static int TryExtractCameraIndex(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return -1;
+        var m = CanonicalCameraNumberRegex.Match(key.Trim());
+        if (m.Success && int.TryParse(m.Groups[1].Value, out int num) && num > 0)
+        {
+            return num;
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// So khớp thông minh CameraKey trong bảng PLC Handshake với CameraPassMap từ pipeline
+    /// (hỗ trợ khớp trực tiếp, bỏ dấu cách/_/-, và khớp alias cùng chỉ số như "Camera 1" &lt;-&gt; "CAM1" &lt;-&gt; "ImageSource1").
+    /// </summary>
+    public static bool TryResolveCameraKey(
+        string? configuredKey,
+        IReadOnlyDictionary<string, bool>? cameraPassMap,
+        out string matchedKey,
+        out bool isPass)
+    {
+        matchedKey = string.Empty;
+        isPass = false;
+        if (string.IsNullOrWhiteSpace(configuredKey) || cameraPassMap == null || cameraPassMap.Count == 0)
+        {
+            return false;
+        }
+
+        string trimmed = configuredKey.Trim();
+        // 1) Khớp trực tiếp
+        if (cameraPassMap.TryGetValue(trimmed, out bool direct))
+        {
+            matchedKey = trimmed;
+            isPass = direct;
+            return true;
+        }
+
+        // 2) Khớp không phân biệt hoa thường
+        foreach (var kv in cameraPassMap)
+        {
+            if (string.Equals(kv.Key, trimmed, StringComparison.OrdinalIgnoreCase))
+            {
+                matchedKey = kv.Key;
+                isPass = kv.Value;
+                return true;
+            }
+        }
+
+        // 3) Khớp chuẩn hóa (bỏ khoảng trắng, _, -)
+        string normCfg = NormalizeCameraKey(trimmed);
+        if (!string.IsNullOrEmpty(normCfg))
+        {
+            foreach (var kv in cameraPassMap)
+            {
+                if (string.Equals(NormalizeCameraKey(kv.Key), normCfg, StringComparison.OrdinalIgnoreCase))
+                {
+                    matchedKey = kv.Key;
+                    isPass = kv.Value;
+                    return true;
+                }
+            }
+        }
+
+        // 4) Khớp theo chỉ số camera chuẩn (Camera 1 <-> CAM1 <-> ImageSource1)
+        int cfgIdx = TryExtractCameraIndex(trimmed);
+        if (cfgIdx > 0)
+        {
+            string? fallbackKey = null;
+            bool fallbackPass = false;
+            foreach (var kv in cameraPassMap)
+            {
+                if (TryExtractCameraIndex(kv.Key) == cfgIdx)
+                {
+                    if (string.Equals(kv.Key, $"CAM{cfgIdx}", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(kv.Key, $"ImageSource{cfgIdx}", StringComparison.OrdinalIgnoreCase))
+                    {
+                        matchedKey = kv.Key;
+                        isPass = kv.Value;
+                        return true;
+                    }
+                    fallbackKey ??= kv.Key;
+                    if (fallbackKey == kv.Key) fallbackPass = kv.Value;
+                }
+            }
+            if (fallbackKey != null)
+            {
+                matchedKey = fallbackKey;
+                isPass = fallbackPass;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private async Task WritePerCameraOutputsAsync(PlcHandshakeOutcome outcome, CancellationToken ct)
     {
         if (_plcManager == null || CameraOutputs == null || CameraOutputs.Count == 0 || outcome.CameraPassMap == null)
@@ -1567,46 +1672,42 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
             if (cam == null || !cam.IsEnabled || string.IsNullOrWhiteSpace(cam.CameraKey))
                 continue;
 
-            bool? camPass = null;
-            if (outcome.CameraPassMap.TryGetValue(cam.CameraKey.Trim(), out bool direct))
+            if (!TryResolveCameraKey(cam.CameraKey, outcome.CameraPassMap, out var matchedKey, out bool camPass))
             {
-                camPass = direct;
-            }
-            else
-            {
-                foreach (var kv in outcome.CameraPassMap)
-                {
-                    if (string.Equals(kv.Key, cam.CameraKey.Trim(), StringComparison.OrdinalIgnoreCase))
-                    {
-                        camPass = kv.Value;
-                        break;
-                    }
-                }
+                Debug.WriteLine($"[PLC PerCam] SKIP: Không khớp CameraKey='{cam.CameraKey}' với [{string.Join(", ", outcome.CameraPassMap.Keys)}]");
+                continue;
             }
 
-            if (!camPass.HasValue) continue;
+            Debug.WriteLine($"[PLC PerCam] '{cam.CameraKey}' -> '{matchedKey}' | Pass={camPass} | Word={cam.ResultWordTagName} | Bits={cam.PassTagName}/{cam.NgTagName}");
 
             if (writeBits)
             {
                 if (!string.IsNullOrWhiteSpace(cam.PassTagName))
                 {
-                    await EmitSignalAsync(cam.PassTagName.Trim(), PassSignalType, camPass.Value, ct);
+                    await EmitSignalAsync(cam.PassTagName.Trim(), PassSignalType, camPass, ct);
                 }
                 if (!string.IsNullOrWhiteSpace(cam.NgTagName))
                 {
-                    await EmitSignalAsync(cam.NgTagName.Trim(), NgSignalType, !camPass.Value, ct);
+                    await EmitSignalAsync(cam.NgTagName.Trim(), NgSignalType, !camPass, ct);
                 }
             }
 
             if (writeWord && !string.IsNullOrWhiteSpace(cam.ResultWordTagName))
             {
                 short? overrideVal = null;
-                if (outcome.CameraNumericCodeOverrides != null &&
-                    outcome.CameraNumericCodeOverrides.TryGetValue(cam.CameraKey.Trim(), out short ov))
+                if (outcome.CameraNumericCodeOverrides != null)
                 {
-                    overrideVal = ov;
+                    if (outcome.CameraNumericCodeOverrides.TryGetValue(cam.CameraKey.Trim(), out short ov1))
+                    {
+                        overrideVal = ov1;
+                    }
+                    else if (!string.IsNullOrWhiteSpace(matchedKey) &&
+                             outcome.CameraNumericCodeOverrides.TryGetValue(matchedKey, out short ov2))
+                    {
+                        overrideVal = ov2;
+                    }
                 }
-                short numericVal = overrideVal ?? (camPass.Value ? cam.PassNumericValue : cam.NgNumericValue);
+                short numericVal = overrideVal ?? (camPass ? cam.PassNumericValue : cam.NgNumericValue);
                 await _plcManager.WriteTagValueAsync(_plcId, cam.ResultWordTagName.Trim(), numericVal, ct);
             }
         }

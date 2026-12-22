@@ -530,7 +530,9 @@ public partial class PlcManagerViewModel : ObservableObject
     [RelayCommand]
     private void SaveConfig()
     {
+        _plcService.EnsureIndustrialTagsRegistered();
         _plcService.SaveGlobalConfig();
+        RefreshAvailableTagsAndPlcs();
         System.Windows.MessageBox.Show("Toàn bộ Cấu hình Kết nối PLC, Danh bạ Tags và Thông số Công nghiệp (Handshake, Heartbeat, Motion, Shift Register) đã được lưu thành công!", "Lưu Cấu Hình PLC", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
     }
 

@@ -706,8 +706,6 @@ namespace VisionInspectionApp.UI.ViewModels
             SyncToolGraphToConfig();
             EnsureTemplatePathsAbsolute(_config);
 
-            _ = PrepareHandshakeForContinuousStartAsync(myGen, token);
-
             var configCopy = _config;
             var folderFilesBySource = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
             var folderIndexBySource = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -738,6 +736,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 var uiThrottleSw = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
+                    // Đảm bảo SetReadyAsync() (ghi Idle) hoàn tất TRƯỚC khi chạy lượt kiểm tra đầu tiên
+                    await PrepareHandshakeForContinuousStartAsync(myGen, token).ConfigureAwait(false);
                     while (!token.IsCancellationRequested && IsRunningFolderFlow)
                     {
                         var cycleSw = System.Diagnostics.Stopwatch.StartNew();
@@ -951,6 +951,7 @@ namespace VisionInspectionApp.UI.ViewModels
             }
 
             var camPassMap = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            int idx = 1;
             foreach (var kv in result.BranchResults)
             {
                 camPassMap[kv.Key] = kv.Value.IsPass;
@@ -958,6 +959,12 @@ namespace VisionInspectionApp.UI.ViewModels
                 {
                     camPassMap[kv.Value.CameraSlotId] = kv.Value.IsPass;
                 }
+                // Tự động bổ sung alias chuẩn để khớp với cấu hình mặc định trong bảng Handshake ("Camera 1" / "CAM1" / "ImageSource1")
+                camPassMap.TryAdd($"Camera {idx}", kv.Value.IsPass);
+                camPassMap.TryAdd($"Camera{idx}", kv.Value.IsPass);
+                camPassMap.TryAdd($"CAM{idx}", kv.Value.IsPass);
+                camPassMap.TryAdd($"ImageSource{idx}", kv.Value.IsPass);
+                idx++;
             }
 
             short? overallCodeOverride = result.MasterJudge?.PlcNumericCode;

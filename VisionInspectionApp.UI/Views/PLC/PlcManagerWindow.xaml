@@ -448,7 +448,7 @@
                                         <Button Content="🗑 Xóa dòng" Command="{Binding RemoveCameraPlcOutputCommand}" Padding="8,4"/>
                                     </StackPanel>
                                 </DockPanel>
-                                <TextBlock Text="Cấu hình địa chỉ Bit (OK/NG) và thanh ghi Word Int16 (giá trị OK/NG/Idle) riêng cho từng camera. Khi chạy đa camera, hệ thống ghi kết quả Master và từng camera xong (Data-Before-Strobe) rồi mới dựng xung Done." FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                <TextBlock Text="Cấu hình địa chỉ Bit (OK/NG) và thanh ghi Word Int16 (OK/NG/Idle) riêng cho từng camera. Cột Camera tự động khớp tên/alias (vd: 'Camera 1' ↔ 'CAM1' ↔ 'ImageSource1'). Khi chạy đa camera, hệ thống ghi kết quả Master + từng camera (Data-Before-Strobe) rồi mới dựng xung Done; nếu bấm 'Chạy 1 lần' hãy bật tùy chọn 'Gửi Handshake PLC khi bấm Chạy 1 lần'." FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
 
                                 <DataGrid x:Name="DgPerCameraPlcOutputs"
                                           ItemsSource="{Binding Handshake.CameraOutputs}"

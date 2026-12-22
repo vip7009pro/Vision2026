@@ -44,8 +44,9 @@ public static class MultiCameraApproach1Tests
         Test_13_PostRun_MultiOrigin_SeparateResults_Overlays_And_NodeStatus();
         Test_14_ImageSource_And_ImageOutput_IsolatedPreview_Overlays_And_SavedOutput();
         Test_15_MultiCamera_GridZoomPanOverlay_And_20SlotPreview_SingleAndContinuous();
+        Test_16_PerCameraPlc_CameraKeyAliasMatching_Camera1ToImageSource1_WritesOkNgNotIdle();
 
-        Console.WriteLine("✅ ALL MULTI-CAMERA APPROACH 1 TESTS PASSED (15/15)!");
+        Console.WriteLine("✅ ALL MULTI-CAMERA APPROACH 1 TESTS PASSED (16/16)!");
         Console.WriteLine("=================================================================\n");
     }
 
@@ -1314,6 +1315,98 @@ public static class MultiCameraApproach1Tests
         {
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
+        Console.WriteLine("PASSED");
+    }
+
+    private static void Test_16_PerCameraPlc_CameraKeyAliasMatching_Camera1ToImageSource1_WritesOkNgNotIdle()
+    {
+        Console.Write("--- [16/16] Per-camera PLC CameraKey alias matching ('Camera 1'/'Camera 2' <-> 'ImageSource1'/'ImageSource2')... ");
+
+        // 1) Unit test trực tiếp TryResolveCameraKey không cần BuildPlcHandshakeOutcome
+        var rawMap = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ImageSource1"] = true,
+            ["ImageSource2"] = false
+        };
+        Assert(IndustrialHandshakeStateMachine.TryResolveCameraKey("Camera 1", rawMap, out var k1, out var p1) && p1 && k1 == "ImageSource1",
+            $"Expected 'Camera 1' -> 'ImageSource1' (true), got '{k1}' ({p1})");
+        Assert(IndustrialHandshakeStateMachine.TryResolveCameraKey("Camera 2", rawMap, out var k2, out var p2) && !p2 && k2 == "ImageSource2",
+            $"Expected 'Camera 2' -> 'ImageSource2' (false), got '{k2}' ({p2})");
+        Assert(IndustrialHandshakeStateMachine.TryResolveCameraKey("CAM1", rawMap, out var k3, out var p3) && p3,
+            $"Expected 'CAM1' -> true, got '{k3}' ({p3})");
+        Assert(IndustrialHandshakeStateMachine.TryResolveCameraKey("camera_2", rawMap, out var k4, out var p4) && !p4,
+            $"Expected 'camera_2' -> false, got '{k4}' ({p4})");
+
+        // 2) End-to-end với đúng cấu hình trên ảnh người dùng gửi:
+        //    Camera 1: M504/M505, D244 (OK=2, NG=3, Idle=1)
+        //    Camera 2: M106/M107, D242 (OK=4, NG=5, Idle=6)
+        var mockPlc = new RecordingMockPlcService();
+        var hsCfg = new IndustrialHandshakeConfig
+        {
+            PlcId = "PLC1",
+            IsEnabled = true,
+            NonBlockingMode = true,
+            ReadyTagName = "M101",
+            BusyTagName = "M102",
+            DoneTagName = "M103",
+            PassTagName = "M104",
+            NgTagName = "M105",
+            PlcAckTagName = "",
+            ResultWordTagName = "D100",
+            PassNumericValue = 2,
+            NgNumericValue = 3,
+            IdleNumericValue = 0,
+            ClearResultWordOnReady = true,
+            ResultOutputMode = PlcResultOutputMode.Both,
+            PassSignalType = PlcSignalType.Level,
+            NgSignalType = PlcSignalType.Level,
+            DoneSignalType = PlcSignalType.Level,
+            CameraOutputs = new ObservableCollection<PerCameraPlcOutputConfig>
+            {
+                new() { CameraKey = "Camera 1", IsEnabled = true, PassTagName = "M504", NgTagName = "M505", ResultWordTagName = "D244", PassNumericValue = 2, NgNumericValue = 3, IdleNumericValue = 1 },
+                new() { CameraKey = "Camera 2", IsEnabled = true, PassTagName = "M106", NgTagName = "M107", ResultWordTagName = "D242", PassNumericValue = 4, NgNumericValue = 5, IdleNumericValue = 6 }
+            }
+        };
+
+        using var sm = new IndustrialHandshakeStateMachine(mockPlc, "PLC1");
+        sm.ApplyConfig(hsCfg);
+
+        // SetReady phải ghi Idle (1 và 6)
+        sm.SetReadyAsync().GetAwaiter().GetResult();
+        Assert(mockPlc.Writes.Any(w => w.Tag == "D244" && Equals(w.Value, (short)1)), "SetReady must write Idle=1 to D244");
+        Assert(mockPlc.Writes.Any(w => w.Tag == "D242" && Equals(w.Value, (short)6)), "SetReady must write Idle=6 to D242");
+        mockPlc.Writes.Clear();
+
+        // Chạy CompleteHandshakeAsync bằng rawMap (chỉ có ImageSource1/ImageSource2)
+        var rawOutcome = PlcHandshakeOutcome.FromMulti(overallIsPass: false, overallNumericCodeOverride: 3, cameraPassMap: rawMap);
+        bool okRaw = sm.CompleteHandshakeAsync(rawOutcome).GetAwaiter().GetResult();
+        Assert(okRaw, "CompleteHandshakeAsync(rawMap) must succeed");
+
+        int doneIdx = mockPlc.Writes.FindIndex(w => w.Tag == "M103" && Equals(w.Value, true));
+        Assert(doneIdx >= 0, "Done M103 must be emitted");
+
+        int d244Idx = mockPlc.Writes.FindIndex(w => w.Tag == "D244" && Equals(w.Value, (short)2));
+        int d242Idx = mockPlc.Writes.FindIndex(w => w.Tag == "D242" && Equals(w.Value, (short)5));
+        int m504Idx = mockPlc.Writes.FindIndex(w => w.Tag == "M504" && Equals(w.Value, true));
+        int m505Idx = mockPlc.Writes.FindIndex(w => w.Tag == "M505" && Equals(w.Value, false));
+        int m106Idx = mockPlc.Writes.FindIndex(w => w.Tag == "M106" && Equals(w.Value, false));
+        int m107Idx = mockPlc.Writes.FindIndex(w => w.Tag == "M107" && Equals(w.Value, true));
+
+        Assert(d244Idx >= 0 && d244Idx < doneIdx, $"D244 must write OK=2 before Done (idx={d244Idx}, done={doneIdx})");
+        Assert(d242Idx >= 0 && d242Idx < doneIdx, $"D242 must write NG=5 before Done (idx={d242Idx}, done={doneIdx})");
+        Assert(m504Idx >= 0 && m504Idx < doneIdx && m505Idx >= 0 && m505Idx < doneIdx, "M504=true/M505=false must write before Done");
+        Assert(m106Idx >= 0 && m106Idx < doneIdx && m107Idx >= 0 && m107Idx < doneIdx, "M106=false/M107=true must write before Done");
+
+        // 3) Kiểm tra BuildPlcHandshakeOutcome cũng sinh đủ alias Camera 1 / Camera 2
+        var res = new InspectionResult { Pass = false };
+        res.BranchResults["ImageSource1"] = new CameraBranchResult { CameraSourceName = "ImageSource1", CameraSlotId = "CAM1", IsPass = true };
+        res.BranchResults["ImageSource2"] = new CameraBranchResult { CameraSourceName = "ImageSource2", CameraSlotId = "CAM2", IsPass = false };
+        var built = VisionInspectionApp.UI.ViewModels.ToolEditorViewModel.BuildPlcHandshakeOutcome(res);
+        Assert(built.CameraPassMap != null &&
+               built.CameraPassMap.TryGetValue("Camera 1", out var b1) && b1 &&
+               built.CameraPassMap.TryGetValue("Camera 2", out var b2) && !b2,
+            "BuildPlcHandshakeOutcome must populate Camera 1 / Camera 2 aliases");
+
         Console.WriteLine("PASSED");
     }
 

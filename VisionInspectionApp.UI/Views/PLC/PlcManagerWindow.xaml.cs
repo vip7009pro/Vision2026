@@ -16,6 +16,8 @@ public partial class PlcManagerWindow : Window
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
         base.OnClosing(e);
+        DgPerCameraPlcOutputs?.CommitEdit(DataGridEditingUnit.Cell, true);
+        DgPerCameraPlcOutputs?.CommitEdit(DataGridEditingUnit.Row, true);
         if (DataContext is PlcManagerViewModel vm)
         {
             vm.AutoSaveOnClose();
