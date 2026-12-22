@@ -158,6 +158,10 @@ public sealed class VisionToolRegistry
             c => c.PreprocessNodes, (c, l) => c.PreprocessNodes = l, x => x.Name, (x, v) => x.Name = v));
         r.Register(new SingletonVisionToolDescriptor<PointDefinition>("Origin", "Origin", "Alignment",
             c => c.Origin, x => x.Name, (x, v) => x.Name = v));
+        r.Register(new ListBackedVisionToolDescriptor<PointDefinition>("BranchOrigin", "Branch Origin", "Alignment",
+            c => c.Origins, (c, l) => c.Origins = l, x => x.Name, (x, v) => x.Name = v));
+        r.Register(new ListBackedVisionToolDescriptor<MasterJudgeDefinition>("MasterJudge", "Master Judge", "Logic",
+            c => c.MasterJudges, (c, l) => c.MasterJudges = l, x => x.Name, (x, v) => x.Name = v));
         r.Register(new StatelessVisionToolDescriptor("ResultView", "Result View", "Output"));
 
         // Feature Extraction & Image Ops

@@ -29,15 +29,15 @@ namespace VisionInspectionApp.UI.ViewModels
 {
     public sealed partial class ToolEditorViewModel : ObservableObject
     {
-        private bool _isFetchingCameraPreview;
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _fetchingCameraPreviews = new(StringComparer.OrdinalIgnoreCase);
         private void ScheduleAsyncCameraSnapshotFetch(ImageSourceDefinition source)
         {
-            if (_isFetchingCameraPreview) return;
-            _isFetchingCameraPreview = true;
+            var nodeName = source.Name;
+            if (string.IsNullOrWhiteSpace(nodeName)) return;
+            if (!_fetchingCameraPreviews.TryAdd(nodeName, 0)) return;
 
             var camIndex = source.CameraIndex;
             var rtspUrl = string.IsNullOrWhiteSpace(source.RtspUrl) ? null : source.RtspUrl;
-            var nodeName = source.Name;
 
             Task.Run(async () =>
             {
@@ -49,17 +49,26 @@ namespace VisionInspectionApp.UI.ViewModels
                         using (mat)
                         {
                             SetImageSourceCache(nodeName, "camera", mat);
-                            SetSharedImageForDisplay(mat, source);
+                            if (!IsMultiCameraJob ||
+                                string.Equals(ResolveOwningImageSourceForNode(SelectedNode)?.Name, nodeName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                SetSharedImageForDisplay(mat, source);
+                            }
+                            UpdateMultiCameraTileFromMat(nodeName, mat, source);
                         }
 
-                        await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+                        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+                        if (dispatcher != null)
                         {
-                            if (SelectedNode is not null && string.Equals(SelectedNode.Type, "ImageSource", StringComparison.OrdinalIgnoreCase))
+                            await dispatcher.InvokeAsync(() =>
                             {
-                                // Ảnh vừa thay đổi => cần cập nhật Preview ngay lập tức.
-                                RefreshPreviewsNow();
-                            }
-                        }, System.Windows.Threading.DispatcherPriority.Render);
+                                if (IsMultiCameraJob || (SelectedNode is not null && string.Equals(SelectedNode.Type, "ImageSource", StringComparison.OrdinalIgnoreCase)))
+                                {
+                                    // Ảnh vừa thay đổi => cần cập nhật Preview ngay lập tức.
+                                    RefreshPreviewsNow();
+                                }
+                            }, System.Windows.Threading.DispatcherPriority.Render);
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -68,7 +77,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
                 finally
                 {
-                    _isFetchingCameraPreview = false;
+                    _fetchingCameraPreviews.TryRemove(nodeName, out _);
                 }
             });
         }
@@ -272,7 +281,11 @@ namespace VisionInspectionApp.UI.ViewModels
                             using (mat)
                             {
                                 SetImageSourceCache(nodeName, url, mat);
-                                SetSharedImageForDisplay(mat, srcDef);
+                                if (!IsMultiCameraJob ||
+                                    string.Equals(ResolveOwningImageSourceForNode(SelectedNode)?.Name, nodeName, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    SetSharedImageForDisplay(mat, srcDef);
+                                }
                             }
 
                             await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
@@ -310,7 +323,43 @@ namespace VisionInspectionApp.UI.ViewModels
         {
             try
             {
-                var cachedMat = GetImageSourceCache(source.Name);
+                string? expectedCacheKey = null;
+                switch (source.SourceType)
+                {
+                    case ImageSourceType.File:
+                        if (string.IsNullOrWhiteSpace(source.FilePath) || !File.Exists(source.FilePath))
+                        {
+                            ClearImageSourceCache(source.Name);
+                            return null;
+                        }
+                        expectedCacheKey = source.FilePath;
+                        break;
+                    case ImageSourceType.Url:
+                        if (string.IsNullOrWhiteSpace(source.ImageUrl))
+                        {
+                            return null;
+                        }
+                        expectedCacheKey = source.ImageUrl;
+                        break;
+                    case ImageSourceType.Pdf:
+                        if (!string.IsNullOrWhiteSpace(source.PdfRenderedImagePath))
+                        {
+                            expectedCacheKey = source.PdfRenderedImagePath;
+                        }
+                        break;
+                    case ImageSourceType.Camera:
+                        expectedCacheKey = "camera";
+                        break;
+                    case ImageSourceType.AndroidCamera:
+                        expectedCacheKey = "android_camera";
+                        break;
+                    case ImageSourceType.Folder:
+                    default:
+                        expectedCacheKey = null;
+                        break;
+                }
+
+                var cachedMat = GetImageSourceCache(source.Name, expectedCacheKey);
                 if (cachedMat is not null && !cachedMat.Empty())
                 {
                     return cachedMat;
@@ -428,7 +477,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 else if (source.SourceType == ImageSourceType.Camera)
                 {
                     // 1. If camera service is running in live mode, grab latest frame instantly (0ms)
-                    if (_cameraService.IsRunning)
+                    if (_cameraService.IsRunning && (!IsMultiCameraJob || _cameraService.CurrentCameraIndex == source.CameraIndex))
                     {
                         var liveMat = _cameraService.TryGetLatestFrameClone();
                         if (liveMat is not null && !liveMat.Empty())
@@ -438,13 +487,16 @@ namespace VisionInspectionApp.UI.ViewModels
                         }
                     }
 
-                    // 2. If shared image context already has an image, use it for instant responsive UI (0ms)
-                    using var existingSnap = _sharedImage.GetSnapshot();
-                    if (existingSnap is not null && !existingSnap.Empty())
+                    // 2. Chỉ fallback _sharedImage khi job 1 camera (Multi-Camera KHÔNG dùng nhầm ảnh của nhánh khác)
+                    if (!IsMultiCameraJob)
                     {
-                        var clone = existingSnap.Clone();
-                        SetImageSourceCache(source.Name, "camera", clone);
-                        return clone;
+                        using var existingSnap = _sharedImage.GetSnapshot();
+                        if (existingSnap is not null && !existingSnap.Empty())
+                        {
+                            var clone = existingSnap.Clone();
+                            SetImageSourceCache(source.Name, "camera", clone);
+                            return clone;
+                        }
                     }
 
                     // 3. Otherwise, fetch snapshot asynchronously in background so UI thread NEVER blocks
@@ -463,13 +515,16 @@ namespace VisionInspectionApp.UI.ViewModels
                         }
                     }
 
-                    // 2. If shared image context already has an image, use it
-                    using var existingSnap = _sharedImage.GetSnapshot();
-                    if (existingSnap is not null && !existingSnap.Empty())
+                    // 2. Chỉ fallback _sharedImage khi job 1 camera
+                    if (!IsMultiCameraJob)
                     {
-                        var clone = existingSnap.Clone();
-                        SetImageSourceCache(source.Name, "android_camera", clone);
-                        return clone;
+                        using var existingSnap = _sharedImage.GetSnapshot();
+                        if (existingSnap is not null && !existingSnap.Empty())
+                        {
+                            var clone = existingSnap.Clone();
+                            SetImageSourceCache(source.Name, "android_camera", clone);
+                            return clone;
+                        }
                     }
 
                     // 3. Fetch snapshot asynchronously from Android Camera

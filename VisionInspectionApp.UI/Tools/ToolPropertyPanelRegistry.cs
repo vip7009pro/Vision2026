@@ -92,6 +92,7 @@ public sealed class ToolPropertyPanelRegistry
         r.Register(new ToolPropertyPanelDescriptor("CreateLine", "Create Line", nameof(ToolEditorViewModel.IsCreateLineNode), typeof(GeometryCreationAndImageOpsPanel), vm => vm.IsCreateLineNode));
         r.Register(new ToolPropertyPanelDescriptor("CreateRect", "Create Rect", nameof(ToolEditorViewModel.IsCreateRectNode), typeof(GeometryCreationAndImageOpsPanel), vm => vm.IsCreateRectNode));
         r.Register(new ToolPropertyPanelDescriptor("CreateCircle", "Create Circle", nameof(ToolEditorViewModel.IsCreateCircleNode), typeof(GeometryCreationAndImageOpsPanel), vm => vm.IsCreateCircleNode));
+        r.Register(new ToolPropertyPanelDescriptor("MasterJudge", "Master Judge", nameof(ToolEditorViewModel.IsMasterJudgeNode), typeof(MasterJudgePanel), vm => vm.IsMasterJudgeNode));
 
         return r;
     }

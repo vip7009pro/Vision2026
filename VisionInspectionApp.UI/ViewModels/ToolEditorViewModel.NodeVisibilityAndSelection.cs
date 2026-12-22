@@ -62,6 +62,13 @@ namespace VisionInspectionApp.UI.ViewModels
             OnPropertyChanged(nameof(IsDiameterNode));
             OnPropertyChanged(nameof(IsDistanceCalibratableNode));
             OnPropertyChanged(nameof(IsConditionNode));
+            OnPropertyChanged(nameof(IsMasterJudgeNode));
+            OnPropertyChanged(nameof(MasterJudge_Mode));
+            OnPropertyChanged(nameof(MasterJudge_IsCustomExpression));
+            OnPropertyChanged(nameof(MasterJudge_CustomExpression));
+            OnPropertyChanged(nameof(MasterJudge_PassPlcCode));
+            OnPropertyChanged(nameof(MasterJudge_NgPlcCode));
+            OnPropertyChanged(nameof(MasterJudge_EmitPlcNumericCode));
             OnPropertyChanged(nameof(IsTextNode));
             OnPropertyChanged(nameof(IsImageSourceNode));
             OnPropertyChanged(nameof(IsImageOutputNode));
@@ -574,7 +581,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public bool IsLineNode => string.Equals(SelectedNode?.Type, "Line", StringComparison.OrdinalIgnoreCase);
         public bool IsCaliperNode => string.Equals(SelectedNode?.Type, "Caliper", StringComparison.OrdinalIgnoreCase);
-        public bool IsOriginNode => SelectedNode != null && string.Equals(SelectedNode.Type, "Origin", StringComparison.OrdinalIgnoreCase);
+        public bool IsOriginNode => SelectedNode != null && IsOriginNodeType(SelectedNode.Type);
         public bool IsPointNode => string.Equals(SelectedNode?.Type, "Point", StringComparison.OrdinalIgnoreCase);
         public bool IsPointEdgePointAlgorithm => Point_Algorithm == PointFindAlgorithm.EdgePoint;
         public bool IsCropNode => string.Equals(SelectedNode?.Type, "Crop", StringComparison.OrdinalIgnoreCase);
@@ -587,6 +594,7 @@ namespace VisionInspectionApp.UI.ViewModels
         public bool IsSegmentLineDistanceNode => string.Equals(SelectedNode?.Type, "SegmentLineDistance", StringComparison.OrdinalIgnoreCase);
         public bool IsAngleNode => string.Equals(SelectedNode?.Type, "Angle", StringComparison.OrdinalIgnoreCase);
         public bool IsConditionNode => string.Equals(SelectedNode?.Type, "Condition", StringComparison.OrdinalIgnoreCase);
+        public bool IsMasterJudgeNode => string.Equals(SelectedNode?.Type, "MasterJudge", StringComparison.OrdinalIgnoreCase);
         public bool IsTextNode => string.Equals(SelectedNode?.Type, "Text", StringComparison.OrdinalIgnoreCase);
         public bool IsImageSourceNode => string.Equals(SelectedNode?.Type, "ImageSource", StringComparison.OrdinalIgnoreCase);
         public bool IsPreprocessNode => string.Equals(SelectedNode?.Type, "Preprocess", StringComparison.OrdinalIgnoreCase);

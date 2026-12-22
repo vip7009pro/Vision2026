@@ -55,6 +55,16 @@ namespace VisionInspectionApp.UI.ViewModels
                 var imgSourceDef = _config.ImageSources?.FirstOrDefault(x => string.Equals(x.Name, node.RefName, StringComparison.OrdinalIgnoreCase));
                 if (imgSourceDef is not null)
                 {
+                    if (IsMultiCameraJob)
+                    {
+                        using var ownLoaded = LoadImageFromSourceForPreview(imgSourceDef);
+                        if (ownLoaded is not null && !ownLoaded.IsDisposed && !ownLoaded.Empty())
+                        {
+                            return PrepareDisplayImageForSharedContext(ownLoaded, imgSourceDef);
+                        }
+                        return new Mat();
+                    }
+
                     // raw đến từ _sharedImage.GetSnapshot() vốn ĐÃ qua PrepareDisplayImageForSharedContext
                     // (tức đã Undistort đúng 1 lần khi EnableUndistort=true).
                     // TUYỆT ĐỐI KHÔNG gọi Undistort lần thứ 2 trên raw, tránh lệch méo giữa ảnh mẫu (2x undistort)
@@ -150,7 +160,7 @@ namespace VisionInspectionApp.UI.ViewModels
                     rawMat = LoadImageFromSourceForPreview(sourceDef);
                 }
 
-                if (rawMat == null || rawMat.IsDisposed || rawMat.Empty())
+                if (!IsMultiCameraJob && (rawMat == null || rawMat.IsDisposed || rawMat.Empty()))
                 {
                     rawMat?.Dispose();
                     rawMat = null;
@@ -165,7 +175,11 @@ namespace VisionInspectionApp.UI.ViewModels
 
                 if (rawMat != null && !rawMat.IsDisposed && !rawMat.Empty())
                 {
-                    SetSharedImageForDisplay(rawMat, sourceDef);
+                    if (!IsMultiCameraJob ||
+                        string.Equals(ResolveOwningImageSourceForNode(SelectedNode)?.Name, sourceDef.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        SetSharedImageForDisplay(rawMat, sourceDef);
+                    }
                 }
             }
             finally
@@ -241,7 +255,7 @@ namespace VisionInspectionApp.UI.ViewModels
         private void UpdateBlobThresholdPreviewFromSnapshot()
         {
             _blobThresholdPreviewTimer.Stop();
-            using var rawSnap = _sharedImage.GetSnapshot();
+            using var rawSnap = IsMultiCameraJob ? GetWorkingImageSnapshotForNode(SelectedNode) : _sharedImage.GetSnapshot();
             using var snap = rawSnap ?? new Mat();
             _lastPreviewImageWidth = snap.Width;
             _lastPreviewImageHeight = snap.Height;
@@ -486,7 +500,7 @@ namespace VisionInspectionApp.UI.ViewModels
                     await Task.Delay(10, token).ConfigureAwait(false);
                     if (token.IsCancellationRequested) return;
 
-                    using var rawSnap = _sharedImage.GetSnapshot();
+                    using var rawSnap = IsMultiCameraJob ? GetWorkingImageSnapshotForNode(SelectedNode) : _sharedImage.GetSnapshot();
                     Mat? snapToUse = null;
                     if (rawSnap is not null && !rawSnap.Empty())
                     {
@@ -808,6 +822,10 @@ namespace VisionInspectionApp.UI.ViewModels
 
                 RefreshFinalPreview(snap);
                 RefreshSelectedPreview(snap);
+                if (IsMultiCameraJob)
+                {
+                    RefreshMultiCameraPreviewTiles();
+                }
             }
             finally
             {
@@ -1035,9 +1053,6 @@ namespace VisionInspectionApp.UI.ViewModels
 
             if (IsImageOutputNode)
             {
-                // ✅ PHASE 2: dùng lại snapshot chung của lượt refresh (không clone, không dispose).
-                var snapIO = snap ?? OwnForPass(new Mat());
-                
                 var ioDef = SelectedImageOutputDef();
                 var inputName = ioDef?.InputNodeName;
                 var targetNode = Nodes.FirstOrDefault(n => string.Equals(n.RefName, inputName, StringComparison.OrdinalIgnoreCase));
@@ -1050,8 +1065,70 @@ namespace VisionInspectionApp.UI.ViewModels
                     }
                 }
 
-                if (targetNode is null || string.Equals(targetNode.Type, "ResultView", StringComparison.OrdinalIgnoreCase) || string.Equals(targetNode.Type, "Origin", StringComparison.OrdinalIgnoreCase))
+                // ✅ Multi-Camera: lấy ảnh đúng nhánh của targetNode (hoặc của ImageOutput),
+                // TUYỆT ĐỐI không dùng nhầm _sharedImage của camera khác.
+                ImageSourceDefinition? owningSource = null;
+                Mat snapIO;
+                if (IsMultiCameraJob)
                 {
+                    owningSource = ResolveOwningImageSourceForNode(targetNode) ?? ResolveOwningImageSourceForNode(SelectedNode);
+                    if (owningSource is not null)
+                    {
+                        var branchLoaded = LoadImageFromSourceForPreview(owningSource);
+                        if (branchLoaded is not null && !branchLoaded.IsDisposed && !branchLoaded.Empty())
+                        {
+                            try
+                            {
+                                snapIO = OwnForPass(PrepareDisplayImageForSharedContext(branchLoaded, owningSource));
+                            }
+                            finally
+                            {
+                                branchLoaded.Dispose();
+                            }
+                        }
+                        else
+                        {
+                            branchLoaded?.Dispose();
+                            snapIO = OwnForPass(new Mat());
+                        }
+                    }
+                    else
+                    {
+                        snapIO = snap ?? OwnForPass(new Mat());
+                    }
+                }
+                else
+                {
+                    // ✅ PHASE 2: dùng lại snapshot chung của lượt refresh (không clone, không dispose).
+                    snapIO = snap ?? OwnForPass(new Mat());
+                }
+
+                if (targetNode is null || string.Equals(targetNode.Type, "ResultView", StringComparison.OrdinalIgnoreCase) || IsOriginNodeType(targetNode.Type))
+                {
+                    if (IsMultiCameraJob && owningSource is not null)
+                    {
+                        if (!snapIO.IsDisposed && !snapIO.Empty())
+                        {
+                            if (_config is not null && PreprocessPreviewEnabled && _preprocessor is not null)
+                            {
+                                using var processedIo = _preprocessor.Run(snapIO, _config.Preprocess);
+                                SelectedNodePreviewImage = processedIo.Empty() ? null : processedIo.ToBitmapSourceForDisplay();
+                            }
+                            else
+                            {
+                                SelectedNodePreviewImage = snapIO.ToBitmapSourceForDisplay();
+                            }
+                        }
+                        else
+                        {
+                            SelectedNodePreviewImage = null;
+                        }
+
+                        AddBranchScopedOverlays(owningSource.Name, snapIO, newSelectedNodeOverlayItems, includeLiveDesignFallback: true);
+                        SelectedNodeOverlayItems = newSelectedNodeOverlayItems;
+                        return;
+                    }
+
                     SelectedNodePreviewImage = FinalPreviewImage ?? _cachedFinalPreviewImage ?? (snapIO.Empty() ? null : snapIO.ToBitmapSourceForDisplay());
                     AddConfigRois(newSelectedNodeOverlayItems);
                     if (_lastRun is not null)
@@ -1070,6 +1147,12 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (string.Equals(targetNode.Type, "ImageSource", StringComparison.OrdinalIgnoreCase))
                 {
                     SelectedNodePreviewImage = snapIO.Empty() ? null : snapIO.ToBitmapSourceForDisplay();
+                    if (IsMultiCameraJob && owningSource is not null)
+                    {
+                        AddBranchScopedOverlays(owningSource.Name, snapIO, newSelectedNodeOverlayItems, includeLiveDesignFallback: false);
+                        SelectedNodeOverlayItems = newSelectedNodeOverlayItems;
+                        return;
+                    }
                 }
                 else
                 {
@@ -1093,7 +1176,7 @@ namespace VisionInspectionApp.UI.ViewModels
             // Handling for ImageSource - use the shared snapshot of this refresh pass
             if (string.Equals(SelectedNode.Type, "ImageSource", StringComparison.OrdinalIgnoreCase))
             {
-                var snapSrc = snap;
+                var snapSrc = IsMultiCameraJob ? null : snap;
                 if (snapSrc is null || snapSrc.IsDisposed || snapSrc.Empty())
                 {
                     var imgSourceDef = SelectedImageSourceDef();
@@ -1119,9 +1202,11 @@ namespace VisionInspectionApp.UI.ViewModels
                 {
                     if (_config is not null && PreprocessPreviewEnabled && _preprocessor is not null)
                     {
-                        var passProcessed = GetPassPreprocessed();
-                        // Chỉ dùng ảnh global-preprocessed khi nó thực sự được tính từ chính snapshot này.
-                        if (passProcessed is not null && !passProcessed.Empty() && ReferenceEquals(_currentPassSnapshot, snap))
+                        var passProcessed = (!IsMultiCameraJob && ReferenceEquals(_currentPassSnapshot, snapSrc))
+                            ? GetPassPreprocessed()
+                            : null;
+                        // Chỉ dùng ảnh global-preprocessed khi nó thực sự được tính từ chính snapSrc (và không phải Multi-Camera).
+                        if (passProcessed is not null && !passProcessed.Empty())
                         {
                             SelectedNodePreviewImage = passProcessed.ToBitmapSourceForDisplay();
                         }
@@ -1141,10 +1226,17 @@ namespace VisionInspectionApp.UI.ViewModels
                     SelectedNodePreviewImage = null;
                 }
 
-                AddConfigRois(newSelectedNodeOverlayItems);
-                if (_lastRun is not null)
+                if (IsMultiCameraJob)
                 {
-                    BuildFinalOverlayFromRunWithConfig(_lastRun, newSelectedNodeOverlayItems);
+                    AddBranchScopedOverlays(SelectedNode.RefName, snapSrc, newSelectedNodeOverlayItems, includeLiveDesignFallback: false);
+                }
+                else
+                {
+                    AddConfigRois(newSelectedNodeOverlayItems);
+                    if (_lastRun is not null)
+                    {
+                        BuildFinalOverlayFromRunWithConfig(_lastRun, newSelectedNodeOverlayItems);
+                    }
                 }
                 SelectedNodeOverlayItems = newSelectedNodeOverlayItems;
                 // Node ImageSource không phải BlobDetection => không cần preview nhị phân (tránh cấp phát Mat vô ích).
@@ -1153,6 +1245,29 @@ namespace VisionInspectionApp.UI.ViewModels
             }
 
             var snapForNode = snap ?? new Mat();
+            if (IsMultiCameraJob)
+            {
+                var owningSource = ResolveOwningImageSourceForNode(SelectedNode);
+                if (owningSource is not null)
+                {
+                    var branchLoaded = LoadImageFromSourceForPreview(owningSource);
+                    if (branchLoaded is not null && !branchLoaded.IsDisposed && !branchLoaded.Empty())
+                    {
+                        try
+                        {
+                            snapForNode = OwnForPass(PrepareDisplayImageForSharedContext(branchLoaded, owningSource));
+                        }
+                        finally
+                        {
+                            branchLoaded.Dispose();
+                        }
+                    }
+                    else
+                    {
+                        branchLoaded?.Dispose();
+                    }
+                }
+            }
 
             if (string.Equals(SelectedNode.Type, "Preprocess", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(SelectedNode.Type, "Crop", StringComparison.OrdinalIgnoreCase) ||
@@ -1170,12 +1285,12 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
                 else
                 {
-                    SelectedNodePreviewImage = _cachedFinalPreviewImage ?? (snapForNode.Empty() ? null : snapForNode.ToBitmapSourceForDisplay());
+                    SelectedNodePreviewImage = IsMultiCameraJob ? (snapForNode.Empty() ? null : snapForNode.ToBitmapSourceForDisplay()) : (_cachedFinalPreviewImage ?? (snapForNode.Empty() ? null : snapForNode.ToBitmapSourceForDisplay()));
                 }
             }
             else
             {
-                SelectedNodePreviewImage = _cachedFinalPreviewImage ?? (snapForNode.Empty() ? null : snapForNode.ToBitmapSourceForDisplay());
+                SelectedNodePreviewImage = IsMultiCameraJob ? (snapForNode.Empty() ? null : snapForNode.ToBitmapSourceForDisplay()) : (_cachedFinalPreviewImage ?? (snapForNode.Empty() ? null : snapForNode.ToBitmapSourceForDisplay()));
             }
     
             if (string.Equals(SelectedNode.Type, "BlobDetection", StringComparison.OrdinalIgnoreCase))

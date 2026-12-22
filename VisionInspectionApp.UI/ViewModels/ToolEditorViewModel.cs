@@ -849,7 +849,8 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 return;
             }
-            using var rawSnap = _sharedImage.GetSnapshot();
+            var toolNode = Nodes.FirstOrDefault(n => string.Equals(n.Type, "SurfaceCompare", StringComparison.OrdinalIgnoreCase) && string.Equals(n.RefName, surfaceCompareName, StringComparison.OrdinalIgnoreCase));
+            using var rawSnap = GetWorkingImageSnapshotForNode(toolNode);
             using var snap = rawSnap ?? new Mat();
             if (snap.Empty())
             {
@@ -865,7 +866,6 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 return;
             }
-            var toolNode = Nodes.FirstOrDefault(n => string.Equals(n.Type, "SurfaceCompare", StringComparison.OrdinalIgnoreCase) && string.Equals(n.RefName, surfaceCompareName, StringComparison.OrdinalIgnoreCase));
             using var processedMat = toolNode != null ? ResolveToolImageForPreview(snap, toolNode) : snap.Clone();
             if (processedMat.Empty())
             {
@@ -891,14 +891,14 @@ namespace VisionInspectionApp.UI.ViewModels
         private void TrySaveContourCompareTemplateImage(string contourCompareName, Roi roi, Roi? cropRoi = null)
         {
             if (_config is null) return;
-            using var rawSnap = _sharedImage.GetSnapshot();
+            var toolNode = Nodes.FirstOrDefault(n => string.Equals(n.Type, "ContourCompare", StringComparison.OrdinalIgnoreCase) && string.Equals(n.RefName, contourCompareName, StringComparison.OrdinalIgnoreCase));
+            using var rawSnap = GetWorkingImageSnapshotForNode(toolNode);
             using var snap = rawSnap ?? new Mat();
             if (snap.Empty()) return;
             var cc = _config.ContourCompares.FirstOrDefault(x => string.Equals(x.Name, contourCompareName, StringComparison.OrdinalIgnoreCase));
             if (cc is null) return;
             var targetRoi = cropRoi ?? roi;
             if (targetRoi.Width <= 0 || targetRoi.Height <= 0) return;
-            var toolNode = Nodes.FirstOrDefault(n => string.Equals(n.Type, "ContourCompare", StringComparison.OrdinalIgnoreCase) && string.Equals(n.RefName, contourCompareName, StringComparison.OrdinalIgnoreCase));
             using var processedMat = toolNode != null ? ResolveToolImageForPreview(snap, toolNode) : snap.Clone();
             if (processedMat.Empty()) return;
             GetOriginPose(out var originTeach, out var originFound, out var originAngleDeg);
@@ -1011,6 +1011,26 @@ namespace VisionInspectionApp.UI.ViewModels
                     config.Origin.TemplateImageFile = resolved;
                 }
             }
+            // Branch Origins (Multi-Camera)
+            if (config.Origins != null)
+            {
+                foreach (var bo in config.Origins)
+                {
+                    if (bo == null) continue;
+                    var safe = !string.IsNullOrWhiteSpace(bo.Name)
+                        ? MultiCameraPalette.SanitizeCameraFolderName(bo.Name).ToLowerInvariant()
+                        : "origin";
+                    var fallback = string.Equals(bo.Name, "Origin", StringComparison.OrdinalIgnoreCase)
+                        ? "origin.png"
+                        : $"origin_{safe}.png";
+                    var pattern = $"origin_{safe}*.png";
+                    var resolved = ResolveTemplatePath(bo.TemplateImageFile, fallback, pattern);
+                    if (!string.IsNullOrWhiteSpace(resolved))
+                    {
+                        bo.TemplateImageFile = resolved;
+                    }
+                }
+            }
             // Points
             if (config.Points != null)
             {
@@ -1093,23 +1113,31 @@ namespace VisionInspectionApp.UI.ViewModels
         }
         private void TrySaveTemplateImage(string name, Roi roi, bool isOrigin, string? pointName)
         {
-            using var rawSnap = _sharedImage.GetSnapshot();
-            using var snap = rawSnap ?? new OpenCvSharp.Mat();
             if (roi.Width <= 0 || roi.Height <= 0)
             {
                 return;
             }
-    
+
             OpenCvSharp.Mat rawMat;
             ToolGraphNodeViewModel? toolNode = null;
             if (isOrigin)
             {
-                toolNode = Nodes.FirstOrDefault(n => string.Equals(n.Type, "Origin", StringComparison.OrdinalIgnoreCase));
+                toolNode = (SelectedNode != null && IsOriginNodeType(SelectedNode.Type))
+                    ? SelectedNode
+                    : Nodes.FirstOrDefault(n => IsOriginNodeType(n.Type));
             }
             else if (!string.IsNullOrWhiteSpace(pointName))
             {
                 toolNode = Nodes.FirstOrDefault(n => string.Equals(n.Type, "Point", StringComparison.OrdinalIgnoreCase) && string.Equals(n.RefName, pointName, StringComparison.OrdinalIgnoreCase));
             }
+
+            using var rawSnap = GetWorkingImageSnapshotForNode(toolNode);
+            using var snap = rawSnap ?? new OpenCvSharp.Mat();
+            if (snap.Empty())
+            {
+                return;
+            }
+
             rawMat = toolNode != null ? ResolveToolImageForPreview(snap, toolNode) : _preprocessor.Run(snap, _config?.Preprocess ?? new PreprocessSettings());
             using var tempDisposeMat = rawMat;
             var workingDir = EnsureCurrentTempWorkingDir();
@@ -1129,22 +1157,22 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 return;
             }
-    
+
             if (isOrigin)
             {
-                _config.Origin.TemplateImageFile = fullPath;
+                var targetOrigin = ResolveOriginDef(toolNode?.RefName, createIfMissing: true) ?? _config.Origin;
+                targetOrigin.TemplateImageFile = fullPath;
                 // Train ShapeModel from Image 2 (tool input after local preprocess) to match runtime pipeline
-                var originNode = Nodes.FirstOrDefault(n => string.Equals(n.Type, "Origin", StringComparison.OrdinalIgnoreCase));
-                using var image2Mat = originNode != null ? ResolveToolImageForPreview(snap, originNode) : rawMat.Clone();
+                using var image2Mat = toolNode != null ? ResolveToolImageForPreview(snap, toolNode) : rawMat.Clone();
                 using var cropForModel = ExtractRoiPatch(image2Mat, roi);
                 if (!cropForModel.Empty() && cropForModel.Width > 0 && cropForModel.Height > 0)
                 {
                     using var grayForModel = cropForModel.Channels() == 1 ? cropForModel.Clone() : cropForModel.CvtColor(OpenCvSharp.ColorConversionCodes.BGR2GRAY);
-                    _config.Origin.ShapeModel = ShapeModelTrainer.Train(grayForModel);
+                    targetOrigin.ShapeModel = ShapeModelTrainer.Train(grayForModel);
                 }
                 else
                 {
-                    _config.Origin.ShapeModel = ShapeModelTrainer.Train(gray);
+                    targetOrigin.ShapeModel = ShapeModelTrainer.Train(gray);
                 }
             }
             else if (!string.IsNullOrWhiteSpace(pointName))
@@ -2578,17 +2606,42 @@ namespace VisionInspectionApp.UI.ViewModels
     
             if (string.Equals(node.Type, "Origin", StringComparison.OrdinalIgnoreCase))
             {
-                _config.Origin.Name = "Origin";
-                if (_config.Origin.SearchRoi.Width <= 0 || _config.Origin.SearchRoi.Height <= 0)
+                int originCount = Nodes.Count(n => IsOriginNodeType(n.Type));
+                bool isFirstOrigin = originCount <= 1 &&
+                    (string.IsNullOrWhiteSpace(node.RefName) ||
+                     string.Equals(node.RefName, "Origin", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(node.RefName, "Origin1", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(node.RefName, _config.Origin.Name, StringComparison.OrdinalIgnoreCase));
+
+                if (isFirstOrigin)
                 {
-                    _config.Origin.SearchRoi = DefaultRoi();
+                    if (string.IsNullOrWhiteSpace(_config.Origin.Name))
+                    {
+                        _config.Origin.Name = "Origin";
+                    }
+                    node.RefName = _config.Origin.Name;
+                    if (_config.Origin.SearchRoi.Width <= 0 || _config.Origin.SearchRoi.Height <= 0)
+                    {
+                        _config.Origin.SearchRoi = DefaultRoi();
+                    }
+                    if (_config.Origin.TemplateRoi.Width <= 0 || _config.Origin.TemplateRoi.Height <= 0)
+                    {
+                        _config.Origin.TemplateRoi = DefaultRoi();
+                    }
                 }
-    
-                if (_config.Origin.TemplateRoi.Width <= 0 || _config.Origin.TemplateRoi.Height <= 0)
+                else
                 {
-                    _config.Origin.TemplateRoi = DefaultRoi();
+                    _config.Origins ??= new List<PointDefinition>();
+                    var existed = _config.Origins.FirstOrDefault(x => string.Equals(x.Name, node.RefName, StringComparison.OrdinalIgnoreCase));
+                    if (existed == null)
+                    {
+                        var def = new PointDefinition { Name = node.RefName };
+                        def.SearchRoi = DefaultRoi();
+                        def.TemplateRoi = DefaultRoi();
+                        _config.Origins.Add(def);
+                    }
                 }
-    
+
                 return;
             }
     
@@ -2709,9 +2762,55 @@ namespace VisionInspectionApp.UI.ViewModels
                 var existed = _config.ImageSources.Any(x => string.Equals(x.Name, node.RefName, StringComparison.OrdinalIgnoreCase));
                 if (!existed)
                 {
-                    _config.ImageSources.Add(new ImageSourceDefinition { Name = node.RefName, SourceType = ImageSourceType.File });
+                    int nextSlot = 1;
+                    while (_config.ImageSources.Any(x => string.Equals(x.CameraSlotId, $"CAM{nextSlot}", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        nextSlot++;
+                    }
+                    _config.ImageSources.Add(new ImageSourceDefinition
+                    {
+                        Name = node.RefName,
+                        SourceType = ImageSourceType.File,
+                        CameraSlotId = $"CAM{nextSlot}",
+                        BranchAccentColor = MultiCameraPalette.GetAccentColor(nextSlot - 1),
+                        IsEnabled = true
+                    });
                 }
-    
+
+                return;
+            }
+
+            if (string.Equals(node.Type, "MasterJudge", StringComparison.OrdinalIgnoreCase))
+            {
+                _config.MasterJudges ??= new List<MasterJudgeDefinition>();
+                var existed = _config.MasterJudges.Any(x => string.Equals(x.Name, node.RefName, StringComparison.OrdinalIgnoreCase));
+                if (!existed)
+                {
+                    _config.MasterJudges.Add(new MasterJudgeDefinition
+                    {
+                        Name = node.RefName,
+                        IsEnabled = true,
+                        Mode = MasterJudgeMode.AllPass,
+                        PassPlcCode = 2,
+                        NgPlcCode = 3
+                    });
+                }
+
+                return;
+            }
+
+            if (string.Equals(node.Type, "BranchOrigin", StringComparison.OrdinalIgnoreCase))
+            {
+                _config.Origins ??= new List<PointDefinition>();
+                var existed = _config.Origins.Any(x => string.Equals(x.Name, node.RefName, StringComparison.OrdinalIgnoreCase));
+                if (!existed)
+                {
+                    var def = new PointDefinition { Name = node.RefName };
+                    def.SearchRoi = DefaultRoi();
+                    def.TemplateRoi = DefaultRoi();
+                    _config.Origins.Add(def);
+                }
+
                 return;
             }
     
@@ -3167,10 +3266,44 @@ namespace VisionInspectionApp.UI.ViewModels
                 baseName = "OC";
                 exists = n => (_config.ObjectCountings ?? new List<ObjectCountingDefinition>()).Any(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase));
             }
+            else if (string.Equals(type, "ImageSource", StringComparison.OrdinalIgnoreCase))
+            {
+                baseName = "ImageSource";
+                exists = n =>
+                    (_config.ImageSources ?? new List<ImageSourceDefinition>()).Any(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase)) ||
+                    Nodes.Any(nd => string.Equals(nd.RefName, n, StringComparison.OrdinalIgnoreCase));
+            }
+            else if (string.Equals(type, "MasterJudge", StringComparison.OrdinalIgnoreCase))
+            {
+                baseName = "MasterJudge";
+                exists = n =>
+                    (_config.MasterJudges ?? new List<MasterJudgeDefinition>()).Any(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase)) ||
+                    Nodes.Any(nd => string.Equals(nd.RefName, n, StringComparison.OrdinalIgnoreCase));
+            }
+            else if (string.Equals(type, "Origin", StringComparison.OrdinalIgnoreCase))
+            {
+                bool hasFirstOrigin = Nodes.Any(nd => IsOriginNodeType(nd.Type));
+                if (!hasFirstOrigin)
+                {
+                    return !string.IsNullOrWhiteSpace(_config.Origin?.Name) ? _config.Origin.Name : "Origin";
+                }
+                baseName = "Origin";
+                exists = n =>
+                    string.Equals(_config.Origin?.Name, n, StringComparison.OrdinalIgnoreCase) ||
+                    (_config.Origins ?? new List<PointDefinition>()).Any(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase)) ||
+                    Nodes.Any(nd => string.Equals(nd.RefName, n, StringComparison.OrdinalIgnoreCase));
+            }
+            else if (string.Equals(type, "BranchOrigin", StringComparison.OrdinalIgnoreCase))
+            {
+                baseName = "Origin";
+                exists = n =>
+                    (_config.Origins ?? new List<PointDefinition>()).Any(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase)) ||
+                    Nodes.Any(nd => string.Equals(nd.RefName, n, StringComparison.OrdinalIgnoreCase));
+            }
             else
             {
                 baseName = type;
-                exists = _ => false;
+                exists = n => Nodes.Any(nd => string.Equals(nd.RefName, n, StringComparison.OrdinalIgnoreCase));
             }
     
             for (var i = 1; i < 10_000; i++)

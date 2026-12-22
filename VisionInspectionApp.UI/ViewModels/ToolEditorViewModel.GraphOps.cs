@@ -102,6 +102,11 @@ namespace VisionInspectionApp.UI.ViewModels
             SyncTextNodeConditionRows();
             SelectSurfaceCompareDebugNode(value);
             SelectContourCompareDebugNode(value);
+            if (value != null && IsOriginNodeType(value.Type))
+            {
+                InvalidateOriginTemplatePreviewCache();
+                RefreshOriginTemplatePreview();
+            }
             RaiseToolPropertyPanelsChanged();
             // Dùng RefreshPreviews() (có cơ chế coalescing) thay vì RefreshSelectedPreview() đồng bộ:
             // nhờ đó thao tác chọn node + xóa node + đổi thuộc tính trong cùng 1 khoảng debounce
@@ -222,6 +227,7 @@ namespace VisionInspectionApp.UI.ViewModels
             Edges.Remove(SelectedEdge);
             SelectedEdge = null;
             SyncEdgesToConfig();
+            RefreshGraphBranchMetadata();
             RaiseToolPropertyPanelsChanged();
             RefreshPreviews();
             RequestAutoSave();
@@ -419,6 +425,7 @@ namespace VisionInspectionApp.UI.ViewModels
             Edges.Remove(edge);
             SelectedEdge = null;
             SyncEdgesToConfig();
+            RefreshGraphBranchMetadata();
             RaiseToolPropertyPanelsChanged();
             RefreshPreviews();
             RequestAutoSave();
@@ -621,7 +628,14 @@ namespace VisionInspectionApp.UI.ViewModels
     
             if (_config is not null && !string.IsNullOrWhiteSpace(toRemove.RefName))
             {
-                VisionToolRegistry.Default.RemoveDefinition(_config, toRemove.Type, toRemove.RefName);
+                if (IsOriginNodeType(toRemove.Type))
+                {
+                    _config.Origins?.RemoveAll(o => o != null && string.Equals(o.Name, toRemove.RefName, StringComparison.OrdinalIgnoreCase));
+                }
+                else
+                {
+                    VisionToolRegistry.Default.RemoveDefinition(_config, toRemove.Type, toRemove.RefName);
+                }
             }
 
             Nodes.RemoveAt(idx);
@@ -645,6 +659,7 @@ namespace VisionInspectionApp.UI.ViewModels
             UpdateNodeExecutionTimes();
             SyncToolGraphToConfig();
             SyncAllAvailableReferenceNamesAndNotify();
+            RefreshGraphBranchMetadata();
             RefreshPreviews();
             RequestAutoSave();
         }
@@ -752,8 +767,32 @@ namespace VisionInspectionApp.UI.ViewModels
                 return;
             }
     
+            // Multi-Camera Cross-Camera Guard: cấm nối dây pixel tool giữa 2 nhánh camera khác nhau
+            if (_config is not null && _config.IsMultiCameraJob)
+            {
+                var tempCfg = new VisionConfig
+                {
+                    ImageSources = _config.ImageSources,
+                    ToolGraph = new ToolGraph
+                    {
+                        Nodes = Nodes.Select(n => new ToolGraphNode { Id = n.Id, Type = n.Type, RefName = n.RefName }).ToList(),
+                        Edges = Edges.Select(e => new ToolGraphEdge { FromNodeId = e.FromNodeId, ToNodeId = e.ToNodeId, FromPort = e.FromPort, ToPort = e.ToPort }).ToList()
+                    }
+                };
+                var fromModel = tempCfg.ToolGraph.Nodes.FirstOrDefault(n => string.Equals(n.Id, fromNode.Id, StringComparison.OrdinalIgnoreCase));
+                var toModel = tempCfg.ToolGraph.Nodes.FirstOrDefault(n => string.Equals(n.Id, toNode.Id, StringComparison.OrdinalIgnoreCase));
+                if (!VisionInspectionApp.Application.Services.MultiCamera.ToolGraphBranchResolver.ValidateNewEdge(tempCfg, fromModel, toModel, out var guardErr))
+                {
+                    System.Diagnostics.Debug.WriteLine($"[MultiCameraGuard] {guardErr}");
+                    HasCrossCameraWarnings = true;
+                    CrossCameraWarningBanner = guardErr ?? "Không được nối dây chéo giữa các camera.";
+                    return;
+                }
+            }
+
             Edges.Add(new ToolGraphEdgeViewModel(fromNode, toNode, fromPort, toPort));
             SyncEdgesToConfig();
+            RefreshGraphBranchMetadata();
             // Auto-fill tool inputs based on graph wiring (VisionPro-like).
             if (_config is null)
             {
@@ -767,6 +806,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 {
                     def.InputNodeName = fromNode.RefName;
                     OnPropertyChanged(nameof(ImageOutput_InputNodeChoice));
+                    OnPropertyChanged(nameof(ImageOutput_ResolvedFolderPreview));
                     RefreshPreviews();
                 }
             }
@@ -1133,30 +1173,31 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (preDef is not null && preDef.Rois is not null && showRois)
                 {
                     var overlayRun = ActiveOverlayRun;
-                    bool hasOriginPose = overlayRun is not null && _config.Origin is not null && overlayRun.Origin is not null
-                        && (overlayRun.Origin.MatchRect.Width > 0 || overlayRun.Origin.Position.X != 0 || overlayRun.Origin.Position.Y != 0);
+                    var (branchOriginDef, branchOriginMatch) = ResolveBranchOriginAndMatch(node, overlayRun);
+                    bool hasOriginPose = overlayRun is not null && branchOriginDef is not null && branchOriginMatch is not null
+                        && (branchOriginMatch.MatchRect.Width > 0 || branchOriginMatch.Position.X != 0 || branchOriginMatch.Position.Y != 0);
 
                     var originTeach = new OpenCvSharp.Point2d(0, 0);
                     var originFound = new OpenCvSharp.Point2d(0, 0);
                     double angleDeg = 0.0;
 
-                    if (hasOriginPose && _config.Origin is not null && overlayRun?.Origin is not null)
+                    if (hasOriginPose && branchOriginDef is not null && branchOriginMatch is not null)
                     {
-                        originTeach = new OpenCvSharp.Point2d(_config.Origin.WorldPosition.X, _config.Origin.WorldPosition.Y);
-                        if (originTeach.X == 0 && originTeach.Y == 0 && _config.Origin.TemplateRoi.Width > 0)
+                        originTeach = new OpenCvSharp.Point2d(branchOriginDef.WorldPosition.X, branchOriginDef.WorldPosition.Y);
+                        if (originTeach.X == 0 && originTeach.Y == 0 && branchOriginDef.TemplateRoi.Width > 0)
                         {
-                            originTeach = new OpenCvSharp.Point2d(_config.Origin.TemplateRoi.X + _config.Origin.TemplateRoi.Width / 2.0, _config.Origin.TemplateRoi.Y + _config.Origin.TemplateRoi.Height / 2.0);
+                            originTeach = new OpenCvSharp.Point2d(branchOriginDef.TemplateRoi.X + branchOriginDef.TemplateRoi.Width / 2.0, branchOriginDef.TemplateRoi.Y + branchOriginDef.TemplateRoi.Height / 2.0);
                         }
-                        else if (originTeach.X == 0 && originTeach.Y == 0 && _config.Origin.SearchRoi.Width > 0)
+                        else if (originTeach.X == 0 && originTeach.Y == 0 && branchOriginDef.SearchRoi.Width > 0)
                         {
-                            originTeach = new OpenCvSharp.Point2d(_config.Origin.SearchRoi.X + _config.Origin.SearchRoi.Width / 2.0, _config.Origin.SearchRoi.Y + _config.Origin.SearchRoi.Height / 2.0);
+                            originTeach = new OpenCvSharp.Point2d(branchOriginDef.SearchRoi.X + branchOriginDef.SearchRoi.Width / 2.0, branchOriginDef.SearchRoi.Y + branchOriginDef.SearchRoi.Height / 2.0);
                         }
 
-                        var mr = overlayRun.Origin.MatchRect;
+                        var mr = branchOriginMatch.MatchRect;
                         originFound = (mr.Width > 0 && mr.Height > 0)
                             ? new OpenCvSharp.Point2d(mr.X + mr.Width / 2.0, mr.Y + mr.Height / 2.0)
-                            : new OpenCvSharp.Point2d(overlayRun.Origin.Position.X, overlayRun.Origin.Position.Y);
-                        angleDeg = overlayRun.Origin.AngleDeg;
+                            : new OpenCvSharp.Point2d(branchOriginMatch.Position.X, branchOriginMatch.Position.Y);
+                        angleDeg = branchOriginMatch.AngleDeg;
                     }
 
                     for (var i = 0; i < preDef.Rois.Count; i++)
@@ -1255,16 +1296,17 @@ namespace VisionInspectionApp.UI.ViewModels
                 return;
             }
 
-            if (string.Equals(node.Type, "Origin", StringComparison.OrdinalIgnoreCase))
+            if (IsOriginNodeType(node.Type))
             {
-                if (showRois && _config.Origin.SearchRoi.Width > 0 && _config.Origin.SearchRoi.Height > 0)
+                var originDef = ResolveOriginDef(node.RefName) ?? _config.Origin;
+                if (originDef is not null && showRois && originDef.SearchRoi.Width > 0 && originDef.SearchRoi.Height > 0)
                 {
-                    dst.Add(CreateRotatedRoi(_config.Origin.SearchRoi, Brushes.Lime, "Origin S"));
+                    dst.Add(CreateRotatedRoi(originDef.SearchRoi, Brushes.Lime, "Origin S"));
                 }
 
-                if (showRois && _config.Origin.TemplateRoi.Width > 0 && _config.Origin.TemplateRoi.Height > 0)
+                if (originDef is not null && showRois && originDef.TemplateRoi.Width > 0 && originDef.TemplateRoi.Height > 0)
                 {
-                    dst.Add(CreateRotatedRoiWithPose(_config.Origin.TemplateRoi, Brushes.Gold, "Origin T"));
+                    dst.Add(CreateRotatedRoiWithPose(originDef.TemplateRoi, Brushes.Gold, "Origin T"));
                 }
 
                 return;

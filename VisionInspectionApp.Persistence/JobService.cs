@@ -174,6 +174,22 @@ public sealed class JobService : IJobService
             }
         }
 
+        // Branch Origins (Multi-Camera)
+        if (config.Origins != null)
+        {
+            foreach (var bo in config.Origins)
+            {
+                if (bo == null) continue;
+                var safe = MultiCameraPalette.SanitizeCameraFolderName(bo.Name).ToLowerInvariant();
+                var fb = $"origin_{safe}.png";
+                var found = FindFileInJob(bo.TemplateImageFile, fb, $"origin_{safe}*.png");
+                if (!string.IsNullOrWhiteSpace(found))
+                {
+                    bo.TemplateImageFile = found;
+                }
+            }
+        }
+
         // Points
         if (config.Points != null)
         {
@@ -269,6 +285,18 @@ public sealed class JobService : IJobService
             CheckAndCopy(config.Origin.TemplateImageFile, fn);
         }
 
+        if (config.Origins != null)
+        {
+            foreach (var bo in config.Origins)
+            {
+                if (bo == null || string.IsNullOrWhiteSpace(bo.TemplateImageFile)) continue;
+                var fn = Path.GetFileName(bo.TemplateImageFile);
+                if (string.IsNullOrWhiteSpace(fn))
+                    fn = $"origin_{MultiCameraPalette.SanitizeCameraFolderName(bo.Name).ToLowerInvariant()}.png";
+                CheckAndCopy(bo.TemplateImageFile, fn);
+            }
+        }
+
         if (config.Points != null)
         {
             foreach (var p in config.Points)
@@ -318,6 +346,7 @@ public sealed class JobService : IJobService
     {
         // Lưu tạm đường dẫn runtime hiện tại
         var originPath = config.Origin?.TemplateImageFile;
+        var branchOriginPaths = config.Origins?.Select(bo => bo?.TemplateImageFile).ToList();
         var pointPaths = config.Points?.Select(p => p.TemplateImageFile).ToList();
         var scPaths = config.SurfaceCompares?.Select(sc => sc.TemplateImageFile).ToList();
         var ccPaths = config.ContourCompares?.Select(cc => cc.TemplateImageFile).ToList();
@@ -329,6 +358,17 @@ public sealed class JobService : IJobService
             if (config.Origin != null && !string.IsNullOrWhiteSpace(config.Origin.TemplateImageFile))
             {
                 config.Origin.TemplateImageFile = Path.GetFileName(config.Origin.TemplateImageFile);
+            }
+
+            if (config.Origins != null)
+            {
+                foreach (var bo in config.Origins)
+                {
+                    if (bo != null && !string.IsNullOrWhiteSpace(bo.TemplateImageFile))
+                    {
+                        bo.TemplateImageFile = Path.GetFileName(bo.TemplateImageFile);
+                    }
+                }
             }
 
             if (config.Points != null)
@@ -381,6 +421,13 @@ public sealed class JobService : IJobService
         {
             // Khôi phục lại đường dẫn runtime để ứng dụng tiếp tục hoạt động mượt mà
             if (config.Origin != null) config.Origin.TemplateImageFile = originPath;
+            if (config.Origins != null && branchOriginPaths != null)
+            {
+                for (int i = 0; i < config.Origins.Count && i < branchOriginPaths.Count; i++)
+                {
+                    if (config.Origins[i] != null) config.Origins[i].TemplateImageFile = branchOriginPaths[i] ?? string.Empty;
+                }
+            }
             if (config.Points != null && pointPaths != null)
             {
                 for (int i = 0; i < config.Points.Count && i < pointPaths.Count; i++)

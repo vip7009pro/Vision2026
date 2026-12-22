@@ -228,6 +228,33 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public readonly record struct SlotSnapshotPayload(Mat? ClonedMat, byte[]? EncodedOriginalBytes, string? SourceImageFilePath);
 
+        public sealed class SlotCameraSnapshot : IDisposable
+        {
+            public BitmapSource? PreviewImage { get; set; }
+            public Mat? SnapshotMat { get; set; }
+            public int OriginalWidth { get; set; }
+            public int OriginalHeight { get; set; }
+            public string? SavedImagePath { get; set; }
+            public string? SourceImageFilePath { get; set; }
+            public double ProcessingMs { get; set; }
+            public bool IsPass { get; set; } = true;
+            public bool IsProxy { get; set; } = true;
+            public string? FailureReason { get; set; }
+
+            public void Dispose()
+            {
+                try
+                {
+                    if (SnapshotMat != null && !SnapshotMat.IsDisposed)
+                    {
+                        SnapshotMat.Dispose();
+                    }
+                }
+                catch { }
+                SnapshotMat = null;
+            }
+        }
+
         public sealed class RecentPartInspectionSlotItem : IDisposable
         {
             private readonly object _snapshotLock = new();
@@ -249,6 +276,7 @@ namespace VisionInspectionApp.UI.ViewModels
             public Mat? PendingFullResSnapshot { get; set; }
             public byte[]? EncodedOriginalBytes { get; set; }
             public InspectionResult? Result { get; set; }
+            public System.Collections.Generic.Dictionary<string, SlotCameraSnapshot>? CameraSnapshots { get; set; }
 
             private static bool IsValidMat(Mat? mat) => mat != null && !mat.IsDisposed && !mat.Empty();
 
@@ -262,7 +290,8 @@ namespace VisionInspectionApp.UI.ViewModels
                         return IsValidMat(MemorySnapshot)
                             || IsValidMat(PendingFullResSnapshot)
                             || (EncodedOriginalBytes != null && EncodedOriginalBytes.Length > 0)
-                            || !string.IsNullOrWhiteSpace(SourceImageFilePath);
+                            || !string.IsNullOrWhiteSpace(SourceImageFilePath)
+                            || (CameraSnapshots != null && CameraSnapshots.Values.Any(c => c != null && (IsValidMat(c.SnapshotMat) || c.PreviewImage != null || !string.IsNullOrWhiteSpace(c.SourceImageFilePath))));
                     }
                 }
             }
@@ -430,6 +459,15 @@ namespace VisionInspectionApp.UI.ViewModels
                     }
 
                     EncodedOriginalBytes = null;
+                    if (CameraSnapshots != null)
+                    {
+                        foreach (var camSnap in CameraSnapshots.Values)
+                        {
+                            try { camSnap?.Dispose(); } catch { }
+                        }
+                        CameraSnapshots.Clear();
+                        CameraSnapshots = null;
+                    }
                 }
             }
         }
@@ -545,19 +583,23 @@ namespace VisionInspectionApp.UI.ViewModels
             PushRecentPartInspectionResult(isOk, null, null, null, "");
         }
 
-        public void PushRecentPartInspectionResult(InspectionResult result, Mat? currentFrame = null, string? sourceImageFilePath = null)
+        public void PushRecentPartInspectionResult(
+            InspectionResult result,
+            Mat? currentFrame = null,
+            string? sourceImageFilePath = null,
+            System.Collections.Generic.IReadOnlyDictionary<string, Mat>? framesByCamera = null)
         {
             var savedOutput = result.ImageOutputs?.FirstOrDefault(x => x.Saved && !string.IsNullOrEmpty(x.SavedFilePath));
             string? savedPath = savedOutput?.SavedFilePath;
             string ngReason = !result.Pass
                 ? InspectionResultSummaryBuilder.BuildNgReasonsText(result).Replace("\n", "; ")
                 : "";
-            PushRecentPartInspectionResult(result.Pass, savedPath, currentFrame, result, ngReason, savedOutput?.Name, sourceImageFilePath);
+            PushRecentPartInspectionResult(result.Pass, savedPath, currentFrame, result, ngReason, savedOutput?.Name, sourceImageFilePath, framesByCamera);
         }
 
         public void PushRecentPartInspectionResult(bool isOk, string? savedImagePath, Mat? currentFrame, InspectionResult? result = null, string ngReason = "")
         {
-            PushRecentPartInspectionResult(isOk, savedImagePath, currentFrame, result, ngReason, null, null);
+            PushRecentPartInspectionResult(isOk, savedImagePath, currentFrame, result, ngReason, null, null, null);
         }
 
         private void PushRecentPartInspectionResult(
@@ -567,7 +609,8 @@ namespace VisionInspectionApp.UI.ViewModels
             InspectionResult? result,
             string ngReason,
             string? savedOutputNodeName,
-            string? sourceImageFilePath)
+            string? sourceImageFilePath,
+            System.Collections.Generic.IReadOnlyDictionary<string, Mat>? framesByCamera)
         {
             Mat? snapshotClone = null;
             Mat? pendingFullRes = null;
@@ -625,6 +668,55 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
             }
 
+            Dictionary<string, SlotCameraSnapshot>? cameraSnapshots = null;
+            if (framesByCamera != null && framesByCamera.Count > 0)
+            {
+                cameraSnapshots = new Dictionary<string, SlotCameraSnapshot>(StringComparer.OrdinalIgnoreCase);
+                foreach (var kv in framesByCamera)
+                {
+                    var camKey = kv.Key;
+                    var f = kv.Value;
+                    if (string.IsNullOrWhiteSpace(camKey) || f == null || f.IsDisposed || f.Empty()) continue;
+
+                    bool camPass = isOk;
+                    double procMs = 0;
+                    string? failReason = null;
+                    if (result != null && result.BranchResults.TryGetValue(camKey, out var br))
+                    {
+                        camPass = br.IsPass;
+                        procMs = br.ProcessingTimeMs;
+                        failReason = br.FailureReason;
+                    }
+
+                    long rawBytesCam = (long)f.Rows * f.Cols * f.ElemSize();
+                    bool keepFullRes = ShouldKeepFullResSnapshot(isOk, camPass) || rawBytesCam <= DirectFullResOkMaxBytes;
+                    Mat? camClone = keepFullRes ? f.Clone() : CreateDisplayProxyMat(f, 1280, 720);
+
+                    string safeCamFolder = MultiCameraPalette.SanitizeCameraFolderName(camKey);
+                    string? camSavedPath = result?.ImageOutputs?.FirstOrDefault(io =>
+                        io.Saved && !string.IsNullOrEmpty(io.SavedFilePath) &&
+                        io.SavedFilePath.Contains(safeCamFolder, StringComparison.OrdinalIgnoreCase))?.SavedFilePath;
+
+                    var srcDefForCam = _config?.ImageSources?.FirstOrDefault(s => string.Equals(s.Name, camKey, StringComparison.OrdinalIgnoreCase));
+                    string? camSourceFilePath = (srcDefForCam?.SourceType == ImageSourceType.File && !string.IsNullOrWhiteSpace(srcDefForCam.FilePath) && File.Exists(srcDefForCam.FilePath))
+                        ? srcDefForCam.FilePath
+                        : null;
+
+                    cameraSnapshots[camKey] = new SlotCameraSnapshot
+                    {
+                        SnapshotMat = camClone,
+                        OriginalWidth = f.Width,
+                        OriginalHeight = f.Height,
+                        IsPass = camPass,
+                        IsProxy = !keepFullRes,
+                        ProcessingMs = procMs,
+                        FailureReason = failReason,
+                        SavedImagePath = camSavedPath,
+                        SourceImageFilePath = camSourceFilePath
+                    };
+                }
+            }
+
             var item = new RecentPartInspectionSlotItem
             {
                 IsOk = isOk,
@@ -637,7 +729,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 MemorySnapshot = snapshotClone,
                 PendingFullResSnapshot = pendingFullRes,
                 Result = result,
-                NgReason = ngReason
+                NgReason = ngReason,
+                CameraSnapshots = cameraSnapshots
             };
 
             lock (_recentPartsLock)
@@ -914,48 +1007,61 @@ namespace VisionInspectionApp.UI.ViewModels
             var primaryIo = imageOutputDefs.FirstOrDefault(x => x.EnableOutput) ?? imageOutputDefs.FirstOrDefault();
             var saveCondition = primaryIo?.SaveCondition ?? ImageOutputCondition.Always;
 
-            bool loadedFromFile = false;
-            if (!string.IsNullOrEmpty(item.SavedImagePath) && System.IO.File.Exists(item.SavedImagePath))
+            // Multi-Camera: dựng đầy đủ tiles kèm overlay vector chuẩn theo từng camera cho cả lưới chính lẫn preview 20 nấc.
+            if (item.CameraSnapshots is { Count: > 0 })
             {
-                try
+                var histTiles = BuildCameraTilesForSlot(item, IsOriginalQualityPreview);
+                MultiCameraPreviewTiles.Clear();
+                RecentSlotMultiCameraTiles.Clear();
+                foreach (var t in histTiles)
                 {
-                    using var fileMat = OpenCvSharp.Cv2.ImRead(item.SavedImagePath, OpenCvSharp.ImreadModes.Color);
-                    if (fileMat != null && !fileMat.Empty())
+                    MultiCameraPreviewTiles.Add(t);
+                    RecentSlotMultiCameraTiles.Add(t);
+                }
+
+                var activeTile = PickActiveCameraTile(histTiles, item.IsOk);
+                if (activeTile != null)
+                {
+                    SelectedRecentSlotCameraKey = activeTile.CameraKey;
+                    SetHistoricalPreview(activeTile.PreviewBitmap, activeTile.OverlayItems);
+                }
+
+                HistoricalViewingStatusText = $"🔍 Đang xem lại nấc #{displaySlotNumber} ({item.StatusText}) lúc {item.FormattedTimestamp} — {histTiles.Count} camera (có overlay kết quả)";
+                StatusBarText = $"🔍 Đang xem lại {item.StatusText} nấc #{displaySlotNumber} lúc {item.FormattedTimestamp} ({histTiles.Count} camera kèm overlay vector).";
+            }
+            else
+            {
+                // 1-Camera: ưu tiên dựng trực tiếp từ RAM + vector overlay kết quả (OK lẫn NG) thay vì chỉ hiện ảnh gốc trần.
+                bool shownFromRam = false;
+                if (item.HasAnyImageData)
+                {
+                    try
                     {
-                        var bmp = fileMat.ToBitmapSourceForDisplay();
+                        bool useOrig = IsOriginalQualityPreview;
+                        var payload = item.ExtractSnapshotForPreview(useOrig);
+                        using var resolvedMat = ResolveSnapshotMatFromPayload(payload, item.OriginalImageWidth, item.OriginalImageHeight, useOrig);
+                        var bmp = resolvedMat != null
+                            ? ConvertSnapshotMatToBitmapSource(resolvedMat, item.OriginalImageWidth, item.OriginalImageHeight, useOrig, SelectedImageSourceDef() ?? _config?.ImageSources?.FirstOrDefault())
+                            : null;
                         if (bmp != null)
                         {
-                            SetHistoricalPreview(bmp, new List<OverlayItem>());
-                            loadedFromFile = true;
+                            int ovW = item.OriginalImageWidth > 0 ? item.OriginalImageWidth : bmp.PixelWidth;
+                            int ovH = item.OriginalImageHeight > 0 ? item.OriginalImageHeight : bmp.PixelHeight;
+                            var overlays = item.Result != null
+                                ? BuildOverlaysForHistoricalResult(item.Result, ovW, ovH)
+                                : new List<OverlayItem>();
+                            SetHistoricalPreview(bmp, overlays);
+                            shownFromRam = true;
                         }
                     }
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"[SelectRecentPartSlot] Read file error: {ex.Message}");
-                }
-            }
-
-            if (loadedFromFile)
-            {
-                HistoricalViewingStatusText = $"🔍 Đang xem lại nấc #{displaySlotNumber} ({item.StatusText}) lúc {item.FormattedTimestamp} — Tệp ảnh: {System.IO.Path.GetFileName(item.SavedImagePath)}";
-                StatusBarText = $"🔍 Đang xem lại ảnh {item.StatusText} của con hàng nấc #{displaySlotNumber} lúc {item.FormattedTimestamp}. Tệp: {item.SavedImagePath}";
-            }
-            else if (item.HasAnyImageData)
-            {
-                try
-                {
-                    bool useOrig = IsOriginalQualityPreview;
-                    var payload = item.ExtractSnapshotForPreview(useOrig);
-                    using var resolvedMat = ResolveSnapshotMatFromPayload(payload, item.OriginalImageWidth, item.OriginalImageHeight, useOrig);
-                    var bmp = resolvedMat != null
-                        ? ConvertSnapshotMatToBitmapSource(resolvedMat, item.OriginalImageWidth, item.OriginalImageHeight, useOrig, SelectedImageSourceDef() ?? _config?.ImageSources?.FirstOrDefault())
-                        : null;
-                    if (bmp != null)
+                    catch (Exception ex)
                     {
-                        SetHistoricalPreview(bmp, new List<OverlayItem>());
+                        StatusBarText = $"Lỗi hiển thị ảnh snapshot nấc #{displaySlotNumber}: {ex.Message}";
                     }
+                }
 
+                if (shownFromRam)
+                {
                     string conditionNotice = "";
                     if (item.IsOk && saveCondition == ImageOutputCondition.OnFail)
                     {
@@ -970,18 +1076,35 @@ namespace VisionInspectionApp.UI.ViewModels
                         conditionNotice = " (Chưa kích hoạt xuất file trong node Image Output)";
                     }
 
-                    HistoricalViewingStatusText = $"🔍 Đang xem lại nấc #{displaySlotNumber} ({item.StatusText}) lúc {item.FormattedTimestamp} — Ảnh từ RAM{conditionNotice}";
-                    StatusBarText = $"🔍 Đang xem lại ảnh {item.StatusText} nấc #{displaySlotNumber} lúc {item.FormattedTimestamp} (Ảnh snapshot từ bộ nhớ RAM){conditionNotice}";
+                    HistoricalViewingStatusText = $"🔍 Đang xem lại nấc #{displaySlotNumber} ({item.StatusText}) lúc {item.FormattedTimestamp} — Ảnh từ RAM (có overlay kết quả){conditionNotice}";
+                    StatusBarText = $"🔍 Đang xem lại ảnh {item.StatusText} nấc #{displaySlotNumber} lúc {item.FormattedTimestamp} (Ảnh snapshot + overlay kết quả){conditionNotice}";
                 }
-                catch (Exception ex)
+                else if (!string.IsNullOrEmpty(item.SavedImagePath) && System.IO.File.Exists(item.SavedImagePath))
                 {
-                    StatusBarText = $"Lỗi hiển thị ảnh snapshot nấc #{displaySlotNumber}: {ex.Message}";
+                    try
+                    {
+                        using var fileMat = OpenCvSharp.Cv2.ImRead(item.SavedImagePath, OpenCvSharp.ImreadModes.Color);
+                        if (fileMat != null && !fileMat.Empty())
+                        {
+                            var bmp = fileMat.ToBitmapSourceForDisplay();
+                            if (bmp != null)
+                            {
+                                SetHistoricalPreview(bmp, new List<OverlayItem>());
+                                HistoricalViewingStatusText = $"🔍 Đang xem lại nấc #{displaySlotNumber} ({item.StatusText}) lúc {item.FormattedTimestamp} — Tệp ảnh: {System.IO.Path.GetFileName(item.SavedImagePath)}";
+                                StatusBarText = $"🔍 Đang xem lại ảnh {item.StatusText} của con hàng nấc #{displaySlotNumber} lúc {item.FormattedTimestamp}. Tệp: {item.SavedImagePath}";
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[SelectRecentPartSlot] Read file error: {ex.Message}");
+                    }
                 }
-            }
-            else
-            {
-                HistoricalViewingStatusText = $"⚠️ Nấc #{displaySlotNumber} ({item.StatusText}) lúc {item.FormattedTimestamp}: Không có ảnh lưu trữ";
-                StatusBarText = $"⚠️ Con hàng nấc #{displaySlotNumber} không có tệp ảnh và không có snapshot trong RAM.";
+                else
+                {
+                    HistoricalViewingStatusText = $"⚠️ Nấc #{displaySlotNumber} ({item.StatusText}) lúc {item.FormattedTimestamp}: Không có ảnh lưu trữ";
+                    StatusBarText = $"⚠️ Con hàng nấc #{displaySlotNumber} không có tệp ảnh và không có snapshot trong RAM.";
+                }
             }
 
             UpdateRecentPartsVisuals();
@@ -1007,6 +1130,10 @@ namespace VisionInspectionApp.UI.ViewModels
             // Báo View auto-fit TRƯỚC khi dựng lại ảnh live, để View bắt được lần gán ảnh live đầu tiên (kể cả khi dựng bất đồng bộ).
             RequestAutoFitImagePreview?.Invoke();
             RefreshPreviewsNow();
+            if (IsMultiCameraJob)
+            {
+                RefreshMultiCameraPreviewTiles();
+            }
             UpdateRecentPartsVisuals();
             StatusBarText = "▶ Đã quay lại màn hình kiểm tra hiện tại.";
         }

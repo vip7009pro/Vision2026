@@ -40,8 +40,9 @@ public static class ToolEditorLayoutAndPlcStatusTests
         Test_07_PlcContinuousSessionTimer_AccumulatesRunIdleStopError_AndFormatsOver24h();
         Test_08_ToolEditorViewModel_PlcSessionTiming_TracksPlcTagsAndResetsOnStop();
         Test_09_ToolEditorViewModel_PlcSessionTiming_ResetQueuePreservesSessionTimers();
+        Test_10_NonContinuousResultSummaryCard_CompactTwoRowLayout_NoOriginScoreWrap();
 
-        Console.WriteLine("✅ ALL TOOL EDITOR LAYOUT & PLC STATUS TESTS PASSED (9/9)!");
+        Console.WriteLine("✅ ALL TOOL EDITOR LAYOUT & PLC STATUS TESTS PASSED (10/10)!");
         Console.WriteLine("=========================================================\n");
     }
 
@@ -580,6 +581,64 @@ public static class ToolEditorLayoutAndPlcStatusTests
         InvokeMethod(vm, "StopContinuousFlow");
         Assert(vm.PlcPureRunTimeText == "00:00:00" && vm.PlcIdleTimeText == "00:00:00" && vm.PlcStopTimeText == "00:00:00",
             "Khi kết thúc phiên phải reset cả 3 bộ đếm");
+
+        Console.WriteLine("PASSED");
+    }
+
+    private static void Test_10_NonContinuousResultSummaryCard_CompactTwoRowLayout_NoOriginScoreWrap()
+    {
+        Console.Write("--- [10/10] Kiểm tra NonContinuousResultSummaryCard bố cục 2 hàng gọn gàng, OriginScore không xuống dòng... ");
+
+        string root = FindRepoRoot();
+        string toolEditorXamlPath = Path.Combine(root, "VisionInspectionApp.UI", "Views", "ToolEditorView.xaml");
+        var toolDoc = XDocument.Load(toolEditorXamlPath);
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+        XElement? FindByName(string name) =>
+            toolDoc.Descendants().FirstOrDefault(el => el.Attribute(x + "Name")?.Value == name);
+
+        bool IsDescendantOf(XElement? child, XElement? ancestor)
+        {
+            if (child == null || ancestor == null) return false;
+            var cur = child.Parent;
+            while (cur != null)
+            {
+                if (cur == ancestor) return true;
+                cur = cur.Parent;
+            }
+            return false;
+        }
+
+        var card = FindByName("NonContinuousResultSummaryCard");
+        var headerGrid = FindByName("NonContinuousResultHeaderGrid");
+        var statusTxt = FindByName("TxtNonContinuousResultStatus");
+        var originTxt = FindByName("TxtNonContinuousOriginScore");
+        var kpiGrid = FindByName("NonContinuousKpiGrid");
+
+        Assert(card != null, "Thiếu NonContinuousResultSummaryCard trong ToolEditorView.xaml");
+        Assert(headerGrid != null && IsDescendantOf(headerGrid, card), "NonContinuousResultHeaderGrid phải nằm trong NonContinuousResultSummaryCard");
+        Assert(statusTxt != null && IsDescendantOf(statusTxt, headerGrid), "TxtNonContinuousResultStatus phải nằm trong NonContinuousResultHeaderGrid");
+        Assert(originTxt != null && IsDescendantOf(originTxt, headerGrid), "TxtNonContinuousOriginScore phải nằm trong NonContinuousResultHeaderGrid");
+        Assert(kpiGrid != null && IsDescendantOf(kpiGrid, card), "NonContinuousKpiGrid phải nằm trong NonContinuousResultSummaryCard");
+        Assert(!IsDescendantOf(kpiGrid, headerGrid), "NonContinuousKpiGrid phải tách hàng riêng, không nằm chung hàng ngang với OriginScoreText");
+
+        Assert(statusTxt!.Attribute("Grid.Column")?.Value == "0", "TxtNonContinuousResultStatus phải ở Grid.Column='0'");
+        Assert(originTxt!.Attribute("Grid.Column")?.Value == "1", "TxtNonContinuousOriginScore phải ở Grid.Column='1'");
+
+        Assert(originTxt.Attribute("TextWrapping")?.Value == "NoWrap", "TxtNonContinuousOriginScore phải đặt TextWrapping='NoWrap'");
+        Assert(originTxt.Attribute("TextTrimming")?.Value == "CharacterEllipsis", "TxtNonContinuousOriginScore phải đặt TextTrimming='CharacterEllipsis'");
+        Assert(originTxt.Attribute("ToolTip")?.Value == "{Binding OriginScoreText}", "TxtNonContinuousOriginScore phải có ToolTip='{Binding OriginScoreText}'");
+
+        Assert(kpiGrid!.Name.LocalName == "UniformGrid" && kpiGrid.Attribute("Columns")?.Value == "4",
+            "NonContinuousKpiGrid phải là UniformGrid có Columns='4'");
+        var kpiBorders = kpiGrid.Elements().Where(e => e.Name.LocalName == "Border").ToList();
+        Assert(kpiBorders.Count == 4, $"NonContinuousKpiGrid phải có đúng 4 ô KPI, thực tế: {kpiBorders.Count}");
+
+        string kpiRaw = kpiGrid.ToString();
+        Assert(kpiRaw.Contains("LastResult.Timings.TotalMs"), "NonContinuousKpiGrid phải bind LastResult.Timings.TotalMs");
+        Assert(kpiRaw.Contains("ProcessedImageCount"), "NonContinuousKpiGrid phải bind ProcessedImageCount");
+        Assert(kpiRaw.Contains("RecentPartsYieldText"), "NonContinuousKpiGrid phải bind RecentPartsYieldText");
+        Assert(kpiRaw.Contains("InstantaneousSpeedText"), "NonContinuousKpiGrid phải bind InstantaneousSpeedText");
 
         Console.WriteLine("PASSED");
     }

@@ -88,7 +88,8 @@ public static class ImageOutputPathHelper
         ImageOutputDefinition io,
         VisionConfig? config,
         ImageOutputSessionContext? sessionContext,
-        DateTime now)
+        DateTime now,
+        string? cameraName = null)
     {
         var refTime = sessionContext?.SessionStartTime ?? now;
         var baseFolder = ResolveBaseFolder(io, config, refTime, sessionContext?.ProductName);
@@ -104,7 +105,32 @@ public static class ImageOutputPathHelper
             sessionContext?.SessionCode,
             $"Manual_{refTime:yyyyMMdd}");
 
-        return Path.Combine(baseFolder, productSegment, dateSegment, sessionSegment);
+        var sessionDir = Path.Combine(baseFolder, productSegment, dateSegment, sessionSegment);
+        if (!string.IsNullOrWhiteSpace(cameraName))
+        {
+            return Path.Combine(sessionDir, MultiCameraPalette.SanitizeCameraFolderName(cameraName));
+        }
+        return sessionDir;
+    }
+
+    public static string BuildSessionImageFolderPath(
+        string baseSaveFolder,
+        string? productName,
+        DateTime sessionStartTime,
+        string? sessionCode,
+        string? cameraName = null)
+    {
+        var root = string.IsNullOrWhiteSpace(baseSaveFolder) ? DefaultRootFolder : baseSaveFolder.Trim();
+        string productSegment = SanitizePathSegment(productName, "DefaultProduct");
+        string dateSegment = sessionStartTime.ToString("yyyy-MM-dd");
+        string sessionSegment = SanitizePathSegment(sessionCode, $"Manual_{sessionStartTime:yyyyMMdd}");
+
+        var sessionDir = Path.Combine(root, productSegment, dateSegment, sessionSegment);
+        if (!string.IsNullOrWhiteSpace(cameraName))
+        {
+            return Path.Combine(sessionDir, MultiCameraPalette.SanitizeCameraFolderName(cameraName));
+        }
+        return sessionDir;
     }
 
     public static string ResolvePrimaryExpectedFolderForSession(

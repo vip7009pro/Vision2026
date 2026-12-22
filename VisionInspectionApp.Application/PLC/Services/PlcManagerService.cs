@@ -232,6 +232,28 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
             handshakeTags.Add((handshake.StepSizeAddress, "Tham số Bước nhảy theo Job (Int16)", PlcDataType.Int16));
         }
 
+        // Đăng ký thêm các tag xuất kết quả OK/NG riêng theo từng camera (Bit Bool & Word Int16)
+        if (handshake.CameraOutputs != null)
+        {
+            foreach (var cam in handshake.CameraOutputs)
+            {
+                if (cam == null || !cam.IsEnabled) continue;
+                string camLabel = string.IsNullOrWhiteSpace(cam.CameraKey) ? "Camera" : cam.CameraKey.Trim();
+                if (!string.IsNullOrWhiteSpace(cam.PassTagName))
+                {
+                    handshakeTags.Add((cam.PassTagName, $"[{camLabel}] Pass (OK dạng Bit)", PlcDataType.Bool));
+                }
+                if (!string.IsNullOrWhiteSpace(cam.NgTagName))
+                {
+                    handshakeTags.Add((cam.NgTagName, $"[{camLabel}] NG (Lỗi dạng Bit)", PlcDataType.Bool));
+                }
+                if (!string.IsNullOrWhiteSpace(cam.ResultWordTagName))
+                {
+                    handshakeTags.Add((cam.ResultWordTagName, $"[{camLabel}] Result Word (OK={cam.PassNumericValue}, NG={cam.NgNumericValue} Int16)", PlcDataType.Int16));
+                }
+            }
+        }
+
         bool anyAdded = false;
         lock (_collectionSyncLock)
         {

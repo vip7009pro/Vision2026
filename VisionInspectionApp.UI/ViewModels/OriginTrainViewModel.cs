@@ -558,7 +558,10 @@ namespace VisionInspectionApp.UI.ViewModels
             // Crop & Save template image from Image 1 (Global Preprocess only)
             var templateDir = Path.Combine(_workingDir, "templates");
             Directory.CreateDirectory(templateDir);
-            var templateFile = Path.Combine(templateDir, "origin.png");
+            string originFileName = (string.IsNullOrWhiteSpace(_originDef.Name) || string.Equals(_originDef.Name, "Origin", StringComparison.OrdinalIgnoreCase))
+                ? "origin.png"
+                : $"origin_{MultiCameraPalette.SanitizeCameraFolderName(_originDef.Name).ToLowerInvariant()}.png";
+            var templateFile = Path.Combine(templateDir, originFileName);
 
             var curRoi = _originDef.TemplateRoi;
             var sourceMatForSave = _rawFullMat;

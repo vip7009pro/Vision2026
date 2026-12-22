@@ -27,10 +27,19 @@ public static class GraphNodeStatusEvaluator
             return result.Pass ? NodeExecutionStatus.Ok : NodeExecutionStatus.Ng;
         }
 
-        if (string.Equals(type, "Origin", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(type, "Origin", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(type, "BranchOrigin", StringComparison.OrdinalIgnoreCase))
         {
-            return result.Origin is not null
-                ? (result.Origin.Pass ? NodeExecutionStatus.Ok : NodeExecutionStatus.Ng)
+            var oriRes = result.GetOriginResult(refName);
+            return oriRes is not null
+                ? (oriRes.Pass ? NodeExecutionStatus.Ok : NodeExecutionStatus.Ng)
+                : NodeExecutionStatus.None;
+        }
+
+        if (string.Equals(type, "MasterJudge", StringComparison.OrdinalIgnoreCase))
+        {
+            return result.MasterJudge is not null
+                ? (result.MasterJudge.IsPass ? NodeExecutionStatus.Ok : NodeExecutionStatus.Ng)
                 : NodeExecutionStatus.None;
         }
 

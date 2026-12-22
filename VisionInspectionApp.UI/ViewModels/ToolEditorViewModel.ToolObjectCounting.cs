@@ -160,7 +160,11 @@ namespace VisionInspectionApp.UI.ViewModels
         {
             if (_config is null) return;
 
-            using var rawSnap = _sharedImage.GetSnapshot();
+            var toolNode = Nodes.FirstOrDefault(n =>
+                (string.Equals(n.Type, "ObjectCounting", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(n.Type, "ObjectCouting", StringComparison.OrdinalIgnoreCase)) &&
+                string.Equals(n.RefName, toolName, StringComparison.OrdinalIgnoreCase));
+            using var rawSnap = GetWorkingImageSnapshotForNode(toolNode);
             using var snap = rawSnap ?? new Mat();
             if (snap.Empty()) return;
 
@@ -170,7 +174,6 @@ namespace VisionInspectionApp.UI.ViewModels
             var targetRoi = cropRoi ?? roi;
             if (targetRoi.Width <= 0 || targetRoi.Height <= 0) return;
 
-            var toolNode = Nodes.FirstOrDefault(n => IsObjectCountingNode && string.Equals(n.RefName, toolName, StringComparison.OrdinalIgnoreCase));
             using var processedMat = toolNode != null ? ResolveToolImageForPreview(snap, toolNode) : snap.Clone();
             if (processedMat.Empty()) return;
 

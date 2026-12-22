@@ -35,6 +35,11 @@ public static class InspectionResultSummaryBuilder
     public static string BuildOriginScoreText(InspectionResult? res)
     {
         if (res is null) return string.Empty;
+        if (res.OriginsByName.Count > 1)
+        {
+            return string.Join(" | ", res.OriginsByName.Values.Select(o =>
+                $"{(string.IsNullOrWhiteSpace(o.Name) ? "Origin" : o.Name)}: {o.Score:F3} {(o.Pass ? "PASS" : "FAIL")}"));
+        }
         return res.Origin is not null
             ? $"Origin Score: {res.Origin.Score:F3} (Min: {res.Origin.Threshold:F2}) -> {(res.Origin.Pass ? "PASS" : "FAIL")}"
             : "Origin: N/A";
@@ -45,7 +50,14 @@ public static class InspectionResultSummaryBuilder
         var reasons = new List<string>();
         if (res is null || res.Pass) return reasons;
 
-        if (res.Origin is not null && !res.Origin.Pass)
+        if (res.OriginsByName.Count > 0)
+        {
+            foreach (var ori in res.OriginsByName.Values.Where(o => o != null && !o.Pass))
+            {
+                reasons.Add($"• Lỗi Origin '{ori.Name}': Score {ori.Score:F3} < Ngưỡng {ori.Threshold:F2}");
+            }
+        }
+        else if (res.Origin is not null && !res.Origin.Pass)
         {
             reasons.Add($"• Lỗi Origin '{res.Origin.Name}': Score {res.Origin.Score:F3} < Ngưỡng {res.Origin.Threshold:F2}");
         }

@@ -383,6 +383,7 @@ public partial class ToolEditorView : UserControl
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
             PreviewImageViewer?.ResetView();
+            MultiCameraPreviewGrid?.ResetAllTileViews();
         });
     }
 
@@ -392,6 +393,7 @@ public partial class ToolEditorView : UserControl
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
             RecentSlotPreviewViewer?.ResetView();
+            RecentSlotMultiCameraPreviewGrid?.ResetAllTileViews();
         });
     }
 
@@ -1480,6 +1482,7 @@ public partial class ToolEditorView : UserControl
     private void BtnFitImagePreview_Click(object sender, RoutedEventArgs e)
     {
         PreviewImageViewer?.ResetView();
+        MultiCameraPreviewGrid?.ResetAllTileViews();
     }
 
     private RecentSlotDetailWindow? _recentSlotDetailWindow;
@@ -1522,6 +1525,7 @@ public partial class ToolEditorView : UserControl
     private void BtnFitRecentSlotPreview_Click(object sender, RoutedEventArgs e)
     {
         RecentSlotPreviewViewer?.ResetView();
+        RecentSlotMultiCameraPreviewGrid?.ResetAllTileViews();
     }
 
     private void BtnGlobalPreprocess_Click(object sender, RoutedEventArgs e)

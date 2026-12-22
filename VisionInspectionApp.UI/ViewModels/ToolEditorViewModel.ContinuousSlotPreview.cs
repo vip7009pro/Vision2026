@@ -161,6 +161,169 @@ public sealed partial class ToolEditorViewModel
     [ObservableProperty]
     private List<OverlayItem> _recentSlotOverlayItems = new();
 
+    public System.Collections.ObjectModel.ObservableCollection<CameraPreviewTileViewModel> RecentSlotMultiCameraTiles { get; } = new();
+
+    [ObservableProperty]
+    private PreviewLayoutMode _recentSlotPreviewLayoutMode = PreviewLayoutMode.Single;
+
+    [ObservableProperty]
+    private string? _selectedRecentSlotCameraKey;
+
+    public bool IsRecentSlotSinglePreviewLayout => !IsMultiCameraJob || RecentSlotPreviewLayoutMode == PreviewLayoutMode.Single;
+
+    public int RecentSlotPreviewGridColumns => RecentSlotPreviewLayoutMode == PreviewLayoutMode.Single ? 1 : 2;
+
+    partial void OnRecentSlotPreviewLayoutModeChanged(PreviewLayoutMode value)
+    {
+        OnPropertyChanged(nameof(IsRecentSlotSinglePreviewLayout));
+        OnPropertyChanged(nameof(RecentSlotPreviewGridColumns));
+    }
+
+    [RelayCommand]
+    private void SetRecentSlotPreviewLayout(string? mode)
+    {
+        if (!Enum.TryParse<PreviewLayoutMode>(mode, ignoreCase: true, out var parsed))
+            return;
+
+        RecentSlotPreviewLayoutMode = parsed;
+        if (_displayedRecentSlotItem != null)
+        {
+            PopulateRecentSlotMultiCameraTiles(_displayedRecentSlotItem, IsRecentSlotOriginalQualityPreview);
+        }
+        RequestAutoFitRecentSlotPreview?.Invoke();
+    }
+
+    [RelayCommand]
+    private void FocusRecentSlotCameraTile(CameraPreviewTileViewModel? tile)
+    {
+        if (tile == null) return;
+        SelectedRecentSlotCameraKey = tile.CameraKey;
+        RecentSlotPreviewLayoutMode = PreviewLayoutMode.Single;
+        RecentSlotOverlayItems = tile.OverlayItems ?? new List<OverlayItem>();
+        RecentSlotPreviewImage = tile.PreviewBitmap;
+        RequestAutoFitRecentSlotPreview?.Invoke();
+    }
+
+    private List<CameraPreviewTileViewModel> BuildCameraTilesForSlot(RecentPartInspectionSlotItem item, bool useOriginalQuality)
+    {
+        var tiles = new List<CameraPreviewTileViewModel>();
+        if (item.CameraSnapshots == null || item.CameraSnapshots.Count == 0)
+        {
+            return tiles;
+        }
+
+        var orderedKeys = new List<string>();
+        if (_config?.ImageSources != null)
+        {
+            foreach (var s in _config.ImageSources)
+            {
+                if (s != null && !string.IsNullOrWhiteSpace(s.Name) && item.CameraSnapshots.ContainsKey(s.Name))
+                {
+                    orderedKeys.Add(s.Name);
+                }
+            }
+        }
+        foreach (var k in item.CameraSnapshots.Keys)
+        {
+            if (!orderedKeys.Any(x => string.Equals(x, k, StringComparison.OrdinalIgnoreCase)))
+            {
+                orderedKeys.Add(k);
+            }
+        }
+
+        for (int i = 0; i < orderedKeys.Count; i++)
+        {
+            var camKey = orderedKeys[i];
+            var camSnap = item.CameraSnapshots[camKey];
+            if (camSnap == null) continue;
+
+            var srcDef = _config?.ImageSources?.FirstOrDefault(s => string.Equals(s.Name, camKey, StringComparison.OrdinalIgnoreCase));
+            int origW = camSnap.OriginalWidth;
+            int origH = camSnap.OriginalHeight;
+
+            BitmapSource? bmp = null;
+            if (useOriginalQuality && camSnap.IsProxy && !string.IsNullOrWhiteSpace(camSnap.SourceImageFilePath) && File.Exists(camSnap.SourceImageFilePath))
+            {
+                try
+                {
+                    using var fileMat = Cv2.ImRead(camSnap.SourceImageFilePath);
+                    if (fileMat != null && !fileMat.IsDisposed && !fileMat.Empty())
+                    {
+                        origW = fileMat.Width;
+                        origH = fileMat.Height;
+                        bmp = ConvertSnapshotMatToBitmapSource(fileMat, origW, origH, useOriginalQuality: true, srcDef);
+                    }
+                }
+                catch { bmp = null; }
+            }
+
+            if (bmp == null && camSnap.SnapshotMat != null && !camSnap.SnapshotMat.IsDisposed && !camSnap.SnapshotMat.Empty())
+            {
+                bmp = ConvertSnapshotMatToBitmapSource(camSnap.SnapshotMat, origW, origH, useOriginalQuality, srcDef);
+            }
+            bmp ??= camSnap.PreviewImage;
+
+            if (bmp != null && bmp.CanFreeze && !bmp.IsFrozen)
+            {
+                bmp.Freeze();
+            }
+
+            int ovW = origW > 0 ? origW : (bmp?.PixelWidth ?? 0);
+            int ovH = origH > 0 ? origH : (bmp?.PixelHeight ?? 0);
+            var overlays = item.Result != null
+                ? RecentSlotOverlayBuilder.BuildForBranch(item.Result, _config, camKey, ovW, ovH)
+                : new List<OverlayItem>();
+
+            string slotId = !string.IsNullOrWhiteSpace(srcDef?.CameraSlotId) ? srcDef!.CameraSlotId : $"CAM{i + 1}";
+            string accent = !string.IsNullOrWhiteSpace(srcDef?.BranchAccentColor) ? srcDef!.BranchAccentColor : MultiCameraPalette.GetAccentColor(i);
+
+            tiles.Add(new CameraPreviewTileViewModel
+            {
+                CameraKey = camKey,
+                CameraSlotId = slotId,
+                AccentHex = accent,
+                PreviewBitmap = bmp,
+                OverlayItems = overlays,
+                OriginalImageWidth = ovW,
+                OriginalImageHeight = ovH,
+                HasResult = item.Result != null,
+                IsPass = camSnap.IsPass,
+                IsProxy = camSnap.IsProxy,
+                ProcessingMs = camSnap.ProcessingMs,
+                StatusText = camSnap.IsPass ? $"OK ({camSnap.ProcessingMs:0}ms)" : $"NG ({camSnap.ProcessingMs:0}ms)"
+            });
+        }
+
+        return tiles;
+    }
+
+    private List<CameraPreviewTileViewModel> PopulateRecentSlotMultiCameraTiles(RecentPartInspectionSlotItem item, bool useOriginalQuality)
+    {
+        var tiles = BuildCameraTilesForSlot(item, useOriginalQuality);
+        RecentSlotMultiCameraTiles.Clear();
+        foreach (var t in tiles)
+        {
+            RecentSlotMultiCameraTiles.Add(t);
+        }
+        return tiles;
+    }
+
+    private CameraPreviewTileViewModel? PickActiveCameraTile(IReadOnlyList<CameraPreviewTileViewModel> tiles, bool overallIsOk)
+    {
+        if (tiles == null || tiles.Count == 0) return null;
+        if (!string.IsNullOrWhiteSpace(SelectedRecentSlotCameraKey))
+        {
+            var matched = tiles.FirstOrDefault(t => string.Equals(t.CameraKey, SelectedRecentSlotCameraKey, StringComparison.OrdinalIgnoreCase));
+            if (matched != null) return matched;
+        }
+        if (!overallIsOk)
+        {
+            var firstNg = tiles.FirstOrDefault(t => !t.IsPass);
+            if (firstNg != null) return firstNg;
+        }
+        return tiles[0];
+    }
+
     [ObservableProperty]
     private bool _autoFindNearestNgAfterSelectedSlot = true;
 
@@ -260,6 +423,7 @@ public sealed partial class ToolEditorViewModel
         {
             RecentSlotOverlayItems = new List<OverlayItem>();
         }
+        RecentSlotMultiCameraTiles.Clear();
 
         string slotPart = selectedSlotIndex >= 0 ? $"Nấc #{ToDisplaySlotNumber(selectedSlotIndex)} • " : string.Empty;
         RecentSlotPreviewTitleText = $"🟢 {slotPart}OK (Ảnh thay thế khi chạy)";
@@ -808,6 +972,7 @@ public sealed partial class ToolEditorViewModel
         _displayedRecentSlotSavedPath = null;
         RecentSlotPreviewImage = null;
         RecentSlotOverlayItems = new List<OverlayItem>();
+        RecentSlotMultiCameraTiles.Clear();
         UpdateRecentSlotPreviewHeader(null, -1, -1, isPinnedNg: false);
         SyncDisplayedRecentSlotDetails(null, -1, -1, isPinned: false);
     }
@@ -829,6 +994,7 @@ public sealed partial class ToolEditorViewModel
         _displayedRecentSlotSavedPath = null;
         RecentSlotPreviewImage = null;
         RecentSlotOverlayItems = new List<OverlayItem>();
+        RecentSlotMultiCameraTiles.Clear();
         UpdateRecentSlotPreviewHeader(null, -1, -1, isPinnedNg: false);
         SyncDisplayedRecentSlotDetails(null, -1, -1, isPinned: false);
     }
@@ -931,6 +1097,7 @@ public sealed partial class ToolEditorViewModel
                 _displayedRecentSlotSavedPath = null;
                 RecentSlotPreviewImage = null;
                 RecentSlotOverlayItems = new List<OverlayItem>();
+                RecentSlotMultiCameraTiles.Clear();
                 UpdateRecentSlotPreviewHeader(null, selectedSlotIndex, resolvedSlotIndex, isPinnedNg: false);
                 SyncDisplayedRecentSlotDetails(null, selectedSlotIndex, resolvedSlotIndex, IsPinnedRecentSlot);
                 if (autoFit)
@@ -1160,6 +1327,31 @@ public sealed partial class ToolEditorViewModel
         _displayedRecentSlotIsPinnedNg = isPinnedNg;
         _displayedRecentSlotSavedPath = item.SavedImagePath;
 
+        if (item.CameraSnapshots is { Count: > 0 })
+        {
+            var tiles = PopulateRecentSlotMultiCameraTiles(item, IsRecentSlotOriginalQualityPreview);
+            var activeTile = PickActiveCameraTile(tiles, item.IsOk);
+            if (autoFit)
+            {
+                RequestAutoFitRecentSlotPreview?.Invoke();
+            }
+            if (activeTile != null)
+            {
+                SelectedRecentSlotCameraKey = activeTile.CameraKey;
+                RecentSlotOverlayItems = activeTile.OverlayItems;
+                RecentSlotPreviewImage = activeTile.PreviewBitmap;
+            }
+            else
+            {
+                RecentSlotOverlayItems = new List<OverlayItem>();
+                RecentSlotPreviewImage = bmp;
+            }
+            UpdateRecentSlotPreviewHeader(item, selectedSlotIndex, resolvedSlotIndex, isPinnedNg);
+            SyncDisplayedRecentSlotDetails(item, selectedSlotIndex, resolvedSlotIndex, IsPinnedRecentSlot);
+            return;
+        }
+
+        RecentSlotMultiCameraTiles.Clear();
         List<OverlayItem> overlays;
         if (result != null)
         {

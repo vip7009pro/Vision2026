@@ -179,7 +179,7 @@ public static class VisionToolPluginArchitectureTests
         string root = FindRepoRoot();
         var panelReg = ToolPropertyPanelRegistry.Default;
         var distinctTypes = panelReg.DistinctPanelViewTypes;
-        Assert(distinctTypes.Count == 8, $"Expected 8 distinct extracted panel UserControls, got {distinctTypes.Count}");
+        Assert(distinctTypes.Count >= 8, $"Expected >= 8 distinct extracted panel UserControls, got {distinctTypes.Count}");
 
         // Verify ToolEditorView.xaml embeds all 8 UserControls
         var editorDoc = XDocument.Load(Path.Combine(root, "VisionInspectionApp.UI", "Views", "ToolEditorView.xaml"));

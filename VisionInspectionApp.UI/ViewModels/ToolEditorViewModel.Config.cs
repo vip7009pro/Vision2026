@@ -373,6 +373,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
                 SelectedNode = Nodes.Count > 0 ? Nodes[0] : null;
                 SyncAllAvailableReferenceNamesAndNotify();
+                RefreshGraphBranchMetadata();
                 RaiseToolPropertyPanelsChanged();
                 RefreshOriginTemplatePreview();
                 OnPropertyChanged(nameof(PixelsPerMm));

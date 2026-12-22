@@ -17,13 +17,14 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public OriginAlgorithm Origin_Algorithm
         {
-            get => _config?.Origin?.OriginAlgorithm ?? OriginAlgorithm.MvpShapeMatch2;
+            get => SelectedOriginDef()?.OriginAlgorithm ?? OriginAlgorithm.MvpShapeMatch2;
             set
             {
-                if (_config?.Origin != null)
+                var origin = SelectedOriginDef(createIfMissing: true);
+                if (origin != null)
                 {
-                    if (_config.Origin.OriginAlgorithm == value) return;
-                    _config.Origin.OriginAlgorithm = value;
+                    if (origin.OriginAlgorithm == value) return;
+                    origin.OriginAlgorithm = value;
                     OnPropertyChanged();
                     OnPropertyChanged(nameof(IsOriginShapePyramid));
                     RefreshPreviews();
@@ -34,15 +35,16 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public double Origin_MinScore
         {
-            get => _config?.Origin?.MinScore ?? 0.6;
+            get => SelectedOriginDef()?.MinScore ?? 0.6;
             set
             {
-                if (_config?.Origin != null)
+                var origin = SelectedOriginDef(createIfMissing: true);
+                if (origin != null)
                 {
                     var v = Math.Clamp(value, 0.0, 1.0);
-                    if (Math.Abs(_config.Origin.MinScore - v) < 0.000001) return;
-                    _config.Origin.MinScore = v;
-                    _config.Origin.MatchScoreThreshold = v;
+                    if (Math.Abs(origin.MinScore - v) < 0.000001) return;
+                    origin.MinScore = v;
+                    origin.MatchScoreThreshold = v;
                     OnPropertyChanged();
                     RefreshPreviews();
                     RequestAutoSave();
@@ -52,13 +54,14 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public double Origin_MinAngle
         {
-            get => _config?.Origin?.MinAngle ?? -20.0;
+            get => SelectedOriginDef()?.MinAngle ?? -20.0;
             set
             {
-                if (_config?.Origin != null)
+                var origin = SelectedOriginDef(createIfMissing: true);
+                if (origin != null)
                 {
-                    if (Math.Abs(_config.Origin.MinAngle - value) < 0.000001) return;
-                    _config.Origin.MinAngle = value;
+                    if (Math.Abs(origin.MinAngle - value) < 0.000001) return;
+                    origin.MinAngle = value;
                     OnPropertyChanged();
                     RefreshPreviews();
                     RequestAutoSave();
@@ -68,13 +71,14 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public double Origin_MaxAngle
         {
-            get => _config?.Origin?.MaxAngle ?? 20.0;
+            get => SelectedOriginDef()?.MaxAngle ?? 20.0;
             set
             {
-                if (_config?.Origin != null)
+                var origin = SelectedOriginDef(createIfMissing: true);
+                if (origin != null)
                 {
-                    if (Math.Abs(_config.Origin.MaxAngle - value) < 0.000001) return;
-                    _config.Origin.MaxAngle = value;
+                    if (Math.Abs(origin.MaxAngle - value) < 0.000001) return;
+                    origin.MaxAngle = value;
                     OnPropertyChanged();
                     RefreshPreviews();
                     RequestAutoSave();
@@ -84,13 +88,14 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public double Origin_AngleStep
         {
-            get => _config?.Origin?.AngleStep ?? 1.0;
+            get => SelectedOriginDef()?.AngleStep ?? 1.0;
             set
             {
-                if (_config?.Origin != null)
+                var origin = SelectedOriginDef(createIfMissing: true);
+                if (origin != null)
                 {
-                    if (Math.Abs(_config.Origin.AngleStep - value) < 0.000001) return;
-                    _config.Origin.AngleStep = value;
+                    if (Math.Abs(origin.AngleStep - value) < 0.000001) return;
+                    origin.AngleStep = value;
                     OnPropertyChanged();
                     RefreshPreviews();
                     RequestAutoSave();
@@ -100,13 +105,14 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public int Origin_EdgeThresholdMin
         {
-            get => _config?.Origin?.EdgeThresholdMin ?? 50;
+            get => SelectedOriginDef()?.EdgeThresholdMin ?? 50;
             set
             {
-                if (_config?.Origin != null)
+                var origin = SelectedOriginDef(createIfMissing: true);
+                if (origin != null)
                 {
-                    if (_config.Origin.EdgeThresholdMin == value) return;
-                    _config.Origin.EdgeThresholdMin = value;
+                    if (origin.EdgeThresholdMin == value) return;
+                    origin.EdgeThresholdMin = value;
                     OnPropertyChanged();
                     RefreshPreviews();
                     RequestAutoSave();
@@ -116,13 +122,14 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public int Origin_EdgeThresholdMax
         {
-            get => _config?.Origin?.EdgeThresholdMax ?? 150;
+            get => SelectedOriginDef()?.EdgeThresholdMax ?? 150;
             set
             {
-                if (_config?.Origin != null)
+                var origin = SelectedOriginDef(createIfMissing: true);
+                if (origin != null)
                 {
-                    if (_config.Origin.EdgeThresholdMax == value) return;
-                    _config.Origin.EdgeThresholdMax = value;
+                    if (origin.EdgeThresholdMax == value) return;
+                    origin.EdgeThresholdMax = value;
                     OnPropertyChanged();
                     RefreshPreviews();
                     RequestAutoSave();
@@ -152,7 +159,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public void RefreshOriginTemplatePreview()
         {
-            var origin = _config?.Origin;
+            var origin = SelectedOriginDef();
             if (origin == null)
             {
                 InvalidateOriginTemplatePreviewCache();
@@ -226,12 +233,14 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public void Origin_TeachTemplate()
         {
-            if (_config?.Origin == null) return;
-            var roi = _config.Origin.TemplateRoi;
+            var origin = SelectedOriginDef(createIfMissing: true);
+            if (origin == null) return;
+            var roi = origin.TemplateRoi;
             if (roi.Width <= 0 || roi.Height <= 0) return;
 
-            _config.Origin.WorldPosition = RoiCenterToWorld(roi);
-            TrySaveTemplateImage("origin", roi, isOrigin: true, pointName: null);
+            origin.WorldPosition = RoiCenterToWorld(roi);
+            var tplBaseName = Path.GetFileNameWithoutExtension(BuildOriginTemplateFileName(origin, _config));
+            TrySaveTemplateImage(tplBaseName, roi, isOrigin: true, pointName: null);
 
             // Origin mới đã thay đổi => xóa _lastRun cũ để CreateRotatedRoi không áp độ lệch cũ gây xê dịch ROI hiển thị
             _lastRun = null;
@@ -286,16 +295,25 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public void OpenTrainTemplateWindow()
         {
-            if (_config?.Origin == null) return;
+            var toolNode = (SelectedNode != null && IsOriginNodeType(SelectedNode.Type))
+                ? SelectedNode
+                : Nodes.FirstOrDefault(n => IsOriginNodeType(n.Type));
+            var originDef = ResolveOriginDef(toolNode?.RefName, createIfMissing: true) ?? _config?.Origin;
+            if (originDef == null) return;
 
-            using var snap = GetCurrentWorkingImageSnapshot();
-            var toolNode = Nodes.FirstOrDefault(n => string.Equals(n.Type, "Origin", StringComparison.OrdinalIgnoreCase));
+            using var snap = GetWorkingImageSnapshotForNode(toolNode);
+            if (snap.Empty())
+            {
+                System.Windows.MessageBox.Show("Chưa có ảnh cho nhánh camera của node Origin này. Hãy nạp/chụp ảnh nguồn trước khi Train Template.", "Thông báo", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                return;
+            }
             using var prepSnap = toolNode != null ? ResolveToolImageForPreview(snap, toolNode) : snap.Clone();
             using var globalPrepSnap = prepSnap.Clone();
 
-            // Lấy pose thực tế của Origin trên ảnh hiện tại từ lần Run gần nhất (nếu có và đạt PASS)
+            // Lấy pose thực tế của Origin trên ảnh hiện tại từ lần Run gần nhất (nếu cùng Origin và đạt PASS)
             (double X, double Y, double PoseAngleDeg)? currentFoundOriginPose = null;
             if (_lastRun?.Origin is { Pass: true } lastOri &&
+                string.Equals(lastOri.Name, originDef.Name, StringComparison.OrdinalIgnoreCase) &&
                 (lastOri.MatchRect.Width > 0 || Math.Abs(lastOri.Position.X) > 1e-6 || Math.Abs(lastOri.Position.Y) > 1e-6))
             {
                 var foundX = lastOri.MatchRect.Width > 0
@@ -308,10 +326,10 @@ namespace VisionInspectionApp.UI.ViewModels
             }
 
             var workingDir = EnsureCurrentTempWorkingDir();
-            var vm = new OriginTrainViewModel(prepSnap, globalPrepSnap, _config.Origin, workingDir, () =>
+            var vm = new OriginTrainViewModel(prepSnap, globalPrepSnap, originDef, workingDir, () =>
             {
-                using var freshSnap = GetCurrentWorkingImageSnapshot();
-                return toolNode != null ? ResolveToolImageForPreview(freshSnap, toolNode) : freshSnap.Clone();
+                using var freshSnap = GetWorkingImageSnapshotForNode(toolNode);
+                return toolNode != null && !freshSnap.Empty() ? ResolveToolImageForPreview(freshSnap, toolNode) : freshSnap.Clone();
             }, _config, currentFoundOriginPose);
             var win = new Views.OriginTrainWindow(vm);
             var mainWin = System.Windows.Application.Current?.Windows.OfType<MainWindow>().FirstOrDefault()

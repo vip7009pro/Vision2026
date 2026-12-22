@@ -133,6 +133,30 @@ public sealed class InspectionResult
 
     public PointMatchResult? Origin { get; set; }
 
+    /// <summary>Kết quả từng node Origin theo tên RefName (hỗ trợ Multi-Camera nhiều nhánh Origin độc lập).</summary>
+    public Dictionary<string, PointMatchResult> OriginsByName { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Tra cứu kết quả Origin theo tên node. Với job 1 camera hoặc không truyền tên, fallback về <see cref="Origin"/>.
+    /// </summary>
+    public PointMatchResult? GetOriginResult(string? originName)
+    {
+        if (!string.IsNullOrWhiteSpace(originName) && OriginsByName.TryGetValue(originName.Trim(), out var named))
+        {
+            return named;
+        }
+        if (Origin is not null)
+        {
+            if (string.IsNullOrWhiteSpace(originName) ||
+                string.Equals(Origin.Name, originName.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                OriginsByName.Count == 0)
+            {
+                return Origin;
+            }
+        }
+        return null;
+    }
+
     public List<PointMatchResult> Points { get; } = new();
 
     public List<LineDetectResult> Lines { get; } = new();
@@ -203,4 +227,13 @@ public sealed class InspectionResult
     public List<PlcBatchWriteResult> PlcBatchWrites { get; } = new();
 
     public DefectDetectionResult? Defects { get; set; }
+
+    /// <summary>Kết quả tóm tắt theo từng nhánh camera (khi chạy chế độ Multi-Camera).</summary>
+    public Dictionary<string, CameraBranchResult> BranchResults { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Kết quả chi tiết tách biệt theo từng nhánh camera (dùng dựng overlay chuẩn xác từng tile 1x2/2x2 và 20 nấc).</summary>
+    public Dictionary<string, InspectionResult> BranchDetailResults { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Kết quả tổng hợp MasterJudge từ nhiều nhánh camera.</summary>
+    public MasterJudgeResult? MasterJudge { get; set; }
 }

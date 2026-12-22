@@ -77,7 +77,7 @@ public partial class InspectionService
                 var sessionCodeSafe = ImageOutputPathHelper.SanitizePathSegment(sessionCtx?.SessionCode, $"Manual_{(sessionCtx?.SessionStartTime ?? now):yyyyMMdd}");
                 var dateFolderStr = (sessionCtx?.SessionStartTime ?? now).ToString("yyyy-MM-dd");
 
-                var folder = ImageOutputPathHelper.ResolveOutputDirectory(io, config, sessionCtx, now);
+                var folder = ImageOutputPathHelper.ResolveOutputDirectory(io, config, sessionCtx, now, options?.CameraBranchFolderName);
 
                 var fileName = string.IsNullOrWhiteSpace(io.FileNameFormat) ? "IMG_{YYYY}{MM}{DD}_{HH}{mm}{ss}" : io.FileNameFormat;
                 fileName = fileName.Replace("{YYYY}", now.ToString("yyyy"))

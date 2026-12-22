@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
+using VisionInspectionApp.Models;
 
 namespace VisionInspectionApp.Application.PLC.Services;
 
@@ -19,7 +20,7 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
         private int _completed;
 
         public DelayedHandshakeItem(
-            bool isPass,
+            PlcHandshakeOutcome outcome,
             bool isDelayed,
             long dueTimestampTicks,
             long batchEpoch,
@@ -27,7 +28,7 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
             CancellationToken callerToken,
             TaskCompletionSource<bool> completion)
         {
-            IsPass = isPass;
+            Outcome = outcome;
             IsDelayed = isDelayed;
             DueTimestampTicks = dueTimestampTicks;
             BatchEpoch = batchEpoch;
@@ -36,7 +37,8 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
             Completion = completion;
         }
 
-        public bool IsPass { get; }
+        public PlcHandshakeOutcome Outcome { get; }
+        public bool IsPass => Outcome.OverallIsPass;
         public bool IsDelayed { get; }
         public long DueTimestampTicks { get; }
         public long BatchEpoch { get; }
@@ -47,7 +49,7 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
         public bool TryMarkCompleted() => Interlocked.Exchange(ref _completed, 1) == 0;
     }
 
-    private readonly Func<bool, bool, CancellationToken, Task<bool>> _executeAsync;
+    private readonly Func<PlcHandshakeOutcome, bool, CancellationToken, Task<bool>> _executeOutcomeAsync;
     private readonly Action<int>? _onPendingCountChanged;
     private readonly Channel<DelayedHandshakeItem> _channel;
     private readonly object _syncLock = new();
@@ -62,10 +64,10 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
     private bool _disposed;
 
     public DelayedHandshakeDispatcher(
-        Func<bool, bool, CancellationToken, Task<bool>> executeAsync,
+        Func<PlcHandshakeOutcome, bool, CancellationToken, Task<bool>> executeAsync,
         Action<int>? onPendingCountChanged = null)
     {
-        _executeAsync = executeAsync ?? throw new ArgumentNullException(nameof(executeAsync));
+        _executeOutcomeAsync = executeAsync ?? throw new ArgumentNullException(nameof(executeAsync));
         _onPendingCountChanged = onPendingCountChanged;
         _channel = Channel.CreateUnbounded<DelayedHandshakeItem>(new UnboundedChannelOptions
         {
@@ -74,11 +76,23 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
         });
     }
 
+    public DelayedHandshakeDispatcher(
+        Func<bool, bool, CancellationToken, Task<bool>> executeAsync,
+        Action<int>? onPendingCountChanged = null)
+        : this(
+            (outcome, isDelayed, ct) => executeAsync(outcome.OverallIsPass, isDelayed, ct),
+            onPendingCountChanged)
+    {
+    }
+
     public int PendingCount => Math.Max(0, Volatile.Read(ref _pendingCount));
 
     public Task<bool> EnqueueAsync(bool isPass, int delayMs, CancellationToken callerToken = default)
+        => EnqueueAsync(PlcHandshakeOutcome.FromSingle(isPass), delayMs, callerToken);
+
+    public Task<bool> EnqueueAsync(PlcHandshakeOutcome outcome, int delayMs, CancellationToken callerToken = default)
     {
-        if (callerToken.IsCancellationRequested)
+        if (callerToken.IsCancellationRequested || outcome == null)
         {
             return Task.FromResult(false);
         }
@@ -104,7 +118,7 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
             }
 
             var item = new DelayedHandshakeItem(
-                isPass,
+                outcome,
                 isDelayed,
                 dueTicks,
                 _currentEpoch,
@@ -252,7 +266,7 @@ internal sealed class DelayedHandshakeDispatcher : IDisposable
 
                         if (canExecute)
                         {
-                            result = await _executeAsync(item.IsPass, item.IsDelayed, linkedCts.Token).ConfigureAwait(false);
+                            result = await _executeOutcomeAsync(item.Outcome, item.IsDelayed, linkedCts.Token).ConfigureAwait(false);
                         }
                     }
                     catch (OperationCanceledException)

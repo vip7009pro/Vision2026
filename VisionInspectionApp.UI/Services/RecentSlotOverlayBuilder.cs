@@ -41,6 +41,51 @@ public static partial class RecentSlotOverlayBuilder
         return b;
     }
 
+    /// <summary>
+    /// Dựng overlay vector riêng cho một nhánh camera cụ thể (dùng cho lưới 1x2 / 2x2 và preview 20 nấc Multi-Camera).
+    /// Với job 1 camera (BranchDetailResults rỗng), fallback sang Build(masterResult, ...).
+    /// </summary>
+    public static List<OverlayItem> BuildForBranch(
+        InspectionResult? masterResult,
+        VisionConfig? config,
+        string? branchCameraName,
+        int imageWidth,
+        int imageHeight)
+    {
+        if (masterResult is null)
+        {
+            return new List<OverlayItem>();
+        }
+
+        if (!string.IsNullOrWhiteSpace(branchCameraName) &&
+            masterResult.BranchDetailResults.TryGetValue(branchCameraName.Trim(), out var branchDetail))
+        {
+            return Build(branchDetail, config, imageWidth, imageHeight);
+        }
+
+        if (masterResult.BranchDetailResults.Count == 0)
+        {
+            return Build(masterResult, config, imageWidth, imageHeight);
+        }
+
+        var firstDetail = masterResult.BranchDetailResults.Values.FirstOrDefault();
+        return firstDetail != null
+            ? Build(firstDetail, config, imageWidth, imageHeight)
+            : new List<OverlayItem>();
+    }
+
+    private static PointDefinition? FindOriginDefForResult(InspectionResult result, VisionConfig? config)
+    {
+        if (config is null) return null;
+        if (!string.IsNullOrWhiteSpace(result.Origin?.Name) && config.Origins != null)
+        {
+            var matched = config.Origins.FirstOrDefault(o =>
+                o != null && string.Equals(o.Name, result.Origin.Name, StringComparison.OrdinalIgnoreCase));
+            if (matched != null) return matched;
+        }
+        return config.Origin;
+    }
+
     public static List<OverlayItem> Build(
         InspectionResult result,
         VisionConfig? config,
@@ -173,6 +218,7 @@ public static partial class RecentSlotOverlayBuilder
         var mr = origin.MatchRect;
         var brush = origin.Pass ? LimeBrush : RedBrush;
 
+        var originName = string.IsNullOrWhiteSpace(origin.Name) ? "Origin" : origin.Name;
         if (mr.Width > 0 && mr.Height > 0)
         {
             double cx = mr.X + mr.Width / 2.0;
@@ -193,7 +239,7 @@ public static partial class RecentSlotOverlayBuilder
                 });
             }
 
-            string lbl = origin.Pass ? $"Origin: {origin.Score:0.00}" : $"Origin [NG]: {origin.Score:0.00}";
+            string lbl = origin.Pass ? $"{originName}: {origin.Score:0.00}" : $"{originName} [NG]: {origin.Score:0.00}";
             dst.Add(new OverlayPointItem { X = cx, Y = cy, Radius = 3.5, Stroke = brush, Fill = brush, Label = lbl });
             return;
         }
@@ -201,23 +247,24 @@ public static partial class RecentSlotOverlayBuilder
         if (origin.Position.X != 0 || origin.Position.Y != 0)
         {
             AddCross(dst, origin.Position.X, origin.Position.Y, 14.0, brush, origin.Pass ? 2.0 : 2.5);
-            string lbl = origin.Pass ? $"Origin: {origin.Score:0.00}" : $"Origin [NG]: {origin.Score:0.00}";
+            string lbl = origin.Pass ? $"{originName}: {origin.Score:0.00}" : $"{originName} [NG]: {origin.Score:0.00}";
             dst.Add(new OverlayPointItem { X = origin.Position.X, Y = origin.Position.Y, Radius = 3.5, Stroke = brush, Fill = brush, Label = lbl });
             return;
         }
 
         if (!origin.Pass)
         {
-            var roi = config?.Origin?.SearchRoi is { Width: > 0, Height: > 0 } sr
+            var oriDef = FindOriginDefForResult(result, config);
+            var roi = oriDef?.SearchRoi is { Width: > 0, Height: > 0 } sr
                 ? sr
-                : (config?.Origin?.TemplateRoi is { Width: > 0, Height: > 0 } tr ? tr : null);
+                : (oriDef?.TemplateRoi is { Width: > 0, Height: > 0 } tr ? tr : null);
             if (roi != null)
             {
-                DrawFailedRoiBox(dst, roi, "Origin [NG]: Không tìm thấy", hasOriginPose: false, originTeach, originFound, originAngleDeg);
+                DrawFailedRoiBox(dst, roi, $"{originName} [NG]: Không tìm thấy", hasOriginPose: false, originTeach, originFound, originAngleDeg);
             }
             else
             {
-                addNotice("Origin [NG]: Không tìm thấy", RedBrush, null, null);
+                addNotice($"{originName} [NG]: Không tìm thấy", RedBrush, null, null);
             }
         }
     }
@@ -806,19 +853,20 @@ public static partial class RecentSlotOverlayBuilder
         originAngleDeg = 0.0;
         hasOriginPose = false;
 
-        if (config?.Origin != null)
+        var originDef = FindOriginDefForResult(result, config);
+        if (originDef != null)
         {
-            if (config.Origin.WorldPosition.X != 0 || config.Origin.WorldPosition.Y != 0)
+            if (originDef.WorldPosition.X != 0 || originDef.WorldPosition.Y != 0)
             {
-                originTeach = new Point2d(config.Origin.WorldPosition.X, config.Origin.WorldPosition.Y);
+                originTeach = new Point2d(originDef.WorldPosition.X, originDef.WorldPosition.Y);
             }
-            else if (config.Origin.TemplateRoi.Width > 0 && config.Origin.TemplateRoi.Height > 0)
+            else if (originDef.TemplateRoi.Width > 0 && originDef.TemplateRoi.Height > 0)
             {
-                originTeach = new Point2d(config.Origin.TemplateRoi.X + config.Origin.TemplateRoi.Width / 2.0, config.Origin.TemplateRoi.Y + config.Origin.TemplateRoi.Height / 2.0);
+                originTeach = new Point2d(originDef.TemplateRoi.X + originDef.TemplateRoi.Width / 2.0, originDef.TemplateRoi.Y + originDef.TemplateRoi.Height / 2.0);
             }
-            else if (config.Origin.SearchRoi.Width > 0 && config.Origin.SearchRoi.Height > 0)
+            else if (originDef.SearchRoi.Width > 0 && originDef.SearchRoi.Height > 0)
             {
-                originTeach = new Point2d(config.Origin.SearchRoi.X + config.Origin.SearchRoi.Width / 2.0, config.Origin.SearchRoi.Y + config.Origin.SearchRoi.Height / 2.0);
+                originTeach = new Point2d(originDef.SearchRoi.X + originDef.SearchRoi.Width / 2.0, originDef.SearchRoi.Y + originDef.SearchRoi.Height / 2.0);
             }
         }
 

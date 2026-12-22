@@ -301,6 +301,27 @@ public sealed class PerformanceSettings
         return ResolveEffectiveWorkerCount(safeCpu);
     }
 
+    /// <summary>
+    /// Điều tiết số worker xử lý gói ảnh song song cho chế độ Multi-Camera nhằm bảo vệ RAM
+    /// (đặc biệt với cấu hình 2×25MP = 50MP/sản phẩm ≈ 150MB RGB/bundle).
+    /// </summary>
+    public int ResolveEffectiveWorkerCountForMultiCamera(int processorCount, int activeCameraCount, double totalMegapixels)
+    {
+        int safeCpu = Math.Max(1, processorCount);
+        int baseWorkers = ResolveEffectiveWorkerCount(safeCpu);
+        if (activeCameraCount <= 1)
+        {
+            return baseWorkers;
+        }
+
+        if (totalMegapixels >= 40.0)
+        {
+            return Math.Clamp(Math.Min(baseWorkers, Math.Max(2, safeCpu / 4)), 1, 3);
+        }
+
+        return Math.Clamp(Math.Min(baseWorkers, Math.Max(2, safeCpu / 3)), 1, 4);
+    }
+
     public int ResolveEffectiveMaxConcurrentHeavyTools(int processorCount, int activeWorkers, int jobConfigValue)
     {
         int safeCpu = Math.Max(1, processorCount);

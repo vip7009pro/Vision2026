@@ -269,9 +269,10 @@ namespace VisionInspectionApp.UI.ViewModels
                     return;
                 }
     
-                if (string.Equals(SelectedNode.Type, "Origin", StringComparison.OrdinalIgnoreCase))
+                if (IsOriginNodeType(SelectedNode.Type))
                 {
-                    _config.Origin.SearchRoi = roi;
+                    var targetOrigin = SelectedOriginDef(createIfMissing: true) ?? _config.Origin;
+                    targetOrigin.SearchRoi = roi;
                 }
                 else if (string.Equals(SelectedNode.Type, "Point", StringComparison.OrdinalIgnoreCase))
                 {
@@ -329,14 +330,16 @@ namespace VisionInspectionApp.UI.ViewModels
     
             if (string.Equals(label, "Origin S", StringComparison.OrdinalIgnoreCase))
             {
-                _config.Origin.SearchRoi = roi;
+                var targetOrigin = SelectedOriginDef(createIfMissing: true) ?? _config.Origin;
+                targetOrigin.SearchRoi = roi;
                 return;
             }
     
             if (string.Equals(label, "Origin T", StringComparison.OrdinalIgnoreCase))
             {
-                _config.Origin.TemplateRoi = roi;
-                _config.Origin.WorldPosition = RoiCenterToWorld(roi);
+                var targetOrigin = SelectedOriginDef(createIfMissing: true) ?? _config.Origin;
+                targetOrigin.TemplateRoi = roi;
+                targetOrigin.WorldPosition = RoiCenterToWorld(roi);
                 return;
             }
     
@@ -687,8 +690,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 label = label[..statusStart].TrimEnd();
             }
             if (string.Equals(label, "DefectROI", StringComparison.OrdinalIgnoreCase)) return _config.DefectConfig.InspectRoi;
-            if (string.Equals(label, "Origin S", StringComparison.OrdinalIgnoreCase)) return _config.Origin.SearchRoi;
-            if (string.Equals(label, "Origin T", StringComparison.OrdinalIgnoreCase)) return _config.Origin.TemplateRoi;
+            if (string.Equals(label, "Origin S", StringComparison.OrdinalIgnoreCase)) return (SelectedOriginDef() ?? _config.Origin).SearchRoi;
+            if (string.Equals(label, "Origin T", StringComparison.OrdinalIgnoreCase)) return (SelectedOriginDef() ?? _config.Origin).TemplateRoi;
             if (!TryParseRoiLabel(label, out var name, out var kind)) return null;
             if (string.Equals(kind, "Point", StringComparison.OrdinalIgnoreCase))
             {
@@ -881,11 +884,12 @@ namespace VisionInspectionApp.UI.ViewModels
     
             if (string.Equals(label, "Origin S", StringComparison.OrdinalIgnoreCase))
             {
-                _config.Origin.SearchRoi = roi;
-                if (_config.Origin.TemplateRoi.Width <= 0 || _config.Origin.TemplateRoi.Height <= 0)
+                var targetOrigin = SelectedOriginDef(createIfMissing: true) ?? _config.Origin;
+                targetOrigin.SearchRoi = roi;
+                if (targetOrigin.TemplateRoi.Width <= 0 || targetOrigin.TemplateRoi.Height <= 0)
                 {
-                    _config.Origin.TemplateRoi = roi;
-                    _config.Origin.WorldPosition = RoiCenterToWorld(roi);
+                    targetOrigin.TemplateRoi = roi;
+                    targetOrigin.WorldPosition = RoiCenterToWorld(roi);
                 }
     
                 RefreshPreviews();
@@ -1157,24 +1161,25 @@ namespace VisionInspectionApp.UI.ViewModels
             bool isStrip = isCaliperStrip || (!string.IsNullOrWhiteSpace(label) && label.EndsWith(" Cal_Strip", StringComparison.OrdinalIgnoreCase));
 
             var overlayRun = ActiveOverlayRun;
-            if (overlayRun is not null && _config is not null && overlayRun.Origin is not null && (overlayRun.Origin.MatchRect.Width > 0 || overlayRun.Origin.Position.X != 0 || overlayRun.Origin.Position.Y != 0))
+            var (branchOriginDef, branchOriginMatch) = ResolveBranchOriginAndMatch(SelectedNode, overlayRun);
+            if (overlayRun is not null && branchOriginDef is not null && branchOriginMatch is not null && (branchOriginMatch.MatchRect.Width > 0 || branchOriginMatch.Position.X != 0 || branchOriginMatch.Position.Y != 0))
             {
-                var originTeach = new OpenCvSharp.Point2d(_config.Origin.WorldPosition.X, _config.Origin.WorldPosition.Y);
-                if (originTeach.X == 0 && originTeach.Y == 0 && _config.Origin.TemplateRoi.Width > 0)
+                var originTeach = new OpenCvSharp.Point2d(branchOriginDef.WorldPosition.X, branchOriginDef.WorldPosition.Y);
+                if (originTeach.X == 0 && originTeach.Y == 0 && branchOriginDef.TemplateRoi.Width > 0)
                 {
-                    originTeach = new OpenCvSharp.Point2d(_config.Origin.TemplateRoi.X + _config.Origin.TemplateRoi.Width / 2.0, _config.Origin.TemplateRoi.Y + _config.Origin.TemplateRoi.Height / 2.0);
+                    originTeach = new OpenCvSharp.Point2d(branchOriginDef.TemplateRoi.X + branchOriginDef.TemplateRoi.Width / 2.0, branchOriginDef.TemplateRoi.Y + branchOriginDef.TemplateRoi.Height / 2.0);
                 }
-                else if (originTeach.X == 0 && originTeach.Y == 0 && _config.Origin.SearchRoi.Width > 0)
+                else if (originTeach.X == 0 && originTeach.Y == 0 && branchOriginDef.SearchRoi.Width > 0)
                 {
-                    originTeach = new OpenCvSharp.Point2d(_config.Origin.SearchRoi.X + _config.Origin.SearchRoi.Width / 2.0, _config.Origin.SearchRoi.Y + _config.Origin.SearchRoi.Height / 2.0);
+                    originTeach = new OpenCvSharp.Point2d(branchOriginDef.SearchRoi.X + branchOriginDef.SearchRoi.Width / 2.0, branchOriginDef.SearchRoi.Y + branchOriginDef.SearchRoi.Height / 2.0);
                 }
 
-                var mr = overlayRun.Origin.MatchRect;
+                var mr = branchOriginMatch.MatchRect;
                 var originFound = (mr.Width > 0 && mr.Height > 0)
                     ? new OpenCvSharp.Point2d(mr.X + mr.Width / 2.0, mr.Y + mr.Height / 2.0)
-                    : new OpenCvSharp.Point2d(overlayRun.Origin.Position.X, overlayRun.Origin.Position.Y);
+                    : new OpenCvSharp.Point2d(branchOriginMatch.Position.X, branchOriginMatch.Position.Y);
 
-                var angleDeg = overlayRun.Origin.AngleDeg;
+                var angleDeg = branchOriginMatch.AngleDeg;
 
                 var centerTeach = new OpenCvSharp.Point2d(roi.X + roi.Width / 2.0, roi.Y + roi.Height / 2.0);
                 var centerFound = TransformPose(centerTeach, originTeach, originFound, angleDeg);
@@ -1182,8 +1187,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 var finalLabel = label;
                 if (!string.IsNullOrWhiteSpace(label) && label.StartsWith("Origin", StringComparison.OrdinalIgnoreCase))
                 {
-                    var status = overlayRun.Origin.Pass ? "OK" : "NG";
-                    finalLabel = $"{label} [{status}] Score: {overlayRun.Origin.Score:0.00} (Thr: {overlayRun.Origin.Threshold:0.00}) Ang: {overlayRun.Origin.AngleDeg:0.0}°";
+                    var status = branchOriginMatch.Pass ? "OK" : "NG";
+                    finalLabel = $"{label} [{status}] Score: {branchOriginMatch.Score:0.00} (Thr: {branchOriginMatch.Threshold:0.00}) Ang: {branchOriginMatch.AngleDeg:0.0}°";
                 }
 
                 return new OverlayRectItem
@@ -1193,7 +1198,7 @@ namespace VisionInspectionApp.UI.ViewModels
                     Width = roi.Width,
                     Height = roi.Height,
                     Angle = roiAngle + angleDeg,
-                    Stroke = overlayRun.Origin.Pass ? stroke : System.Windows.Media.Brushes.Red,
+                    Stroke = branchOriginMatch.Pass ? stroke : System.Windows.Media.Brushes.Red,
                     Label = finalLabel,
                     DashArray = dashArray,
                     IsCaliperStrip = isStrip,

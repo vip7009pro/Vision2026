@@ -47,6 +47,11 @@ public sealed class InspectionExecutionOptions
     /// </summary>
     public Func<ImageOutputSessionContext?>? SessionContextProvider { get; init; }
 
+    /// <summary>
+    /// Tên thư mục con theo nhánh camera (chỉ truyền khi chạy Multi-Camera để tách riêng ảnh lưu từng camera).
+    /// </summary>
+    public string? CameraBranchFolderName { get; init; }
+
     public ImageOutputSessionContext? ResolveSessionContext()
         => SessionContextProvider?.Invoke() ?? SessionContext;
 }

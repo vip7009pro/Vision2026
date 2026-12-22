@@ -237,10 +237,17 @@ namespace VisionInspectionApp.UI.ViewModels
                         // Đẩy kết quả vào Background Logging Worker + thanh 20 con hàng gần nhất (gọi 1 lần)
                         PublishInspectionResult(inspectionResult, frameMat, item.Envelope.SourceFilePath);
 
-                        // Gửi tín hiệu bắt tay PLC (PASS/NG/D240/DONE) vào hàng đợi tuần tự Single-Reader FIFO
+                        // Gửi tín hiệu bắt tay PLC (PASS/NG/D240/DONE + per-camera khi đa camera) vào hàng đợi tuần tự Single-Reader FIFO
                         if (_handshakeStateMachine != null && _handshakeStateMachine.IsEnabled)
                         {
-                            _ = _handshakeStateMachine.CompleteHandshakeAsync(inspectionResult.Pass, token);
+                            if (inspectionResult.BranchResults.Count > 0)
+                            {
+                                _ = _handshakeStateMachine.CompleteHandshakeAsync(BuildPlcHandshakeOutcome(inspectionResult), token);
+                            }
+                            else
+                            {
+                                _ = _handshakeStateMachine.CompleteHandshakeAsync(inspectionResult.Pass, token);
+                            }
                         }
                     }
                 }

@@ -424,6 +424,44 @@ public sealed class ImageSourceDefinition
     /// </summary>
     public bool AndroidHighResSnapshot { get; set; } = true;
     #endregion
+
+    #region Multi-Camera Branch & Calibration Metadata
+    /// <summary>Mã định danh slot logic của camera trên Graph/PLC (VD: "CAM1", "CAM2").</summary>
+    public string CameraSlotId { get; set; } = "CAM1";
+
+    /// <summary>Số Serial vật lý để khóa đúng camera khi cắm lại USB/GigE.</summary>
+    public string CameraSerialNumber { get; set; } = string.Empty;
+
+    /// <summary>Địa chỉ IP cố định cho camera GigE.</summary>
+    public string CameraIpAddress { get; set; } = string.Empty;
+
+    /// <summary>Địa chỉ MAC của camera GigE.</summary>
+    public string CameraMacAddress { get; set; } = string.Empty;
+
+    /// <summary>Tên UserDefinedName lưu trong camera SDK.</summary>
+    public string CameraUserDefinedName { get; set; } = string.Empty;
+
+    /// <summary>Màu nhấn của nhánh camera trên Swimlane &amp; Preview (hex).</summary>
+    public string BranchAccentColor { get; set; } = "#3B82F6";
+
+    /// <summary>Bật/tắt nhánh camera này trong Job.</summary>
+    public bool IsEnabled { get; set; } = true;
+
+    /// <summary>Tỉ lệ pixel/mm riêng của camera (0 = kế thừa VisionConfig.PixelsPerMm).</summary>
+    public double PixelsPerMm { get; set; } = 0.0;
+
+    /// <summary>Tỉ lệ pixel/mm trục X riêng của camera (0 = kế thừa).</summary>
+    public double PixelsPerMmX { get; set; } = 0.0;
+
+    /// <summary>Tỉ lệ pixel/mm trục Y riêng của camera (0 = kế thừa).</summary>
+    public double PixelsPerMmY { get; set; } = 0.0;
+
+    /// <summary>Dữ liệu hiệu chuẩn bàn cờ riêng của camera (null = kế thừa global).</summary>
+    public ChessboardCalibrationData? ChessboardCalibration { get; set; }
+
+    /// <summary>Độ lệch bước trạm băng tải so với camera gốc (0 = cùng vị trí trigger).</summary>
+    public int StationOffsetSteps { get; set; } = 0;
+    #endregion
 }
 
 public sealed class VisionConfig
@@ -566,6 +604,18 @@ public sealed class VisionConfig
     public DefectInspectionConfig DefectConfig { get; set; } = new();
 
     public ChessboardCalibrationData? ChessboardCalibration { get; set; }
+
+    /// <summary>Danh sách Origin riêng theo từng nhánh camera (giữ Origin cũ cho tương thích ngược 1-cam).</summary>
+    public List<PointDefinition> Origins { get; set; } = new();
+
+    /// <summary>Danh sách node MasterJudge tổng hợp kết quả từ nhiều nhánh camera.</summary>
+    public List<MasterJudgeDefinition> MasterJudges { get; set; } = new();
+
+    /// <summary>Cấu hình đồng bộ trigger và RAM guard cho Job nhiều camera.</summary>
+    public MultiCameraSyncConfig MultiCameraSync { get; set; } = new();
+
+    /// <summary>True khi Job có ít nhất 2 ImageSource đang bật.</summary>
+    public bool IsMultiCameraJob => ImageSources != null && ImageSources.Count(s => s != null && s.IsEnabled) > 1;
 }
 
 public enum ImageOutputFormat
@@ -1117,6 +1167,9 @@ public sealed class ToolGraph
     public List<ToolGraphNode> Nodes { get; set; } = new();
 
     public List<ToolGraphEdge> Edges { get; set; } = new();
+
+    /// <summary>Danh sách khung Swimlane bao quanh từng nhánh camera (Approach 1).</summary>
+    public List<ToolGraphGroupBox> GroupBoxes { get; set; } = new();
 }
 
 public sealed class ToolGraphNode

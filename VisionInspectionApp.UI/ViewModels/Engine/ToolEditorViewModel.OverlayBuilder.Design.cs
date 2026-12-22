@@ -84,25 +84,26 @@ namespace VisionInspectionApp.UI.ViewModels
             }
     
             var showRois = ShowRoisInSelectedPreview;
-            if (string.Equals(node.Type, "Origin", StringComparison.OrdinalIgnoreCase))
+            if (IsOriginNodeType(node.Type))
             {
-                if (showRois && _config.Origin.SearchRoi.Width > 0 && _config.Origin.SearchRoi.Height > 0)
+                var originDef = ResolveOriginDef(node.RefName) ?? _config.Origin;
+                if (showRois && originDef.SearchRoi.Width > 0 && originDef.SearchRoi.Height > 0)
                 {
                     dst.Add(new OverlayRectItem
                     {
-                        X = _config.Origin.SearchRoi.X,
-                        Y = _config.Origin.SearchRoi.Y,
-                        Width = _config.Origin.SearchRoi.Width,
-                        Height = _config.Origin.SearchRoi.Height,
+                        X = originDef.SearchRoi.X,
+                        Y = originDef.SearchRoi.Y,
+                        Width = originDef.SearchRoi.Width,
+                        Height = originDef.SearchRoi.Height,
                         Angle = 0,
                         Stroke = Brushes.Lime,
                         Label = "Origin S"
                     });
                 }
 
-                if (showRois && _config.Origin.TemplateRoi.Width > 0 && _config.Origin.TemplateRoi.Height > 0)
+                if (showRois && originDef.TemplateRoi.Width > 0 && originDef.TemplateRoi.Height > 0)
                 {
-                    dst.Add(CreateRotatedRoiWithPose(_config.Origin.TemplateRoi, Brushes.Gold, "Origin T"));
+                    dst.Add(CreateRotatedRoiWithPose(originDef.TemplateRoi, Brushes.Gold, "Origin T"));
                 }
 
                 return;

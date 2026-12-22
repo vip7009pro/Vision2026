@@ -398,5 +398,21 @@ public static class DefaultVisionToolExecutors
         r.Register(new DelegateVisionToolExecutor("Condition", VisionToolExecutionStage.Logic, 10,
             c => c.Conditions is { Count: > 0 },
             (c, res) => InspectionService.EvaluateConditions(c, res)));
+
+        r.Register(new DelegateVisionToolExecutor("MasterJudge", VisionToolExecutionStage.Logic, 20,
+            c => c.MasterJudges is { Count: > 0 },
+            (c, res) =>
+            {
+                if (c.MasterJudges == null || c.MasterJudges.Count == 0) return;
+                var mj = c.MasterJudges[0];
+                res.MasterJudge = new MasterJudgeResult
+                {
+                    Name = string.IsNullOrWhiteSpace(mj.Name) ? "MasterJudge1" : mj.Name,
+                    IsPass = false,
+                    Mode = mj.Mode,
+                    PlcNumericCode = mj.NgPlcCode,
+                    Summary = "Origin NG"
+                };
+            }));
     }
 }

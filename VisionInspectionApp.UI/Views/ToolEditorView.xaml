@@ -866,6 +866,7 @@
                             <toolPanels:CircleEdgePairCodeOcrPanel />
                             <toolPanels:PlcAndDbToolPanel />
                             <toolPanels:GeometryCreationAndImageOpsPanel />
+                            <toolPanels:MasterJudgePanel />
 
                             </StackPanel>
                         </ScrollViewer>
@@ -897,9 +898,46 @@
                         <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center">
                             <TextBlock Text="RefName:" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,6,0" />
                             <TextBox Text="{Binding SelectedNode.RefName, UpdateSourceTrigger=LostFocus}" Width="120" Padding="4,2" />
+                            <!-- Multi-Camera Quick Branch Filter (hidden on 1-cam jobs) -->
+                            <ItemsControl ItemsSource="{Binding AvailableBranchFilters}" Margin="10,0,0,0"
+                                          Visibility="{Binding IsMultiCameraJob, Converter={StaticResource BoolToVis}}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Content="{Binding DisplayName}"
+                                                Command="{Binding DataContext.SelectBranchFilterCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding FilterKey}"
+                                                Padding="7,2" Margin="2,0" FontSize="10.5" FontWeight="SemiBold"
+                                                BorderBrush="{Binding AccentHex}" BorderThickness="1.2">
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Background" Value="{DynamicResource ButtonBackgroundBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                            <Setter Property="Background" Value="{Binding AccentHex}" />
+                                                            <Setter Property="Foreground" Value="White" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
 
                         <StackPanel Grid.Column="2" Orientation="Horizontal">
+                            <Button Content="📐 Xếp nhánh" Height="28" Padding="8,0" Margin="0,0,6,0"
+                                    Visibility="{Binding IsMultiCameraJob, Converter={StaticResource BoolToVis}}"
+                                    Command="{Binding AutoLayoutByCameraBranchesCommand}"
+                                    Background="{DynamicResource ButtonBackgroundBrush}" Foreground="{DynamicResource TextBrush}"
+                                    BorderBrush="{DynamicResource DarkBorderBrush}" FontWeight="SemiBold"
+                                    ToolTip="Tự động sắp xếp các node thành làn Swimlane theo từng Camera" />
                             <ToggleButton Content="◧" IsChecked="{Binding IsToolboxColumnVisible, Mode=TwoWay}" Width="28" Height="28" Padding="0" Margin="0,0,6,0"
                                           Background="{DynamicResource ButtonBackgroundBrush}" Foreground="{DynamicResource TextBrush}" BorderBrush="{DynamicResource DarkBorderBrush}"
                                           FontWeight="SemiBold" ToolTip="Ẩn hoặc hiện cột Toolbox" />
@@ -919,6 +957,35 @@
 
                             <!-- Sub-canvas offset by (3000, 3000) for unlimited 360-degree panning -->
                             <Canvas x:Name="GraphCanvas" Canvas.Left="3000" Canvas.Top="3000" Width="4000" Height="4000" Background="Transparent">
+
+                            <!-- Multi-Camera Swimlane Group Boxes Layer (rendered behind edges & nodes) -->
+                            <ItemsControl x:Name="GroupBoxesLayer" ItemsSource="{Binding GraphGroupBoxes}" IsHitTestVisible="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <Canvas />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemContainerStyle>
+                                    <Style TargetType="ContentPresenter">
+                                        <Setter Property="Canvas.Left" Value="{Binding X}" />
+                                        <Setter Property="Canvas.Top" Value="{Binding Y}" />
+                                    </Style>
+                                </ItemsControl.ItemContainerStyle>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Width="{Binding Width}" Height="{Binding Height}"
+                                                CornerRadius="10" BorderThickness="1.5"
+                                                BorderBrush="{Binding AccentColor}"
+                                                Background="#123B82F6">
+                                            <Border VerticalAlignment="Top" HorizontalAlignment="Left"
+                                                    CornerRadius="6,0,6,0" Padding="10,3"
+                                                    Background="{Binding AccentColor}">
+                                                <TextBlock Text="{Binding Title}" Foreground="White" FontSize="11" FontWeight="Bold" />
+                                            </Border>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
 
                             <ItemsControl ItemsSource="{Binding Edges}">
                                 <ItemsControl.ItemsPanel>
@@ -965,6 +1032,7 @@
                                     <Style TargetType="ContentPresenter">
                                         <Setter Property="Canvas.Left" Value="{Binding X}" />
                                         <Setter Property="Canvas.Top" Value="{Binding Y}" />
+                                        <Setter Property="Visibility" Value="{Binding IsVisibleInBranchFilter, Converter={StaticResource BoolToVis}}" />
                                     </Style>
                                 </ItemsControl.ItemContainerStyle>
                                 <ItemsControl.ItemTemplate>
@@ -1033,6 +1101,7 @@
                                                                         <Grid.ColumnDefinitions>
                                                                             <ColumnDefinition Width="Auto" />
                                                                             <ColumnDefinition Width="*" />
+                                                                            <ColumnDefinition Width="Auto" />
                                                                         </Grid.ColumnDefinitions>
                                                                         <Border Grid.Column="0" Width="18" Height="18" CornerRadius="4" Margin="0,0,6,0"
                                                                                 VerticalAlignment="Center"
@@ -1044,6 +1113,11 @@
                                                                         <TextBlock Grid.Column="1" Text="{Binding Type}" FontWeight="SemiBold" FontSize="12"
                                                                                    Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"
                                                                                    TextTrimming="CharacterEllipsis" ToolTip="{Binding Type}" />
+                                                                        <Border Grid.Column="2" CornerRadius="3" Padding="4,1" Margin="4,0,0,0"
+                                                                                VerticalAlignment="Center" Background="{Binding BranchAccentHex}"
+                                                                                Visibility="{Binding ShowBranchBadge, Converter={StaticResource BoolToVis}}">
+                                                                            <TextBlock Text="{Binding BranchBadgeText}" Foreground="White" FontSize="9" FontWeight="Bold" />
+                                                                        </Border>
                                                                     </Grid>
                                                                 </Border>
 
@@ -1206,6 +1280,13 @@
                             </StackPanel>
 
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <!-- Multi-Camera Preview Layout Switcher (hidden on 1-cam jobs) -->
+                                <StackPanel Orientation="Horizontal" Margin="0,0,8,0" VerticalAlignment="Center"
+                                            Visibility="{Binding IsMultiCameraJob, Converter={StaticResource BoolToVis}}">
+                                    <Button Content="1x1" Command="{Binding SetPreviewLayoutCommand}" CommandParameter="Single" Padding="6,2" Margin="0,0,2,0" FontSize="10.5" FontWeight="SemiBold" ToolTip="Xem 1 camera chi tiết (Zoom / Teach ROI)" />
+                                    <Button Content="1x2" Command="{Binding SetPreviewLayoutCommand}" CommandParameter="Grid1x2" Padding="6,2" Margin="0,0,2,0" FontSize="10.5" FontWeight="SemiBold" ToolTip="Xem 2 camera song song (1x2)" />
+                                    <Button Content="2x2" Command="{Binding SetPreviewLayoutCommand}" CommandParameter="Grid2x2" Padding="6,2" Margin="0,0,2,0" FontSize="10.5" FontWeight="SemiBold" ToolTip="Xem tối đa 4 camera dạng lưới (2x2)" />
+                                </StackPanel>
                                 <ToggleButton Content="◧" IsChecked="{Binding IsToolboxColumnVisible, Mode=TwoWay}" Margin="0,0,6,0" Padding="0" Width="26" Height="24" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" ToolTip="Ẩn hoặc hiện cột Toolbox (Cột 1)" VerticalAlignment="Center" />
                                 <ToggleButton Content="▦" IsChecked="{Binding IsCanvasColumnVisible, Mode=TwoWay}" Margin="0,0,6,0" Padding="0" Width="26" Height="24" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" ToolTip="Ẩn hoặc hiện cột Canvas (Cột 2)" VerticalAlignment="Center" />
                                 <ToggleButton Content="▤" IsChecked="{Binding IsDebugColumnVisible, Mode=TwoWay}" Margin="0,0,10,0" Padding="0" Width="26" Height="24" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" ToolTip="Ẩn hoặc hiện cột Debug (Cột 4)" VerticalAlignment="Center" />
@@ -1242,17 +1323,27 @@
                         </Border>
 
                         <Border Grid.Row="2" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Background="Transparent">
-                            <controls:ImageViewerControl x:Name="PreviewImageViewer"
-                                                       ImageSource="{Binding SelectedNodePreviewImage}"
-                                                       OverlayItems="{Binding SelectedNodeOverlayItems}"
-                                                       EnableRoiEditing="{Binding EnableRoiEditingInPreview}" ActiveRoiLabel="{Binding ActiveRoiLabel, Mode=TwoWay}"
-                                                       EnablePdfPan="{Binding ImageSource_IsPdfPanActive}"
-                                                       PdfPanChangedCommand="{Binding ImageSource_PdfPanDragCommand}"
-                                                       RoiSelectedCommand="{Binding RoiSelectedCommand}"
-                                                       PointClickedCommand="{Binding PointClickedCommand}"
-                                                       PointDoubleClickedCommand="{Binding PointDoubleClickedCommand}"
-                                                       RoiEditedCommand="{Binding RoiEditedCommand}"
-                                                       RoiDeletedCommand="{Binding RoiDeletedCommand}" />
+                            <Grid>
+                                <controls:ImageViewerControl x:Name="PreviewImageViewer"
+                                                           Visibility="{Binding IsSinglePreviewLayout, Converter={StaticResource BoolToVis}}"
+                                                           ImageSource="{Binding SelectedNodePreviewImage}"
+                                                           OverlayItems="{Binding SelectedNodeOverlayItems}"
+                                                           EnableRoiEditing="{Binding EnableRoiEditingInPreview}" ActiveRoiLabel="{Binding ActiveRoiLabel, Mode=TwoWay}"
+                                                           EnablePdfPan="{Binding ImageSource_IsPdfPanActive}"
+                                                           PdfPanChangedCommand="{Binding ImageSource_PdfPanDragCommand}"
+                                                           RoiSelectedCommand="{Binding RoiSelectedCommand}"
+                                                           PointClickedCommand="{Binding PointClickedCommand}"
+                                                           PointDoubleClickedCommand="{Binding PointDoubleClickedCommand}"
+                                                           RoiEditedCommand="{Binding RoiEditedCommand}"
+                                                           RoiDeletedCommand="{Binding RoiDeletedCommand}" />
+
+                                <!-- Multi-Camera Grid Preview (1x2 / 2x2) with full Zoom/Pan & Vector Overlay per tile -->
+                                <toolPanels:MultiCameraPreviewGridControl x:Name="MultiCameraPreviewGrid"
+                                                                          Visibility="{Binding IsSinglePreviewLayout, Converter={StaticResource InverseBoolToVisConverter}}"
+                                                                          TilesSource="{Binding MultiCameraPreviewTiles}"
+                                                                          Columns="{Binding PreviewGridColumns}"
+                                                                          FocusTileCommand="{Binding FocusCameraTileCommand}" />
+                            </Grid>
                         </Border>
                     </Grid>
                 </Border>
@@ -1391,7 +1482,7 @@
                         </Grid.RowDefinitions>
 
                     <!-- ═══ Thẻ tổng kết kết quả (OK/NG + Count + Tổng thời gian) — theme-adaptive ═══ -->
-                    <Border Grid.Row="0" CornerRadius="6" Margin="0,0,0,8"
+                    <Border x:Name="NonContinuousResultSummaryCard" Grid.Row="0" CornerRadius="6" Margin="0,0,0,6"
                             Background="{DynamicResource PanelAltBackgroundBrush}"
                             BorderBrush="{Binding ResultBorderBrush}"
                             BorderThickness="1.5">
@@ -1404,83 +1495,93 @@
                             <!-- Sọc accent đổi màu theo trạng thái OK / NG / Chờ kiểm tra -->
                             <Border Grid.Column="0" Background="{Binding ResultForegroundBrush}" CornerRadius="5,0,0,5" />
 
-                            <StackPanel Grid.Column="1" Margin="12,9,12,9">
-                                <!-- Hàng 1: Trạng thái lớn + các ô chỉ số -->
-                                <Grid>
+                            <StackPanel Grid.Column="1" Margin="10,7,10,7">
+                                <!-- Hàng 1: Trạng thái lớn + Origin Score trên cùng 1 dòng ngang -->
+                                <Grid x:Name="NonContinuousResultHeaderGrid">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
 
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding ResultStatusText}"
-                                                   FontSize="30" FontWeight="Bold"
-                                                   Foreground="{Binding ResultForegroundBrush}" />
-                                        <TextBlock Text="{Binding OriginScoreText}"
-                                                   FontSize="11" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource TextMutedBrush}"
-                                                   TextWrapping="Wrap" Margin="0,3,0,0">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding OriginScoreText}" Value="">
-                                                            <Setter Property="Visibility" Value="Collapsed" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                    </StackPanel>
+                                    <TextBlock x:Name="TxtNonContinuousResultStatus" Grid.Column="0"
+                                               Text="{Binding ResultStatusText}"
+                                               FontSize="26" FontWeight="Bold"
+                                               Foreground="{Binding ResultForegroundBrush}"
+                                               VerticalAlignment="Center" Margin="0,0,10,0" />
 
-                                    <UniformGrid Grid.Column="1" Columns="4" VerticalAlignment="Center">
-                                        <Border Margin="2,0" Padding="7,4" CornerRadius="4"
-                                                Background="{DynamicResource PanelBackgroundBrush}"
-                                                BorderBrush="#4CAF50" BorderThickness="1"
-                                                ToolTip="Tổng thời gian engine chạy flow (InspectionService.Inspect). KHÔNG gồm thời gian chụp/đọc ảnh nguồn — xem dòng 'Phân bổ thời gian' bên dưới để biết thời gian đó.">
-                                            <StackPanel>
-                                                <TextBlock Text="TỔNG (ms)" Style="{StaticResource DashChipLabelStyle}" />
-                                                <TextBlock Text="{Binding LastResult.Timings.TotalMs, StringFormat='{}{0:0.0}'}"
-                                                           Style="{StaticResource DashChipValueStyle}" Foreground="#4CAF50" />
-                                            </StackPanel>
-                                        </Border>
-                                        <Border Margin="2,0" Padding="7,4" CornerRadius="4"
-                                                Background="{DynamicResource PanelBackgroundBrush}"
-                                                BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
-                                                ToolTip="Số sản phẩm đã kiểm tra trong phiên hiện tại (đếm từ lúc bắt đầu chạy / reset).">
-                                            <StackPanel>
-                                                <TextBlock Text="COUNT" Style="{StaticResource DashChipLabelStyle}" />
-                                                <TextBlock Text="{Binding ProcessedImageCount}"
-                                                           Style="{StaticResource DashChipValueStyle}"
-                                                           Foreground="{DynamicResource TextBrush}" />
-                                            </StackPanel>
-                                        </Border>
-                                        <Border Margin="2,0" Padding="7,4" CornerRadius="4"
-                                                Background="{DynamicResource PanelBackgroundBrush}"
-                                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                                                ToolTip="Tỉ lệ đạt của 20 con hàng gần nhất.">
-                                            <StackPanel>
-                                                <TextBlock Text="YIELD 20" Style="{StaticResource DashChipLabelStyle}" />
-                                                <TextBlock Text="{Binding RecentPartsYieldText}"
-                                                           Style="{StaticResource DashChipValueStyle}"
-                                                           Foreground="{DynamicResource TextBrush}" />
-                                            </StackPanel>
-                                        </Border>
-                                        <Border Margin="2,0" Padding="7,4" CornerRadius="4"
-                                                Background="{DynamicResource PanelBackgroundBrush}"
-                                                BorderBrush="#0284C7" BorderThickness="1"
-                                                ToolTip="Tốc độ kiểm tra tức thời (pcs/s) đo theo chu kỳ giữa các con hàng gần nhất (Rolling Window). Tự động về 0 khi máy dừng.">
-                                            <StackPanel>
-                                                <TextBlock Text="TỨC THỜI (pcs/s)" Style="{StaticResource DashChipLabelStyle}" />
-                                                <TextBlock Text="{Binding InstantaneousSpeedText}"
-                                                           Style="{StaticResource DashChipValueStyle}"
-                                                           Foreground="#0284C7" />
-                                            </StackPanel>
-                                        </Border>
-                                    </UniformGrid>
+                                    <TextBlock x:Name="TxtNonContinuousOriginScore" Grid.Column="1"
+                                               Text="{Binding OriginScoreText}"
+                                               ToolTip="{Binding OriginScoreText}"
+                                               FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               TextWrapping="NoWrap"
+                                               TextTrimming="CharacterEllipsis"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding OriginScoreText}" Value="">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding OriginScoreText}" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                 </Grid>
 
-                                <!-- Hàng 2: Banner chi tiết lỗi — chỉ hiện khi NG, dùng chữ trên nền đỏ đặc để đọc được ở mọi theme -->
-                                <Border Margin="0,8,0,0" Padding="9,6" CornerRadius="4"
+                                <!-- Hàng 2: 4 ô KPI trải đều toàn chiều rộng thẻ -->
+                                <UniformGrid x:Name="NonContinuousKpiGrid" Columns="4" Margin="0,6,0,0">
+                                    <Border Margin="0,0,2,0" Padding="6,3" CornerRadius="4"
+                                            Background="{DynamicResource PanelBackgroundBrush}"
+                                            BorderBrush="#4CAF50" BorderThickness="1"
+                                            ToolTip="Tổng thời gian engine chạy flow (InspectionService.Inspect). KHÔNG gồm thời gian chụp/đọc ảnh nguồn — xem dòng 'Phân bổ thời gian' bên dưới để biết thời gian đó.">
+                                        <StackPanel>
+                                            <TextBlock Text="TỔNG (ms)" Style="{StaticResource DashChipLabelStyle}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding LastResult.Timings.TotalMs, StringFormat='{}{0:0.0}'}"
+                                                       Style="{StaticResource DashChipValueStyle}" Foreground="#4CAF50" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Margin="2,0" Padding="6,3" CornerRadius="4"
+                                            Background="{DynamicResource PanelBackgroundBrush}"
+                                            BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
+                                            ToolTip="Số sản phẩm đã kiểm tra trong phiên hiện tại (đếm từ lúc bắt đầu chạy / reset).">
+                                        <StackPanel>
+                                            <TextBlock Text="COUNT" Style="{StaticResource DashChipLabelStyle}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding ProcessedImageCount}"
+                                                       Style="{StaticResource DashChipValueStyle}"
+                                                       Foreground="{DynamicResource TextBrush}" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Margin="2,0" Padding="6,3" CornerRadius="4"
+                                            Background="{DynamicResource PanelBackgroundBrush}"
+                                            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                            ToolTip="Tỉ lệ đạt của 20 con hàng gần nhất.">
+                                        <StackPanel>
+                                            <TextBlock Text="YIELD 20" Style="{StaticResource DashChipLabelStyle}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding RecentPartsYieldText}"
+                                                       Style="{StaticResource DashChipValueStyle}"
+                                                       Foreground="{DynamicResource TextBrush}" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Margin="2,0,0,0" Padding="6,3" CornerRadius="4"
+                                            Background="{DynamicResource PanelBackgroundBrush}"
+                                            BorderBrush="#0284C7" BorderThickness="1"
+                                            ToolTip="Tốc độ kiểm tra tức thời (pcs/s) đo theo chu kỳ giữa các con hàng gần nhất (Rolling Window). Tự động về 0 khi máy dừng.">
+                                        <StackPanel>
+                                            <TextBlock Text="TỨC THỜI (pcs/s)" Style="{StaticResource DashChipLabelStyle}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding InstantaneousSpeedText}"
+                                                       Style="{StaticResource DashChipValueStyle}"
+                                                       Foreground="#0284C7" />
+                                        </StackPanel>
+                                    </Border>
+                                </UniformGrid>
+
+                                <!-- Hàng 3: Banner chi tiết lỗi — chỉ hiện khi NG, dùng chữ trên nền đỏ đặc để đọc được ở mọi theme -->
+                                <Border Margin="0,6,0,0" Padding="9,6" CornerRadius="4"
                                         Background="#26EF5350" BorderBrush="#80EF5350" BorderThickness="1"
                                         Visibility="{Binding IsNg, Converter={StaticResource BoolToVis}}">
                                     <StackPanel>
@@ -1966,6 +2067,13 @@
                             </Grid>
 
                             <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                <StackPanel x:Name="RecentSlotLayoutSwitcher" Orientation="Horizontal" Margin="0,0,8,2" VerticalAlignment="Center"
+                                            Visibility="{Binding IsMultiCameraJob, Converter={StaticResource BoolToVis}}">
+                                    <Button x:Name="BtnRecentSlotLayout1x1" Content="1x1" Command="{Binding SetRecentSlotPreviewLayoutCommand}" CommandParameter="Single" Padding="6,2" Margin="0,0,2,0" FontSize="10.5" FontWeight="SemiBold" ToolTip="Xem 1 camera của nấc 20 nấc (Zoom/Pan + Overlay)" />
+                                    <Button x:Name="BtnRecentSlotLayout1x2" Content="1x2" Command="{Binding SetRecentSlotPreviewLayoutCommand}" CommandParameter="Grid1x2" Padding="6,2" Margin="0,0,2,0" FontSize="10.5" FontWeight="SemiBold" ToolTip="Xem song song 2 camera của nấc 20 nấc (Zoom/Pan + Overlay)" />
+                                    <Button x:Name="BtnRecentSlotLayout2x2" Content="2x2" Command="{Binding SetRecentSlotPreviewLayoutCommand}" CommandParameter="Grid2x2" Padding="6,2" Margin="0,0,2,0" FontSize="10.5" FontWeight="SemiBold" ToolTip="Xem tối đa 4 camera của nấc 20 nấc (Zoom/Pan + Overlay)" />
+                                </StackPanel>
+
                                 <CheckBox x:Name="ChkAutoFindNearestNg"
                                           Content="Ưu tiên NG sau nấc"
                                           IsChecked="{Binding AutoFindNearestNgAfterSelectedSlot, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -2050,8 +2158,15 @@
                         <Border Grid.Row="2" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Background="Transparent">
                             <Grid>
                                 <controls:ImageViewerControl x:Name="RecentSlotPreviewViewer"
+                                                           Visibility="{Binding IsRecentSlotSinglePreviewLayout, Converter={StaticResource BoolToVis}}"
                                                            ImageSource="{Binding RecentSlotPreviewImage}"
                                                            OverlayItems="{Binding RecentSlotOverlayItems}" />
+
+                                <toolPanels:MultiCameraPreviewGridControl x:Name="RecentSlotMultiCameraPreviewGrid"
+                                                                          Visibility="{Binding IsRecentSlotSinglePreviewLayout, Converter={StaticResource InverseBoolToVisConverter}}"
+                                                                          TilesSource="{Binding RecentSlotMultiCameraTiles}"
+                                                                          Columns="{Binding RecentSlotPreviewGridColumns}"
+                                                                          FocusTileCommand="{Binding FocusRecentSlotCameraTileCommand}" />
 
                                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
                                     <StackPanel.Style>

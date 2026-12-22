@@ -332,6 +332,12 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && (args[0].Equals("multicam", StringComparison.OrdinalIgnoreCase) || args[0].Equals("multicamera", StringComparison.OrdinalIgnoreCase)))
+        {
+            MultiCameraApproach1Tests.RunAllTests();
+            return;
+        }
+
         HikApiTest.PrintApi();
         CameraTest.TestCameraParametersJobSerialization();
         CameraTest.TestNativeMatPoolAndMetadata();

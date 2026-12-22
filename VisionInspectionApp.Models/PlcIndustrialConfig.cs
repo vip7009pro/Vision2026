@@ -1,5 +1,7 @@
 using System;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Linq;
 using System.Runtime.CompilerServices;
 
 namespace VisionInspectionApp.Models;
@@ -417,6 +419,11 @@ public sealed class IndustrialHandshakeConfig : INotifyPropertyChanged
     }
 
     /// <summary>
+    /// Danh sách cấu hình xuất kết quả OK/NG riêng cho từng camera (hỗ trợ cả Bit Bool và Số nguyên Int16).
+    /// </summary>
+    public ObservableCollection<PerCameraPlcOutputConfig> CameraOutputs { get; set; } = new();
+
+    /// <summary>
     /// Kiểm tra xem cấu hình Handshake có chứa ít nhất một TagName hợp lệ hay không.
     /// </summary>
     public bool HasConfiguredTags()
@@ -436,7 +443,9 @@ public sealed class IndustrialHandshakeConfig : INotifyPropertyChanged
 
         bool hasWordResult = ResultOutputMode != PlcResultOutputMode.Bit && !string.IsNullOrWhiteSpace(ResultWordTagName);
 
-        return hasBasic || hasBitResult || hasWordResult;
+        bool hasCameraOutputs = CameraOutputs != null && CameraOutputs.Any(c => c != null && c.IsEnabled && c.HasConfiguredTags());
+
+        return hasBasic || hasBitResult || hasWordResult || hasCameraOutputs;
     }
 
     /// <summary>
@@ -553,6 +562,19 @@ public sealed class IndustrialHandshakeConfig : INotifyPropertyChanged
         PlcIdleTagName = other.PlcIdleTagName;
         PlcStopTagName = other.PlcStopTagName;
         PlcErrorTagName = other.PlcErrorTagName;
+
+        CameraOutputs ??= new ObservableCollection<PerCameraPlcOutputConfig>();
+        CameraOutputs.Clear();
+        if (other.CameraOutputs != null)
+        {
+            foreach (var cam in other.CameraOutputs)
+            {
+                if (cam != null)
+                {
+                    CameraOutputs.Add(cam.Clone());
+                }
+            }
+        }
     }
 }
 

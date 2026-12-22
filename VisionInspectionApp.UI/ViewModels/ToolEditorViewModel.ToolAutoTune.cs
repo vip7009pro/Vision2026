@@ -161,7 +161,7 @@ namespace VisionInspectionApp.UI.ViewModels
             _autoTuneStopwatch.Restart();
             try
             {
-                using var snap = _sharedImage.GetSnapshot();
+                using var snap = GetWorkingImageSnapshotForNode(preNode);
                 if (snap is null || snap.IsDisposed || snap.Empty())
                 {
                     AutoTuneStatusText = "⚠️ Chưa có ảnh để Auto Tune. Hãy nạp/chụp ảnh trước.";

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
@@ -189,6 +190,11 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
     /// </summary>
     public string StepSizeAddress { get; set; } = "D501";
 
+    /// <summary>
+    /// Danh sách cấu hình xuất OK/NG riêng theo từng camera (Bit Bool &amp; Word Int16).
+    /// </summary>
+    public List<PerCameraPlcOutputConfig> CameraOutputs { get; set; } = new();
+
     public HandshakeState CurrentState
     {
         get
@@ -226,7 +232,7 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
         _plcManager = plcManager;
         _plcId = plcId;
         _delayedDispatcher = new DelayedHandshakeDispatcher(
-            (isPass, isDelayed, token) => CompleteHandshakeCoreAsync(isPass, isDelayed, token),
+            (outcome, isDelayed, token) => CompleteHandshakeCoreAsync(outcome, isDelayed, token),
             pendingCount => OnDelayedQueueCountChanged?.Invoke(this, pendingCount));
 
         _resetQueueDetector.OnTriggered += (s, e) =>
@@ -284,6 +290,9 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
         PlcIdleTagName = config.PlcIdleTagName;
         PlcStopTagName = config.PlcStopTagName;
         PlcErrorTagName = config.PlcErrorTagName;
+        CameraOutputs = config.CameraOutputs != null
+            ? config.CameraOutputs.Where(c => c != null).Select(c => c.Clone()).ToList()
+            : new List<PerCameraPlcOutputConfig>();
     }
 
     /// <summary>
@@ -507,7 +516,8 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
                GetEffectiveNgTag() != null ||
                GetEffectivePlcAckTag() != null ||
                GetEffectiveResetQueueTag() != null ||
-               GetEffectiveResultWordTag() != null;
+               GetEffectiveResultWordTag() != null ||
+               (CameraOutputs != null && CameraOutputs.Any(c => c != null && c.IsEnabled && c.HasConfiguredTags()));
     }
 
     private (long epoch, long tagGen) CaptureNextTagGeneration(string tagName)
@@ -966,6 +976,9 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
                     await _plcManager.WriteTagValueAsync(_plcId, wordTag, (short)IdleNumericValue, ct);
                 }
             }
+
+            // Đưa các tag OK/NG riêng của từng camera về trạng thái tĩnh / Idle
+            await ResetPerCameraOutputsAsync(ct);
         }
         finally
         {
@@ -1090,9 +1103,12 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
     /// 3. Ghi bit DONE theo kiểu tín hiệu cấu hình.
     /// 4. Chờ PLC phản hồi tín hiệu ACK = 1 (nếu chế độ đồng bộ) hoặc giải phóng ngay (Non-blocking).
     /// </summary>
-    public async Task<bool> CompleteHandshakeAsync(bool isPass, CancellationToken ct = default)
+    public Task<bool> CompleteHandshakeAsync(bool isPass, CancellationToken ct = default)
+        => CompleteHandshakeAsync(PlcHandshakeOutcome.FromSingle(isPass), ct);
+
+    public async Task<bool> CompleteHandshakeAsync(PlcHandshakeOutcome outcome, CancellationToken ct = default)
     {
-        if (ct.IsCancellationRequested || _disposed)
+        if (ct.IsCancellationRequested || _disposed || outcome == null)
         {
             return false;
         }
@@ -1131,24 +1147,25 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
             }
 
             // Luôn đi qua Single-Reader Channel để bảo toàn thứ tự FIFO tuyệt đối (cả khi DelayTimeMs == 0)
-            return await _delayedDispatcher.EnqueueAsync(isPass, delayMs, ct);
+            return await _delayedDispatcher.EnqueueAsync(outcome, delayMs, ct);
         }
 
         if (delayMs > 0)
         {
-            return await _delayedDispatcher.EnqueueAsync(isPass, delayMs, ct);
+            return await _delayedDispatcher.EnqueueAsync(outcome, delayMs, ct);
         }
 
         _isInspecting = false;
-        return await CompleteHandshakeCoreAsync(isPass, isDelayed: false, ct);
+        return await CompleteHandshakeCoreAsync(outcome, isDelayed: false, ct);
     }
 
-    private async Task<bool> CompleteHandshakeCoreAsync(bool isPass, bool isDelayed, CancellationToken ct = default)
+    private async Task<bool> CompleteHandshakeCoreAsync(PlcHandshakeOutcome outcome, bool isDelayed, CancellationToken ct = default)
     {
-        if (ct.IsCancellationRequested || _disposed)
+        if (ct.IsCancellationRequested || _disposed || outcome == null)
         {
             return false;
         }
+        bool isPass = outcome.OverallIsPass;
 
         CurrentState = HandshakeState.ResultLatched;
 
@@ -1236,10 +1253,13 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
             {
                 if (!string.IsNullOrEmpty(wordTag) && _plcManager != null)
                 {
-                    short numericVal = isPass ? PassNumericValue : NgNumericValue;
+                    short numericVal = outcome.OverallNumericCodeOverride ?? (isPass ? PassNumericValue : NgNumericValue);
                     await _plcManager.WriteTagValueAsync(_plcId, wordTag, numericVal, ct);
                 }
             }
+
+            // C. Data-Before-Strobe: Ghi kết quả OK/NG riêng từng camera (Bit và/hoặc Word Int16) TRƯỚC khi dựng Done
+            await WritePerCameraOutputsAsync(outcome, ct);
 
             // Kiểm tra hủy ngay trước bước dựng xung DONE (M103) để Reset/Stop kịp thời chặn xung mới
             if (ct.IsCancellationRequested || _disposed)
@@ -1497,6 +1517,7 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
                 {
                     await _plcManager.WriteTagValueAsync(_plcId, wordTag, (short)IdleNumericValue, ct);
                 }
+                await ResetPerCameraOutputsAsync(ct);
             }
             finally
             {
@@ -1504,6 +1525,91 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
             }
         }
         catch { }
+    }
+
+    private async Task ResetPerCameraOutputsAsync(CancellationToken ct)
+    {
+        if (_plcManager == null || CameraOutputs == null || CameraOutputs.Count == 0)
+            return;
+
+        bool passInactive = PassSignalType == PlcSignalType.FallingEdge;
+        bool ngInactive = NgSignalType == PlcSignalType.FallingEdge;
+        bool clearWord = (ResultOutputMode == PlcResultOutputMode.NumericInt16 || ResultOutputMode == PlcResultOutputMode.Both) && ClearResultWordOnReady;
+
+        foreach (var cam in CameraOutputs)
+        {
+            if (cam == null || !cam.IsEnabled) continue;
+            if (!string.IsNullOrWhiteSpace(cam.PassTagName))
+            {
+                await _plcManager.WriteTagValueAsync(_plcId, cam.PassTagName.Trim(), passInactive, ct);
+            }
+            if (!string.IsNullOrWhiteSpace(cam.NgTagName))
+            {
+                await _plcManager.WriteTagValueAsync(_plcId, cam.NgTagName.Trim(), ngInactive, ct);
+            }
+            if (clearWord && !string.IsNullOrWhiteSpace(cam.ResultWordTagName))
+            {
+                await _plcManager.WriteTagValueAsync(_plcId, cam.ResultWordTagName.Trim(), cam.IdleNumericValue, ct);
+            }
+        }
+    }
+
+    private async Task WritePerCameraOutputsAsync(PlcHandshakeOutcome outcome, CancellationToken ct)
+    {
+        if (_plcManager == null || CameraOutputs == null || CameraOutputs.Count == 0 || outcome.CameraPassMap == null)
+            return;
+
+        bool writeBits = ResultOutputMode == PlcResultOutputMode.Bit || ResultOutputMode == PlcResultOutputMode.Both;
+        bool writeWord = ResultOutputMode == PlcResultOutputMode.NumericInt16 || ResultOutputMode == PlcResultOutputMode.Both;
+
+        foreach (var cam in CameraOutputs)
+        {
+            if (cam == null || !cam.IsEnabled || string.IsNullOrWhiteSpace(cam.CameraKey))
+                continue;
+
+            bool? camPass = null;
+            if (outcome.CameraPassMap.TryGetValue(cam.CameraKey.Trim(), out bool direct))
+            {
+                camPass = direct;
+            }
+            else
+            {
+                foreach (var kv in outcome.CameraPassMap)
+                {
+                    if (string.Equals(kv.Key, cam.CameraKey.Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        camPass = kv.Value;
+                        break;
+                    }
+                }
+            }
+
+            if (!camPass.HasValue) continue;
+
+            if (writeBits)
+            {
+                if (!string.IsNullOrWhiteSpace(cam.PassTagName))
+                {
+                    await EmitSignalAsync(cam.PassTagName.Trim(), PassSignalType, camPass.Value, ct);
+                }
+                if (!string.IsNullOrWhiteSpace(cam.NgTagName))
+                {
+                    await EmitSignalAsync(cam.NgTagName.Trim(), NgSignalType, !camPass.Value, ct);
+                }
+            }
+
+            if (writeWord && !string.IsNullOrWhiteSpace(cam.ResultWordTagName))
+            {
+                short? overrideVal = null;
+                if (outcome.CameraNumericCodeOverrides != null &&
+                    outcome.CameraNumericCodeOverrides.TryGetValue(cam.CameraKey.Trim(), out short ov))
+                {
+                    overrideVal = ov;
+                }
+                short numericVal = overrideVal ?? (camPass.Value ? cam.PassNumericValue : cam.NgNumericValue);
+                await _plcManager.WriteTagValueAsync(_plcId, cam.ResultWordTagName.Trim(), numericVal, ct);
+            }
+        }
     }
 
     public void Dispose()

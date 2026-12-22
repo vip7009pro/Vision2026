@@ -93,6 +93,27 @@ namespace VisionInspectionApp.UI.ViewModels
             RebuildPorts();
             OnPropertyChanged(nameof(NodeHeight));
         }
+
+        [ObservableProperty]
+        private string _branchId = string.Empty;
+
+        [ObservableProperty]
+        private string _branchBadgeText = string.Empty;
+
+        [ObservableProperty]
+        private string _branchAccentHex = "#3B82F6";
+
+        [ObservableProperty]
+        private bool _showBranchBadge;
+
+        [ObservableProperty]
+        private bool _isVisibleInBranchFilter = true;
+
+        [ObservableProperty]
+        private bool _hasCrossCameraWarning;
+
+        [ObservableProperty]
+        private string _crossCameraWarningText = string.Empty;
     
         public ObservableCollection<NodePortViewModel> InPorts { get; } = new();
         public ObservableCollection<NodePortViewModel> OutPorts { get; } = new();
@@ -279,6 +300,14 @@ namespace VisionInspectionApp.UI.ViewModels
                 for (var i = 1; i <= n; i++)
                 {
                     InPorts.Add(new NodePortViewModel(this, $"Input{i}", isInput: true));
+                }
+            }
+            else if (string.Equals(Type, "MasterJudge", StringComparison.OrdinalIgnoreCase))
+            {
+                var n = Math.Clamp(InputCount < 2 ? 2 : InputCount, 2, 8);
+                for (var i = 1; i <= n; i++)
+                {
+                    InPorts.Add(new NodePortViewModel(this, $"Cam{i}", isInput: true));
                 }
             }
             else if (string.Equals(Type, "Crop", StringComparison.OrdinalIgnoreCase) || string.Equals(Type, "ColorDiff", StringComparison.OrdinalIgnoreCase))

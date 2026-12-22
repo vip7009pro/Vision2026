@@ -41,6 +41,80 @@ public partial class PlcManagerViewModel : ObservableObject
     [ObservableProperty]
     private bool _showDiagnosticPanel;
 
+    [ObservableProperty]
+    private PerCameraPlcOutputConfig? _selectedCameraPlcOutput;
+
+    [RelayCommand]
+    public void AddCameraPlcOutput()
+    {
+        Handshake.CameraOutputs ??= new ObservableCollection<PerCameraPlcOutputConfig>();
+        int nextIdx = Handshake.CameraOutputs.Count + 1;
+        var item = new PerCameraPlcOutputConfig
+        {
+            CameraKey = $"Camera {nextIdx}",
+            IsEnabled = true,
+            PassTagName = $"M{112 + nextIdx * 2}",
+            NgTagName = $"M{113 + nextIdx * 2}",
+            ResultWordTagName = $"D{100 + nextIdx}",
+            PassNumericValue = 2,
+            NgNumericValue = 3,
+            IdleNumericValue = 0
+        };
+        Handshake.CameraOutputs.Add(item);
+        SelectedCameraPlcOutput = item;
+        _plcService.EnsureIndustrialTagsRegistered();
+        _plcService.SaveGlobalConfig();
+        RefreshAvailableTagsAndPlcs();
+    }
+
+    [RelayCommand]
+    public void AddDefaultTwoCameraOutputs()
+    {
+        Handshake.CameraOutputs ??= new ObservableCollection<PerCameraPlcOutputConfig>();
+        if (!Handshake.CameraOutputs.Any(c => string.Equals(c.CameraKey, "Camera 1", StringComparison.OrdinalIgnoreCase)))
+        {
+            Handshake.CameraOutputs.Add(new PerCameraPlcOutputConfig
+            {
+                CameraKey = "Camera 1",
+                IsEnabled = true,
+                PassTagName = "M114",
+                NgTagName = "M115",
+                ResultWordTagName = "D101",
+                PassNumericValue = 2,
+                NgNumericValue = 3,
+                IdleNumericValue = 0
+            });
+        }
+        if (!Handshake.CameraOutputs.Any(c => string.Equals(c.CameraKey, "Camera 2", StringComparison.OrdinalIgnoreCase)))
+        {
+            Handshake.CameraOutputs.Add(new PerCameraPlcOutputConfig
+            {
+                CameraKey = "Camera 2",
+                IsEnabled = true,
+                PassTagName = "M116",
+                NgTagName = "M117",
+                ResultWordTagName = "D102",
+                PassNumericValue = 2,
+                NgNumericValue = 3,
+                IdleNumericValue = 0
+            });
+        }
+        SelectedCameraPlcOutput ??= Handshake.CameraOutputs.FirstOrDefault();
+        _plcService.EnsureIndustrialTagsRegistered();
+        _plcService.SaveGlobalConfig();
+        RefreshAvailableTagsAndPlcs();
+    }
+
+    [RelayCommand]
+    public void RemoveCameraPlcOutput()
+    {
+        if (SelectedCameraPlcOutput == null || Handshake.CameraOutputs == null) return;
+        Handshake.CameraOutputs.Remove(SelectedCameraPlcOutput);
+        SelectedCameraPlcOutput = Handshake.CameraOutputs.FirstOrDefault();
+        _plcService.SaveGlobalConfig();
+        RefreshAvailableTagsAndPlcs();
+    }
+
     public ObservableCollection<PlcModel> Plcs => _plcService.Plcs;
 
     public ObservableCollection<PlcTag> Tags => _plcService.Tags;

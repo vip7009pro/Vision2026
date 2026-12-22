@@ -128,7 +128,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 System.Windows.MessageBox.Show("Vui lòng chọn 1 Node ColorDiff trước khi lấy màu mẫu.", "Thông báo", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
                 return;
             }
-            using var rawSnap = _sharedImage.GetSnapshot();
+            using var rawSnap = GetWorkingImageSnapshotForNode(SelectedNode);
             using var snap = rawSnap ?? new OpenCvSharp.Mat();
             if (snap.Empty())
             {
@@ -148,14 +148,14 @@ namespace VisionInspectionApp.UI.ViewModels
                 SelectedColorDiff.InspectRoi = roi;
             }
             // Transform ROI according to current Origin match pose on the active image (symmetric with Inspection pipeline)
-            var originTeach = new OpenCvSharp.Point2d(_config.Origin.WorldPosition.X, _config.Origin.WorldPosition.Y);
-            if (originTeach.X == 0 && originTeach.Y == 0 && _config.Origin.TemplateRoi.Width > 0)
+            var branchOrigin = ResolveOriginDef(SelectedNode != null ? ResolveOwningImageSourceForNode(SelectedNode)?.Name : null) ?? _config.Origin; var originTeach = new OpenCvSharp.Point2d(branchOrigin.WorldPosition.X, branchOrigin.WorldPosition.Y);
+            if (originTeach.X == 0 && originTeach.Y == 0 && branchOrigin.TemplateRoi.Width > 0)
             {
-                originTeach = new OpenCvSharp.Point2d(_config.Origin.TemplateRoi.X + _config.Origin.TemplateRoi.Width / 2.0, _config.Origin.TemplateRoi.Y + _config.Origin.TemplateRoi.Height / 2.0);
+                originTeach = new OpenCvSharp.Point2d(branchOrigin.TemplateRoi.X + branchOrigin.TemplateRoi.Width / 2.0, branchOrigin.TemplateRoi.Y + branchOrigin.TemplateRoi.Height / 2.0);
             }
-            else if (originTeach.X == 0 && originTeach.Y == 0 && _config.Origin.SearchRoi.Width > 0)
+            else if (originTeach.X == 0 && originTeach.Y == 0 && branchOrigin.SearchRoi.Width > 0)
             {
-                originTeach = new OpenCvSharp.Point2d(_config.Origin.SearchRoi.X + _config.Origin.SearchRoi.Width / 2.0, _config.Origin.SearchRoi.Y + _config.Origin.SearchRoi.Height / 2.0);
+                originTeach = new OpenCvSharp.Point2d(branchOrigin.SearchRoi.X + branchOrigin.SearchRoi.Width / 2.0, branchOrigin.SearchRoi.Y + branchOrigin.SearchRoi.Height / 2.0);
             }
             OpenCvSharp.Point2d originFound = originTeach;
             double angleDeg = 0.0;

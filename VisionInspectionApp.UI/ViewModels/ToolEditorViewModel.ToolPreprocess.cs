@@ -442,7 +442,11 @@ namespace VisionInspectionApp.UI.ViewModels
                                 using (diskMat)
                                 {
                                     SetImageSourceCache(def.Name, def.ImageUrl, diskMat);
-                                    SetSharedImageForDisplay(diskMat, def);
+                                    if (!IsMultiCameraJob ||
+                                        string.Equals(ResolveOwningImageSourceForNode(SelectedNode)?.Name, def.Name, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        SetSharedImageForDisplay(diskMat, def);
+                                    }
                                 }
                             }
                             else
@@ -454,7 +458,11 @@ namespace VisionInspectionApp.UI.ViewModels
                         {
                             using (cached)
                             {
-                                SetSharedImageForDisplay(cached, def);
+                                if (!IsMultiCameraJob ||
+                                    string.Equals(ResolveOwningImageSourceForNode(SelectedNode)?.Name, def.Name, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    SetSharedImageForDisplay(cached, def);
+                                }
                             }
                         }
                     }
@@ -717,7 +725,11 @@ namespace VisionInspectionApp.UI.ViewModels
                         using (diskMat)
                         {
                             SetImageSourceCache(def.Name, value, diskMat);
-                            SetSharedImageForDisplay(diskMat, def);
+                            if (!IsMultiCameraJob ||
+                                string.Equals(ResolveOwningImageSourceForNode(SelectedNode)?.Name, def.Name, StringComparison.OrdinalIgnoreCase))
+                            {
+                                SetSharedImageForDisplay(diskMat, def);
+                            }
                         }
                     }
                     else
@@ -981,7 +993,11 @@ namespace VisionInspectionApp.UI.ViewModels
                     SetImageSourceCache("ImageSource1", url, mat);
                 }
 
-                SetSharedImageForDisplay(mat, def);
+                if (!IsMultiCameraJob ||
+                    string.Equals(ResolveOwningImageSourceForNode(SelectedNode)?.Name, def?.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    SetSharedImageForDisplay(mat, def);
+                }
 
                 await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
                 {
@@ -1881,12 +1897,16 @@ namespace VisionInspectionApp.UI.ViewModels
                 ImageSource_PdfImageInfo = detailNote;
 
                 ClearImageSourceCache(def.Name);
-                var rawMat = Cv2.ImRead(imagePath);
+                using var rawMat = Cv2.ImRead(imagePath);
                 if (rawMat != null && !rawMat.Empty())
                 {
                     SetImageSourceCache(def.Name, imagePath, rawMat);
-                    using var displayMat = PrepareDisplayImageForSharedContext(rawMat, def);
-                    _sharedImage.SetImage(displayMat);
+                    if (!IsMultiCameraJob ||
+                        string.Equals(ResolveOwningImageSourceForNode(SelectedNode)?.Name, def.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        using var displayMat = PrepareDisplayImageForSharedContext(rawMat, def);
+                        _sharedImage.SetImage(displayMat);
+                    }
                 }
 
                 RaiseToolPropertyPanelsChanged();

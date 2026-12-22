@@ -51,6 +51,12 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
                 catch { }
             }
+
+            if (IsMultiCameraJob)
+            {
+                var srcDef = _config?.ImageSources?.FirstOrDefault(s => string.Equals(s.Name, nodeName, StringComparison.OrdinalIgnoreCase));
+                UpdateMultiCameraTileFromMat(nodeName, mat, srcDef);
+            }
         }
 
         private void ClearImageSourceCache(string? nodeName)
@@ -67,7 +73,7 @@ namespace VisionInspectionApp.UI.ViewModels
             }
         }
 
-        private Mat? GetImageSourceCache(string? nodeName)
+        private Mat? GetImageSourceCache(string? nodeName, string? expectedSourcePath = null)
         {
             if (string.IsNullOrWhiteSpace(nodeName)) return null;
 
@@ -75,6 +81,11 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 if (_imageSourcePreviewCache.TryGetValue(nodeName, out var cached))
                 {
+                    if (expectedSourcePath is not null &&
+                        !string.Equals(cached.SourcePath, expectedSourcePath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return null;
+                    }
                     if (cached.Image is not null && !cached.Image.IsDisposed && !cached.Image.Empty())
                     {
                         try
@@ -492,6 +503,12 @@ namespace VisionInspectionApp.UI.ViewModels
 
             CommitFocusedBinding();
 
+            if (_config is not null && _config.IsMultiCameraJob)
+            {
+                StartMultiCameraContinuousFlow();
+                return;
+            }
+
             var imageSourceNode = Nodes.FirstOrDefault(n => string.Equals(n.Type, "ImageSource", StringComparison.OrdinalIgnoreCase));
             if (imageSourceNode is not null && _config is not null)
             {
@@ -679,12 +696,16 @@ namespace VisionInspectionApp.UI.ViewModels
         /// Trước đây việc đẩy nấc nằm trong UpdateResultSummary() — vốn là hàm render chạy 2 lần/lần kiểm tra
         /// => thanh 20 nấc bị nhảy 2 nấc mỗi lần Run Once.
         /// </summary>
-        private void PublishInspectionResult(InspectionResult? result, OpenCvSharp.Mat? currentFrame = null, string? sourceImageFilePath = null)
+        private void PublishInspectionResult(
+            InspectionResult? result,
+            OpenCvSharp.Mat? currentFrame = null,
+            string? sourceImageFilePath = null,
+            System.Collections.Generic.IReadOnlyDictionary<string, OpenCvSharp.Mat>? framesByCamera = null)
         {
             if (result is null) return;
 
             LogInspectionResultToHistory(result);
-            PushRecentPartInspectionResult(result, currentFrame, sourceImageFilePath);
+            PushRecentPartInspectionResult(result, currentFrame, sourceImageFilePath, framesByCamera);
         }
 
         /// <summary>
@@ -1746,6 +1767,19 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 if (frame != null && !frame.Empty())
                 {
+                    if (IsMultiCameraJob)
+                    {
+                        var camSrc = _config?.ImageSources?.FirstOrDefault(s => s != null && s.IsEnabled && s.SourceType == ImageSourceType.Camera);
+                        if (camSrc != null)
+                        {
+                            SetImageSourceCache(camSrc.Name, "camera", frame);
+                            if (string.Equals(ResolveOwningImageSourceForNode(SelectedNode)?.Name, camSrc.Name, StringComparison.OrdinalIgnoreCase))
+                            {
+                                SetSharedImageForDisplay(frame, camSrc);
+                            }
+                            return;
+                        }
+                    }
                     SetSharedImageForDisplay(frame);
                 }
             }
@@ -1855,6 +1889,12 @@ namespace VisionInspectionApp.UI.ViewModels
                 int? imageSourceMs = null;
                 string? imageSourceNodeRefName = null;
                 
+                if (_config is not null && _config.IsMultiCameraJob)
+                {
+                    await RunFlowMultiCameraAsync();
+                    return;
+                }
+
                 if (_config is not null && _config.ImageSources.Count > 0)
                 {
                     var imageSourceNode = Nodes.FirstOrDefault(n => string.Equals(n.Type, "ImageSource", StringComparison.OrdinalIgnoreCase));

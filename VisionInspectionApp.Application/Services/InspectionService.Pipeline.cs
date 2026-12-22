@@ -454,8 +454,11 @@ public partial class InspectionService
             {
                 var defaultSettings = config.Preprocess;
 
-                var toolNode = nodesById.Values.FirstOrDefault(n => string.Equals(n.Type, toolType, StringComparison.OrdinalIgnoreCase)
-                                                                    && (string.Equals(toolType, "Origin", StringComparison.OrdinalIgnoreCase) || string.Equals(n.RefName, toolRefName, StringComparison.OrdinalIgnoreCase)));
+                var toolNode = nodesById.Values.FirstOrDefault(n =>
+                    (string.Equals(n.Type, toolType, StringComparison.OrdinalIgnoreCase) ||
+                     (string.Equals(toolType, "Origin", StringComparison.OrdinalIgnoreCase) &&
+                      string.Equals(n.Type, "BranchOrigin", StringComparison.OrdinalIgnoreCase)))
+                    && (string.Equals(toolType, "Origin", StringComparison.OrdinalIgnoreCase) || string.Equals(n.RefName, toolRefName, StringComparison.OrdinalIgnoreCase)));
                 if (toolNode is null)
                 {
                     return (image, defaultSettings);
@@ -497,8 +500,11 @@ public partial class InspectionService
             {
                 var defaultSettings = config.Preprocess;
 
-                var toolNode = nodesById.Values.FirstOrDefault(n => string.Equals(n.Type, toolType, StringComparison.OrdinalIgnoreCase)
-                                                                    && (string.Equals(toolType, "Origin", StringComparison.OrdinalIgnoreCase) || string.Equals(n.RefName, toolRefName, StringComparison.OrdinalIgnoreCase)));
+                var toolNode = nodesById.Values.FirstOrDefault(n =>
+                    (string.Equals(n.Type, toolType, StringComparison.OrdinalIgnoreCase) ||
+                     (string.Equals(toolType, "Origin", StringComparison.OrdinalIgnoreCase) &&
+                      string.Equals(n.Type, "BranchOrigin", StringComparison.OrdinalIgnoreCase)))
+                    && (string.Equals(toolType, "Origin", StringComparison.OrdinalIgnoreCase) || string.Equals(n.RefName, toolRefName, StringComparison.OrdinalIgnoreCase)));
                 if (toolNode is null)
                 {
                     return (image, defaultSettings, _preprocessor);
@@ -592,7 +598,9 @@ public partial class InspectionService
             swOriginTempl.Stop();
             result.Timings.OriginTemplateLoadMs = (int)Math.Max(0, swOriginTempl.ElapsedMilliseconds);
 
-            var hasOriginNode = nodesById.Values.Any(n => string.Equals(n.Type, "Origin", StringComparison.OrdinalIgnoreCase));
+            var hasOriginNode = nodesById.Values.Any(n =>
+                string.Equals(n.Type, "Origin", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(n.Type, "BranchOrigin", StringComparison.OrdinalIgnoreCase));
             var hasOriginTemplate = config.Origin != null && !string.IsNullOrWhiteSpace(config.Origin.TemplateImageFile) && config.Origin.TemplateRoi.Width > 0 && config.Origin.TemplateRoi.Height > 0 && originTempl != null && !originTempl.Empty();
 
             Point2d originTeach;
@@ -672,6 +680,10 @@ public partial class InspectionService
                     originPass,
                     poseAngleDeg,
                     originMatch.FeaturePoints);
+                if (!string.IsNullOrWhiteSpace(result.Origin.Name))
+                {
+                    result.OriginsByName[result.Origin.Name] = result.Origin;
+                }
                 
                 System.Diagnostics.Debug.WriteLine($"[ORIGIN INSPECT] Tool='{config.Origin.Name ?? "Origin"}', Pass={originPass}, Score={originMatch.Score:F4} (Thr={config.Origin.MatchScoreThreshold:F4}) | Pos_px=({originMatch.Position.X:F2}, {originMatch.Position.Y:F2}), PoseAngle={poseAngleDeg:F2}°, MatchAngle={templateAngleDeg:F2}°");
                 if (config.PixelsPerMm > 0 && Math.Abs(config.PixelsPerMm - 1.0) > 1e-6)

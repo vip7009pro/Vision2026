@@ -436,6 +436,42 @@
                                 </Grid>
                             </StackPanel>
                         </Border>
+
+                        <!-- Card Cấu hình Xuất Kết Quả OK/NG Riêng Cho Từng Camera (Bit Bool & Số Nguyên Int16) -->
+                        <Border Style="{StaticResource IndustrialCardBorder}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,8">
+                                    <TextBlock Text="📷 Xuất Kết Quả OK / NG Riêng Cho Từng Camera (Bit &amp; Số Nguyên Int16)" FontWeight="Bold" FontSize="13" Foreground="#8B5CF6" VerticalAlignment="Center"/>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button Content="⚡ Tạo nhanh 2 Camera (CAM1 / CAM2)" Command="{Binding AddDefaultTwoCameraOutputsCommand}" Padding="10,4" Margin="0,0,6,0" FontWeight="SemiBold"/>
+                                        <Button Content="➕ Thêm Camera" Command="{Binding AddCameraPlcOutputCommand}" Padding="8,4" Margin="0,0,6,0"/>
+                                        <Button Content="🗑 Xóa dòng" Command="{Binding RemoveCameraPlcOutputCommand}" Padding="8,4"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <TextBlock Text="Cấu hình địa chỉ Bit (OK/NG) và thanh ghi Word Int16 (giá trị OK/NG/Idle) riêng cho từng camera. Khi chạy đa camera, hệ thống ghi kết quả Master và từng camera xong (Data-Before-Strobe) rồi mới dựng xung Done." FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+
+                                <DataGrid x:Name="DgPerCameraPlcOutputs"
+                                          ItemsSource="{Binding Handshake.CameraOutputs}"
+                                          SelectedItem="{Binding SelectedCameraPlcOutput, Mode=TwoWay}"
+                                          AutoGenerateColumns="False"
+                                          CanUserAddRows="False"
+                                          MinHeight="110"
+                                          MaxHeight="240"
+                                          Background="{DynamicResource InputBackgroundBrush}"
+                                          Foreground="{DynamicResource TextBrush}">
+                                    <DataGrid.Columns>
+                                        <DataGridCheckBoxColumn Header="Bật" Binding="{Binding IsEnabled, UpdateSourceTrigger=PropertyChanged}" Width="45"/>
+                                        <DataGridTextColumn Header="Camera (Tên / Slot)" Binding="{Binding CameraKey, UpdateSourceTrigger=PropertyChanged}" Width="140"/>
+                                        <DataGridTextColumn Header="Tag OK (Bit)" Binding="{Binding PassTagName, UpdateSourceTrigger=PropertyChanged}" Width="100"/>
+                                        <DataGridTextColumn Header="Tag NG (Bit)" Binding="{Binding NgTagName, UpdateSourceTrigger=PropertyChanged}" Width="100"/>
+                                        <DataGridTextColumn Header="Word (Int16)" Binding="{Binding ResultWordTagName, UpdateSourceTrigger=PropertyChanged}" Width="100"/>
+                                        <DataGridTextColumn Header="Giá Trị OK" Binding="{Binding PassNumericValue, UpdateSourceTrigger=PropertyChanged}" Width="80"/>
+                                        <DataGridTextColumn Header="Giá Trị NG" Binding="{Binding NgNumericValue, UpdateSourceTrigger=PropertyChanged}" Width="80"/>
+                                        <DataGridTextColumn Header="Giá Trị Idle" Binding="{Binding IdleNumericValue, UpdateSourceTrigger=PropertyChanged}" Width="85"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

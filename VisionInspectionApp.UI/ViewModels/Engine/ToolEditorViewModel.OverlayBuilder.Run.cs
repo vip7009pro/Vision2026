@@ -1368,19 +1368,20 @@ namespace VisionInspectionApp.UI.ViewModels
             var isCalibrated = _config is not null && _config.PixelsPerMm > 0 && Math.Abs(_config.PixelsPerMm - 1.0) > 1e-6;
             var unitStr = isCalibrated ? "mm" : "px";
 
-            if (string.Equals(node.Type, "Origin", StringComparison.OrdinalIgnoreCase))
+            if (IsOriginNodeType(node.Type))
             {
-                if (run.Origin is null)
+                var oriRes = run.GetOriginResult(node.RefName);
+                if (oriRes is null)
                 {
                     return;
                 }
     
-                var mr = run.Origin.MatchRect;
+                var mr = oriRes.MatchRect;
                 if (mr.Width > 0 && mr.Height > 0)
                 {
                     var cx = mr.X + mr.Width / 2.0;
                     var cy = mr.Y + mr.Height / 2.0;
-                    var angleDeg = run.Origin.AngleDeg;
+                    var angleDeg = oriRes.AngleDeg;
                     var a = angleDeg * Math.PI / 180.0;
                     var cos = Math.Cos(a);
                     var sin = Math.Sin(a);
@@ -1392,15 +1393,16 @@ namespace VisionInspectionApp.UI.ViewModels
                     var cp2 = new Point2d(cx + hx.X, cy + hx.Y);
                     var cp3 = new Point2d(cx - hy.X, cy - hy.Y);
                     var cp4 = new Point2d(cx + hy.X, cy + hy.Y);
-                    dst.Add(new OverlayLineItem { X1 = cp1.X, Y1 = cp1.Y, X2 = cp2.X, Y2 = cp2.Y, Stroke = run.Origin.Pass ? Brushes.Lime : Brushes.Red });
-                    dst.Add(new OverlayLineItem { X1 = cp3.X, Y1 = cp3.Y, X2 = cp4.X, Y2 = cp4.Y, Stroke = run.Origin.Pass ? Brushes.Lime : Brushes.Red });
+                    dst.Add(new OverlayLineItem { X1 = cp1.X, Y1 = cp1.Y, X2 = cp2.X, Y2 = cp2.Y, Stroke = oriRes.Pass ? Brushes.Lime : Brushes.Red });
+                    dst.Add(new OverlayLineItem { X1 = cp3.X, Y1 = cp3.Y, X2 = cp4.X, Y2 = cp4.Y, Stroke = oriRes.Pass ? Brushes.Lime : Brushes.Red });
                 }
     
-                dst.Add(new OverlayPointItem { X = mr.Width > 0 && mr.Height > 0 ? mr.X + mr.Width / 2.0 : run.Origin.Position.X, Y = mr.Width > 0 && mr.Height > 0 ? mr.Y + mr.Height / 2.0 : run.Origin.Position.Y, Stroke = run.Origin.Pass ? Brushes.Lime : Brushes.Red, Label = $"Origin: {run.Origin.Score:0.00}" });
-                if (run.Origin.FeaturePoints != null && run.Origin.Pass)
+                var oriLabelName = string.IsNullOrWhiteSpace(oriRes.Name) ? "Origin" : oriRes.Name;
+                dst.Add(new OverlayPointItem { X = mr.Width > 0 && mr.Height > 0 ? mr.X + mr.Width / 2.0 : oriRes.Position.X, Y = mr.Width > 0 && mr.Height > 0 ? mr.Y + mr.Height / 2.0 : oriRes.Position.Y, Stroke = oriRes.Pass ? Brushes.Lime : Brushes.Red, Label = $"{oriLabelName}: {oriRes.Score:0.00}" });
+                if (oriRes.FeaturePoints != null && oriRes.Pass)
                 {
                     var ptBrush = Brushes.LawnGreen;
-                    foreach (var fp in run.Origin.FeaturePoints)
+                    foreach (var fp in oriRes.FeaturePoints)
                     {
                         dst.Add(new OverlayPointItem { X = fp.X, Y = fp.Y, Radius = 1.0, Stroke = ptBrush, StrokeThickness = 1.0, Label = string.Empty });
                     }

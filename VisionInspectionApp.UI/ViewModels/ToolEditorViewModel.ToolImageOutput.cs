@@ -86,6 +86,8 @@ namespace VisionInspectionApp.UI.ViewModels
                     }
 
                     SyncEdgesToConfig();
+                    RefreshGraphBranchMetadata();
+                    OnPropertyChanged(nameof(ImageOutput_ResolvedFolderPreview));
                     RefreshPreviews();
                 }
 
@@ -135,7 +137,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 var ctx = session is not null
                     ? new ImageOutputSessionContext(session.SessionCode, session.StartTime, session.ProductName)
                     : new ImageOutputSessionContext($"SES-{DateTime.Now:yyyyMMdd-HHmmss}", DateTime.Now, GetEffectiveProductName());
-                return ImageOutputPathHelper.ResolveOutputDirectory(def, _config, ctx, DateTime.Now);
+                var camName = IsMultiCameraJob ? ResolveOwningImageSourceForNode(SelectedNode)?.Name : null;
+                return ImageOutputPathHelper.ResolveOutputDirectory(def, _config, ctx, DateTime.Now, camName);
             }
         }
 
