@@ -818,6 +818,12 @@
                                     <TextBox Text="{Binding Ocr_MaxCharArea, UpdateSourceTrigger=PropertyChanged}" Width="60" ToolTip="Max Area" />
                                 </StackPanel>
 
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,4">
+                                    <TextBlock Text="Khoảng cách từ:" Width="85" VerticalAlignment="Center" ToolTip="0 = Tự động nhận diện khoảng trắng giữa các từ (khuyên dùng). Giá trị > 0 sẽ dùng ngưỡng pixel cố định." Foreground="{DynamicResource TextBrush}" />
+                                    <TextBox Text="{Binding Ocr_CharSpacingThreshold, UpdateSourceTrigger=PropertyChanged}" Width="60" ToolTip="0 = Tự động" />
+                                    <TextBlock Text="(0 = Tự động)" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="10" Opacity="0.75" Foreground="{DynamicResource TextBrush}" />
+                                </StackPanel>
+
                                 <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,6,0,6" />
 
                                 <Border Background="{DynamicResource BorderBrush}" Padding="4,2" Margin="0,4,0,4">
@@ -834,17 +840,37 @@
                                 <Border Background="{DynamicResource BorderBrush}" Padding="4,2" Margin="0,4,0,4">
                                     <TextBlock Text="Cấu hình Model AI (ONNX)" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" />
                                 </Border>
+                                <TextBlock Text="{Binding Ocr_ActiveModelStatusText}" FontSize="11" FontWeight="SemiBold" Foreground="#00E676" TextWrapping="Wrap" Margin="0,2,0,4" />
+                                <Grid Margin="0,2,0,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox Grid.Column="0"
+                                              ItemsSource="{Binding OcrModelPresets}"
+                                              SelectedItem="{Binding SelectedOcrModelPreset, Mode=TwoWay}"
+                                              DisplayMemberPath="DisplayName"
+                                              ToolTip="{Binding SelectedOcrModelPreset.Description}"
+                                              VerticalContentAlignment="Center" />
+                                    <Button Grid.Column="1"
+                                            Content="⬇ Tải Model AI"
+                                            Command="{Binding DownloadOcrModelPresetCommand}"
+                                            IsEnabled="{Binding Ocr_CanDownloadModel}"
+                                            Padding="8,2" Margin="4,0,0,0" FontWeight="SemiBold"
+                                            ToolTip="Tải model AI ONNX chuẩn (PP-OCRv5 / v4) về thư mục models/ocr/ và tự động kích hoạt." />
+                                </Grid>
+                                <TextBlock Text="{Binding Ocr_ModelDownloadStatus}" FontSize="10" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" Margin="0,0,0,3" />
                                 <Grid Margin="0,2,0,2">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBox Grid.Column="0" Text="{Binding Ocr_OnnxModelPath, UpdateSourceTrigger=PropertyChanged}" ToolTip="Đường dẫn file .onnx (nếu trống sẽ dùng mặc định models/ocr/crnn_rec.onnx hoặc fallback)" VerticalContentAlignment="Center" />
+                                    <TextBox Grid.Column="0" Text="{Binding Ocr_OnnxModelPath, UpdateSourceTrigger=PropertyChanged}" ToolTip="Đường dẫn file .onnx (để trống sẽ tự động chọn model tốt nhất trong models/ocr/)" VerticalContentAlignment="Center" />
                                     <Button Grid.Column="1" Content="Duyệt..." Command="{Binding BrowseOcrModelCommand}" Width="60" Margin="4,0,0,0" ToolTip="Chọn file ONNX trên máy tính" />
                                     <Button Grid.Column="2" Content="Mở thư mục" Command="{Binding OpenOcrModelFolderCommand}" Padding="6,2" Margin="3,0,0,0" ToolTip="Mở thư mục chứa Model (models/ocr/)" />
                                 </Grid>
-                                <TextBlock Text="Hỗ trợ model Text Recognition (.onnx). Bấm 'Mở thư mục' để dán file vào models/ocr/" Foreground="{DynamicResource TextBrush}" Opacity="0.75" FontSize="10" TextWrapping="Wrap" Margin="0,2,0,6" />
+                                <TextBlock Text="Khuyên dùng: PP-OCRv5 English Mobile (~7.8 MB, đã tích hợp sẵn từ điển). Để trống đường dẫn để tự động nạp model tốt nhất trong models/ocr/." Foreground="{DynamicResource TextBrush}" Opacity="0.75" FontSize="10" TextWrapping="Wrap" Margin="0,2,0,6" />
 
                                 <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,4,0,4" />
 

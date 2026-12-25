@@ -338,6 +338,12 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && args[0].Equals("ocr", StringComparison.OrdinalIgnoreCase))
+        {
+            OcrDetectorTests.RunTests();
+            return;
+        }
+
         HikApiTest.PrintApi();
         CameraTest.TestCameraParametersJobSerialization();
         CameraTest.TestNativeMatPoolAndMetadata();

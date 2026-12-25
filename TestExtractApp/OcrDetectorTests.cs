@@ -1,11 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
 using System.IO;
+using System.Linq;
 using OpenCvSharp;
 using VisionInspectionApp.Application;
 using VisionInspectionApp.Models;
 using VisionInspectionApp.VisionEngine;
+using Point = OpenCvSharp.Point;
+using Size = OpenCvSharp.Size;
 
 namespace TestExtractApp;
 
@@ -33,8 +40,273 @@ public static class OcrDetectorTests
         TestUserCaseLineModeDarkBackground();
         TestCharacterFontTrainingMvs();
         TestLineSourceTeachingAndWrongModelFallback();
+        TestNonAiTrueTypeIndustrialFonts();
+        TestRealPpOcrV5OnnxInference();
+        TestHybridAutoMode();
+        TestOcrModelCatalogAndGuards();
 
         Console.WriteLine("=== [PASSED] All Industrial OCR Tool Tests Completed Successfully! ===");
+    }
+
+    private static Mat RenderTrueTypeTextMat(string text, string fontFamily, float fontSizePx, bool darkBg, int width = 560, int height = 100, int yOffset = 22, bool bold = false)
+    {
+        var style = bold ? FontStyle.Bold : FontStyle.Regular;
+        using var bmp = new Bitmap(width, height, PixelFormat.Format24bppRgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(darkBg ? Color.FromArgb(40, 42, 46) : Color.White);
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using var font = new Font(fontFamily, fontSizePx, style, GraphicsUnit.Pixel);
+            using var brush = new SolidBrush(darkBg ? Color.FromArgb(230, 232, 236) : Color.FromArgb(20, 20, 20));
+            g.DrawString(text, font, brush, new PointF(24, yOffset));
+        }
+
+        var rect = new Rectangle(0, 0, width, height);
+        var data = bmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+        try
+        {
+            var mat = new Mat(height, width, MatType.CV_8UC3);
+            for (int y = 0; y < height; y++)
+            {
+                unsafe
+                {
+                    byte* src = (byte*)IntPtr.Add(data.Scan0, y * data.Stride);
+                    byte* dst = (byte*)mat.Ptr(y);
+                    Buffer.MemoryCopy(src, dst, width * 3, width * 3);
+                }
+            }
+            return mat;
+        }
+        finally
+        {
+            bmp.UnlockBits(data);
+        }
+    }
+
+    private static void TestNonAiTrueTypeIndustrialFonts()
+    {
+        Console.WriteLine("--> Test 9: Non-AI TrueType Industrial Fonts (Arial / Consolas / Segoe UI)");
+
+        var cases = new (string Text, string Font, bool DarkBg, bool Bold)[]
+        {
+            ("SN-2026-0489", "Arial", false, false),
+            ("LOT 88B1", "Consolas", false, true),
+            ("Line Mode", "Segoe UI", true, false)
+        };
+
+        int passed = 0;
+        foreach (var c in cases)
+        {
+            using var img = RenderTrueTypeTextMat(c.Text, c.Font, 40f, c.DarkBg, width: 520, height: 96, yOffset: 20, bold: c.Bold);
+            var def = new OcrDefinition
+            {
+                Name = $"OCR_TT_{c.Font}",
+                SearchRoi = new Roi { X = 4, Y = 4, Width = 512, Height = 88 },
+                EngineMode = OcrEngineMode.HeuristicFast,
+                MatchingMode = OcrMatchingMode.AnyText,
+                BinarizeMethod = OcrBinarizeMethod.Otsu,
+                EnableDotMatrixConnector = false,
+                CharSpacingThreshold = 0,
+                MinConfidence = 0.35
+            };
+
+            var sw = Stopwatch.StartNew();
+            var res = OcrDetector.Detect(img, def);
+            sw.Stop();
+            Console.WriteLine($"    [Non-AI {c.Font}{(c.DarkBg ? " Dark" : "")}]: Expected='{c.Text}', Got='{res.RecognizedText}', Conf={res.Confidence:P1}, {sw.ElapsedMilliseconds}ms");
+
+            // Compute char accuracy (case-insensitive ignoring spaces)
+            string expNorm = c.Text.Replace(" ", "").ToUpperInvariant();
+            string gotNorm = res.RecognizedText.Replace(" ", "").ToUpperInvariant();
+            int matchLen = Math.Min(expNorm.Length, gotNorm.Length);
+            int matches = 0;
+            for (int i = 0; i < matchLen; i++)
+                if (expNorm[i] == gotNorm[i]) matches++;
+            double acc = expNorm.Length > 0 ? (double)matches / expNorm.Length : 0.0;
+
+            if (res.Found && acc >= 0.70) passed++;
+        }
+
+        if (passed < 2)
+            throw new Exception($"Non-AI TrueType fonts expected >= 2/3 high-accuracy reads, got {passed}/3!");
+    }
+
+    private static void TestRealPpOcrV5OnnxInference()
+    {
+        Console.WriteLine("--> Test 10: Real PP-OCRv5 ONNX Inference (en_PP-OCRv5_rec_mobile.onnx)");
+
+        string? resolved = OcrModelCatalog.ResolveModelPath(null, out _);
+        if (string.IsNullOrEmpty(resolved) || !File.Exists(resolved))
+            throw new Exception($"Không tìm thấy model en_PP-OCRv5_rec_mobile.onnx! (BaseDir={AppDomain.CurrentDomain.BaseDirectory})");
+
+        Console.WriteLine($"    Using model: {resolved} ({new FileInfo(resolved).Length / (1024.0 * 1024.0):F2} MB)");
+
+        // 10a. Chữ công nghiệp in đậm & thường
+        string[] singleLineCases =
+        {
+            "SN-2026-0489",
+            "DATE 2026/12/25",
+            "Line Source"
+        };
+
+        for (int i = 0; i < singleLineCases.Length; i++)
+        {
+            string expected = singleLineCases[i];
+            bool darkBg = i == 2;
+            using var img = RenderTrueTypeTextMat(expected, i == 0 ? "Arial" : (i == 1 ? "Consolas" : "Segoe UI"), 38f, darkBg, width: 560, height: 96, yOffset: 22, bold: i == 0);
+            var def = new OcrDefinition
+            {
+                Name = $"OCR_AI_{i}",
+                SearchRoi = new Roi { X = 10, Y = 8, Width = 540, Height = 80 },
+                EngineMode = OcrEngineMode.DeepLearningOnnx,
+                MatchingMode = OcrMatchingMode.ExactMatch,
+                ExpectedText = expected,
+                MinConfidence = 0.80,
+                OnnxModelPath = "" // Auto-discover best model
+            };
+
+            var sw = Stopwatch.StartNew();
+            var res = OcrDetector.Detect(img, def);
+            sw.Stop();
+            Console.WriteLine($"    [AI Single {(darkBg ? "Dark" : "Light")}]: Expected='{expected}', Got='{res.RecognizedText}', Conf={res.Confidence:P1}, Pass={res.Pass}, {sw.ElapsedMilliseconds}ms, Msg='{res.Message}'");
+
+            if (!res.Pass || !string.Equals(res.RecognizedText, expected, StringComparison.OrdinalIgnoreCase))
+                throw new Exception($"AI PP-OCRv5 đọc sai '{expected}' -> '{res.RecognizedText}' (Pass={res.Pass}, Conf={res.Confidence:P1}, Msg='{res.Message}')");
+
+            if (res.Confidence <= 0.80 || res.Confidence > 1.0)
+                throw new Exception($"AI Confidence ngoài khoảng (0.80, 1.0]: {res.Confidence}");
+
+            foreach (var b in res.BoundingBoxes)
+            {
+                if (b.X < 0 || b.Y < 0 || b.X > img.Width || b.Y > img.Height)
+                    throw new Exception($"BoundingBox vượt biên ảnh: {b}");
+            }
+        }
+
+        // 10b. ROI rộng dư lề trên/dưới
+        using (var wideImg = RenderTrueTypeTextMat("LOT-9988", "Arial", 32f, false, width: 520, height: 220, yOffset: 90, bold: true))
+        {
+            var wideDef = new OcrDefinition
+            {
+                Name = "OCR_AI_WidePad",
+                SearchRoi = new Roi { X = 10, Y = 10, Width = 500, Height = 200 },
+                EngineMode = OcrEngineMode.DeepLearningOnnx,
+                MatchingMode = OcrMatchingMode.ExactMatch,
+                ExpectedText = "LOT-9988",
+                MinConfidence = 0.80
+            };
+            var res = OcrDetector.Detect(wideImg, wideDef);
+            Console.WriteLine($"    [AI WidePad]: Expected='LOT-9988', Got='{res.RecognizedText}', Conf={res.Confidence:P1}, Pass={res.Pass}");
+            if (!res.Pass)
+                throw new Exception($"AI WidePad failed: got '{res.RecognizedText}' ({res.Message})");
+        }
+
+        // 10c. Multi-line ROI (2 dòng)
+        using (var multiImg = new Mat(180, 420, MatType.CV_8UC3, Scalar.All(255)))
+        {
+            using var line1 = RenderTrueTypeTextMat("LOT 2026", "Arial", 34f, false, width: 420, height: 80, yOffset: 18, bold: true);
+            using var line2 = RenderTrueTypeTextMat("REV A1", "Arial", 34f, false, width: 420, height: 80, yOffset: 18, bold: true);
+            line1.CopyTo(new Mat(multiImg, new Rect(0, 0, 420, 80)));
+            line2.CopyTo(new Mat(multiImg, new Rect(0, 90, 420, 80)));
+
+            var multiDef = new OcrDefinition
+            {
+                Name = "OCR_AI_MultiLine",
+                SearchRoi = new Roi { X = 8, Y = 4, Width = 404, Height = 170 },
+                EngineMode = OcrEngineMode.DeepLearningOnnx,
+                MatchingMode = OcrMatchingMode.Contains,
+                ExpectedText = "LOT 2026",
+                MinConfidence = 0.75
+            };
+            var res = OcrDetector.Detect(multiImg, multiDef);
+            Console.WriteLine($"    [AI MultiLine]: Got='{res.RecognizedText}', Conf={res.Confidence:P1}, Pass={res.Pass}, Boxes={string.Join(",", res.Characters.Select(c => $"'{c.Character}'@{c.BoundingBox.Y}x{c.BoundingBox.Height}"))}");
+            if (!res.RecognizedText.Contains("LOT 2026", StringComparison.OrdinalIgnoreCase) ||
+                !res.RecognizedText.Contains("REV A1", StringComparison.OrdinalIgnoreCase))
+                throw new Exception($"AI MultiLine failed: got '{res.RecognizedText}'");
+        }
+
+        // 10d. Numeric whitelist
+        using (var numImg = RenderTrueTypeTextMat("20261225", "Arial", 38f, false, width: 380, height: 90, yOffset: 20, bold: true))
+        {
+            var numDef = new OcrDefinition
+            {
+                Name = "OCR_AI_DigitsOnly",
+                SearchRoi = new Roi { X = 6, Y = 6, Width = 368, Height = 78 },
+                EngineMode = OcrEngineMode.DeepLearningOnnx,
+                MatchingMode = OcrMatchingMode.ExactMatch,
+                ExpectedText = "20261225",
+                CharWhitelist = "0123456789",
+                MinConfidence = 0.85
+            };
+            var res = OcrDetector.Detect(numImg, numDef);
+            Console.WriteLine($"    [AI DigitsOnly]: Expected='20261225', Got='{res.RecognizedText}', Conf={res.Confidence:P1}, Pass={res.Pass}");
+            if (!res.Pass)
+                throw new Exception($"AI DigitsOnly failed: got '{res.RecognizedText}' ({res.Message})");
+        }
+    }
+
+    private static void TestHybridAutoMode()
+    {
+        Console.WriteLine("--> Test 11: HybridAuto Mode (AI Primary + Safe Fallback)");
+
+        using var img = RenderTrueTypeTextMat("DATE 2026", "Arial", 38f, false, width: 420, height: 92, yOffset: 20, bold: true);
+        var defOk = new OcrDefinition
+        {
+            Name = "OCR_Hybrid_AI",
+            SearchRoi = new Roi { X = 6, Y = 6, Width = 408, Height = 80 },
+            EngineMode = OcrEngineMode.HybridAuto,
+            MatchingMode = OcrMatchingMode.ExactMatch,
+            ExpectedText = "DATE 2026",
+            MinConfidence = 0.80
+        };
+        var resOk = OcrDetector.Detect(img, defOk);
+        Console.WriteLine($"    [Hybrid AI Ready]: Text='{resOk.RecognizedText}', Conf={resOk.Confidence:P1}, Pass={resOk.Pass}");
+        if (!resOk.Pass)
+            throw new Exception($"HybridAuto with AI ready failed: '{resOk.RecognizedText}' ({resOk.Message})");
+
+        var defMissing = new OcrDefinition
+        {
+            Name = "OCR_Hybrid_Missing",
+            SearchRoi = new Roi { X = 6, Y = 6, Width = 408, Height = 80 },
+            EngineMode = OcrEngineMode.HybridAuto,
+            OnnxModelPath = "missing_hybrid_model_xyz.onnx",
+            MatchingMode = OcrMatchingMode.AnyText,
+            MinConfidence = 0.25
+        };
+        var resFallback = OcrDetector.Detect(img, defMissing);
+        Console.WriteLine($"    [Hybrid Missing Fallback]: Found={resFallback.Found}, Text='{resFallback.RecognizedText}', Msg='{resFallback.Message}'");
+        if (!resFallback.Found)
+            throw new Exception("HybridAuto must fallback cleanly to Non-AI when model path is missing!");
+    }
+
+    private static void TestOcrModelCatalogAndGuards()
+    {
+        Console.WriteLine("--> Test 12: OcrModelCatalog Presets, Resolution & Non-Rec Guards");
+
+        if (OcrModelCatalog.Presets.Count < 4)
+            throw new Exception($"Expected >= 4 OCR presets, got {OcrModelCatalog.Presets.Count}");
+
+        string? resolved = OcrModelCatalog.ResolveModelPath("", out bool explicitMissing);
+        if (explicitMissing || string.IsNullOrEmpty(resolved) || !resolved.EndsWith("en_PP-OCRv5_rec_mobile.onnx", StringComparison.OrdinalIgnoreCase))
+            throw new Exception($"ResolveModelPath('') expected en_PP-OCRv5_rec_mobile.onnx, got '{resolved}' (explicitMissing={explicitMissing})");
+
+        string? missingResolved = OcrModelCatalog.ResolveModelPath("does_not_exist_12345.onnx", out bool isMissing);
+        if (missingResolved != null || !isMissing)
+            throw new Exception("ResolveModelPath with missing explicit path must return null and wasExplicitAndMissing=true!");
+
+        if (!OcrModelCatalog.IsUnsupportedNonRecFileName("PP-LCNet_x1_0_doc_ori_infer.onnx") ||
+            !OcrModelCatalog.IsUnsupportedNonRecFileName("ch_PP-OCRv4_det_infer.onnx") ||
+            !OcrModelCatalog.IsUnsupportedNonRecFileName("ch_ppocr_mobile_v2.0_cls_infer.onnx") ||
+            OcrModelCatalog.IsUnsupportedNonRecFileName("en_PP-OCRv5_rec_mobile.onnx"))
+        {
+            throw new Exception("IsUnsupportedNonRecFileName guard failed!");
+        }
+
+        string status = OcrModelCatalog.DescribeActiveModelStatus("");
+        Console.WriteLine($"    [Catalog Status]: {status}");
+        if (!status.Contains("en_PP-OCRv5_rec_mobile.onnx", StringComparison.OrdinalIgnoreCase))
+            throw new Exception($"Unexpected status text: {status}");
     }
 
     private static void TestLineSourceTeachingAndWrongModelFallback()

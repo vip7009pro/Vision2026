@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Win32;
 using VisionInspectionApp.Models;
+using VisionInspectionApp.VisionEngine;
 
 namespace VisionInspectionApp.UI.ViewModels;
 
@@ -46,7 +48,7 @@ public sealed partial class ToolEditorViewModel : ObservableObject
 
     public OcrEngineMode Ocr_EngineMode
     {
-        get => SelectedOcrDef()?.EngineMode ?? OcrEngineMode.HeuristicFast;
+        get => SelectedOcrDef()?.EngineMode ?? OcrEngineMode.HybridAuto;
         set
         {
             var d = SelectedOcrDef();
@@ -219,12 +221,13 @@ public sealed partial class ToolEditorViewModel : ObservableObject
 
     public int Ocr_CharSpacingThreshold
     {
-        get => SelectedOcrDef()?.CharSpacingThreshold ?? 15;
+        get => SelectedOcrDef()?.CharSpacingThreshold ?? 0;
         set
         {
             var d = SelectedOcrDef();
-            if (d is null || d.CharSpacingThreshold == value) return;
-            d.CharSpacingThreshold = Math.Max(1, value);
+            int clamped = Math.Max(0, value);
+            if (d is null || d.CharSpacingThreshold == clamped) return;
+            d.CharSpacingThreshold = clamped;
             RefreshPreviews();
             OnPropertyChanged();
             RequestAutoSave();
@@ -241,7 +244,84 @@ public sealed partial class ToolEditorViewModel : ObservableObject
             d.OnnxModelPath = value ?? string.Empty;
             RefreshPreviews();
             OnPropertyChanged();
+            OnPropertyChanged(nameof(Ocr_ActiveModelStatusText));
             RequestAutoSave();
+        }
+    }
+
+    public IReadOnlyList<OcrModelPreset> OcrModelPresets => OcrModelCatalog.Presets;
+
+    private OcrModelPreset? _selectedOcrModelPreset = OcrModelCatalog.Presets.FirstOrDefault(p => p.IsRecommended) ?? OcrModelCatalog.Presets.FirstOrDefault();
+    public OcrModelPreset? SelectedOcrModelPreset
+    {
+        get => _selectedOcrModelPreset;
+        set => SetProperty(ref _selectedOcrModelPreset, value);
+    }
+
+    private bool _ocrIsDownloadingModel;
+    public bool Ocr_IsDownloadingModel
+    {
+        get => _ocrIsDownloadingModel;
+        private set
+        {
+            if (SetProperty(ref _ocrIsDownloadingModel, value))
+            {
+                OnPropertyChanged(nameof(Ocr_CanDownloadModel));
+            }
+        }
+    }
+
+    public bool Ocr_CanDownloadModel => !Ocr_IsDownloadingModel;
+
+    private string _ocrModelDownloadStatus = string.Empty;
+    public string Ocr_ModelDownloadStatus
+    {
+        get => _ocrModelDownloadStatus;
+        private set => SetProperty(ref _ocrModelDownloadStatus, value);
+    }
+
+    public string Ocr_ActiveModelStatusText => OcrModelCatalog.DescribeActiveModelStatus(SelectedOcrDef()?.OnnxModelPath);
+
+    private ICommand? _downloadOcrModelPresetCommand;
+    public ICommand DownloadOcrModelPresetCommand => _downloadOcrModelPresetCommand ??= new AsyncRelayCommand(DownloadSelectedOcrModelAsync);
+
+    private async Task DownloadSelectedOcrModelAsync()
+    {
+        if (Ocr_IsDownloadingModel) return;
+        var preset = SelectedOcrModelPreset ?? OcrModelCatalog.Presets.FirstOrDefault();
+        if (preset == null) return;
+
+        Ocr_IsDownloadingModel = true;
+        Ocr_ModelDownloadStatus = $"Bắt đầu tải {preset.FileName}...";
+        try
+        {
+            var progress = new Progress<string>(msg => Ocr_ModelDownloadStatus = msg);
+            string savedPath = await OcrModelCatalog.DownloadModelAsync(preset, progress: progress);
+
+            var d = SelectedOcrDef();
+            if (d != null)
+            {
+                d.OnnxModelPath = Path.Combine("models", "ocr", Path.GetFileName(savedPath));
+                if (d.EngineMode == OcrEngineMode.HeuristicFast)
+                {
+                    d.EngineMode = OcrEngineMode.HybridAuto;
+                    OnPropertyChanged(nameof(Ocr_EngineMode));
+                }
+                OnPropertyChanged(nameof(Ocr_OnnxModelPath));
+                RequestAutoSave();
+                RefreshPreviews();
+            }
+
+            OnPropertyChanged(nameof(Ocr_ActiveModelStatusText));
+            Ocr_ModelDownloadStatus = $"✅ Đã tải xong: {Path.GetFileName(savedPath)}";
+        }
+        catch (Exception ex)
+        {
+            Ocr_ModelDownloadStatus = $"❌ Lỗi tải model: {ex.Message}";
+        }
+        finally
+        {
+            Ocr_IsDownloadingModel = false;
         }
     }
 
@@ -306,7 +386,7 @@ public sealed partial class ToolEditorViewModel : ObservableObject
             return;
         }
 
-        using var snap = GetCurrentWorkingImageSnapshot();
+        using var snap = GetWorkingImageSnapshotForNode(SelectedNode);
         if (snap.Empty())
         {
             System.Windows.MessageBox.Show("Không có ảnh làm việc để học ký tự.", "Thông báo", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
@@ -424,6 +504,7 @@ public sealed partial class ToolEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(Ocr_MaxCharArea));
         OnPropertyChanged(nameof(Ocr_CharSpacingThreshold));
         OnPropertyChanged(nameof(Ocr_OnnxModelPath));
+        OnPropertyChanged(nameof(Ocr_ActiveModelStatusText));
         OnPropertyChanged(nameof(Ocr_TrainedCharactersSummary));
         OnPropertyChanged(nameof(Ocr_LastRunMessage));
         OnPropertyChanged(nameof(Ocr_LastRunConfidence));

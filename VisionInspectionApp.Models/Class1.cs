@@ -852,7 +852,7 @@ public sealed class OcrDefinition
         set => InvertImage = value;
     }
 
-    public bool EnableDotMatrixConnector { get; set; } = true;
+    public bool EnableDotMatrixConnector { get; set; } = false;
 
     public int DotMatrixKernelSize { get; set; } = 3;
 
@@ -860,7 +860,7 @@ public sealed class OcrDefinition
 
     public int MaxCharArea { get; set; } = 50000;
 
-    public int CharSpacingThreshold { get; set; } = 15;
+    public int CharSpacingThreshold { get; set; } = 0;
 
     public string OnnxModelPath { get; set; } = string.Empty;
 

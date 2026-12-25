@@ -2929,16 +2929,16 @@ namespace VisionInspectionApp.UI.ViewModels
                     {
                         Name = node.RefName,
                         SearchRoi = DefaultRoi(),
-                        EngineMode = OcrEngineMode.HeuristicFast,
+                        EngineMode = OcrEngineMode.HybridAuto,
                         MatchingMode = OcrMatchingMode.AnyText,
-                        BinarizeMethod = OcrBinarizeMethod.Sauvola,
+                        BinarizeMethod = OcrBinarizeMethod.Otsu,
                         MinConfidence = 0.5,
                         EnableDotMatrixConnector = false,
                         DotMatrixKernelSize = 3,
                         InvertPolarity = false,
                         MinCharArea = 20,
                         MaxCharArea = 50000,
-                        CharSpacingThreshold = 15
+                        CharSpacingThreshold = 0
                     };
                     _config.Ocrs.Add(def);
                 }
