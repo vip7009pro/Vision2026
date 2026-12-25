@@ -45,8 +45,9 @@ public static class MultiCameraApproach1Tests
         Test_14_ImageSource_And_ImageOutput_IsolatedPreview_Overlays_And_SavedOutput();
         Test_15_MultiCamera_GridZoomPanOverlay_And_20SlotPreview_SingleAndContinuous();
         Test_16_PerCameraPlc_CameraKeyAliasMatching_Camera1ToImageSource1_WritesOkNgNotIdle();
+        Test_17_ContinuousSummary_ProcessedImageCount_UIThreadNotify_And_1x2VerticalLayout();
 
-        Console.WriteLine("✅ ALL MULTI-CAMERA APPROACH 1 TESTS PASSED (16/16)!");
+        Console.WriteLine("✅ ALL MULTI-CAMERA APPROACH 1 TESTS PASSED (17/17)!");
         Console.WriteLine("=================================================================\n");
     }
 
@@ -1272,8 +1273,8 @@ public static class MultiCameraApproach1Tests
                     vm.IsRunningFolderFlow = true;
                     vm.SelectRecentPartSlotCommand.Execute("0");
                     vm.SetRecentSlotPreviewLayoutCommand.Execute("Grid1x2");
-                    Assert(!vm.IsRecentSlotSinglePreviewLayout && vm.RecentSlotPreviewGridColumns == 2,
-                        "20-slot Grid1x2 must switch out of single layout with 2 columns");
+                    Assert(!vm.IsRecentSlotSinglePreviewLayout && vm.RecentSlotPreviewGridColumns == 1,
+                        "20-slot Grid1x2 must switch out of single layout with 1 column (vertical stack: Cam 1 top, Cam 2 bottom)");
                     Assert(vm.RecentSlotMultiCameraTiles.Count == 2 && vm.RecentSlotMultiCameraTiles.All(t => t.PreviewBitmap != null && t.OverlayItems.Count > 0),
                         "20-slot Grid1x2 tiles must have both image and overlays");
 
@@ -1468,6 +1469,115 @@ public static class MultiCameraApproach1Tests
         int idx = writes.FindIndex(w => string.Equals(w.Tag, tag, StringComparison.OrdinalIgnoreCase) && Equals(w.Value, expected));
         Assert(idx >= 0, $"{label}: expected {tag}={expected} to be written");
         Assert(idx < beforeIndex, $"{label}: expected {tag}={expected} (idx={idx}) BEFORE Done M103 (idx={beforeIndex})");
+    }
+
+    private static void Test_17_ContinuousSummary_ProcessedImageCount_UIThreadNotify_And_1x2VerticalLayout()
+    {
+        Console.Write("--- [17/17] Continuous summary ProcessedImageCount UI-thread notify & 1x2 vertical stack layout... ");
+        Exception? staEx = null;
+        var sta = new Thread(() =>
+        {
+            try
+            {
+                var vm = new VisionInspectionApp.UI.ViewModels.ToolEditorViewModel();
+
+                // 1) Verify 1x2 layout stacks vertically (1 column x 2 rows) on BOTH Main Preview and 20-Slot Preview
+                vm.SetPreviewLayoutCommand.Execute("Single");
+                Assert(vm.PreviewGridColumns == 1, $"Main Single expected 1 col, got {vm.PreviewGridColumns}");
+                vm.SetPreviewLayoutCommand.Execute("Grid1x2");
+                Assert(vm.PreviewGridColumns == 1, $"Main Grid1x2 expected 1 col (vertical stack), got {vm.PreviewGridColumns}");
+                vm.SetPreviewLayoutCommand.Execute("Grid2x2");
+                Assert(vm.PreviewGridColumns == 2, $"Main Grid2x2 expected 2 cols, got {vm.PreviewGridColumns}");
+
+                vm.SetRecentSlotPreviewLayoutCommand.Execute("Single");
+                Assert(vm.RecentSlotPreviewGridColumns == 1, $"20-slot Single expected 1 col, got {vm.RecentSlotPreviewGridColumns}");
+                vm.SetRecentSlotPreviewLayoutCommand.Execute("Grid1x2");
+                Assert(vm.RecentSlotPreviewGridColumns == 1, $"20-slot Grid1x2 expected 1 col (vertical stack), got {vm.RecentSlotPreviewGridColumns}");
+                vm.SetRecentSlotPreviewLayoutCommand.Execute("Grid2x2");
+                Assert(vm.RecentSlotPreviewGridColumns == 2, $"20-slot Grid2x2 expected 2 cols, got {vm.RecentSlotPreviewGridColumns}");
+
+                // 2) Verify RecordContinuousPartCompleted never prematurely stamps _lastNotifiedProcessedImageCount
+                //    before UpdateContinuousStats/SyncContinuousSummaryMetrics raises PropertyChanged on the UI thread.
+                int uiThreadId = Environment.CurrentManagedThreadId;
+                int processedNotifyCount = 0;
+                int lastNotifiedVal = -1;
+                var notifyThreadIds = new List<int>();
+                vm.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(vm.ProcessedImageCount))
+                    {
+                        Interlocked.Increment(ref processedNotifyCount);
+                        Volatile.Write(ref lastNotifiedVal, vm.ProcessedImageCount);
+                        lock (notifyThreadIds) notifyThreadIds.Add(Environment.CurrentManagedThreadId);
+                    }
+                };
+
+                var okRes = new InspectionResult { Pass = true };
+                var ngRes = new InspectionResult { Pass = false };
+
+                // Background increments without immediate stats sync must NOT stamp _lastNotifiedProcessedImageCount
+                var lastField = typeof(VisionInspectionApp.UI.ViewModels.ToolEditorViewModel)
+                    .GetField("_lastNotifiedProcessedImageCount", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                Task.Run(() =>
+                {
+                    vm.RecordContinuousPartCompleted(okRes, updateStatsNow: false);
+                    vm.RecordContinuousPartCompleted(ngRes, updateStatsNow: false);
+                    vm.RecordContinuousPartCompleted(okRes, updateStatsNow: false);
+                }).GetAwaiter().GetResult();
+
+                Assert((int)lastField.GetValue(vm)! == -1,
+                    "Background increments must not stamp _lastNotifiedProcessedImageCount before UI sync");
+
+                // Calling SyncContinuousSummaryMetrics on UI thread must fire ProcessedImageCount and match OK+NG
+                var syncMethod = typeof(VisionInspectionApp.UI.ViewModels.ToolEditorViewModel)
+                    .GetMethod("SyncContinuousSummaryMetrics", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                syncMethod.Invoke(vm, null);
+
+                Assert(processedNotifyCount == 1, $"Expected 1 ProcessedImageCount notification after sync, got {processedNotifyCount}");
+                Assert(lastNotifiedVal == 3 && vm.ProcessedImageCount == 3, $"Expected ProcessedImageCount=3, got {vm.ProcessedImageCount}");
+                Assert(vm.ContinuousOkCount == 2 && vm.ContinuousNgCount == 1,
+                    $"Expected OK=2 NG=1, got OK={vm.ContinuousOkCount} NG={vm.ContinuousNgCount}");
+                Assert(notifyThreadIds.All(id => id == uiThreadId), "ProcessedImageCount notification must fire on UI thread");
+
+                // Calling RecordContinuousPartCompleted(..., updateStatsNow: true) synchronously raises PropertyChanged each time
+                vm.RecordContinuousPartCompleted(okRes, updateStatsNow: true);
+                vm.RecordContinuousPartCompleted(ngRes, updateStatsNow: true);
+                Assert(processedNotifyCount == 3, $"Expected 3 total notifications, got {processedNotifyCount}");
+                Assert(vm.ProcessedImageCount == vm.ContinuousOkCount + vm.ContinuousNgCount && vm.ProcessedImageCount == 5,
+                    $"Expected ProcessedImageCount == OK+NG == 5, got {vm.ProcessedImageCount}");
+
+                // 3) Source-level guard for UI-thread coalescing & single-flight multi-cam render
+                string root = FindRepoRoot();
+                string slotSrc = File.ReadAllText(Path.Combine(root, "VisionInspectionApp.UI", "ViewModels", "ToolEditorViewModel.ContinuousSlotPreview.cs"));
+                int recStart = slotSrc.IndexOf("public void RecordContinuousPartCompleted", StringComparison.Ordinal);
+                int syncStart = slotSrc.IndexOf("private void SyncContinuousSummaryMetrics", StringComparison.Ordinal);
+                Assert(recStart >= 0 && syncStart > recStart, "Could not locate RecordContinuousPartCompleted / SyncContinuousSummaryMetrics");
+                string recBody = slotSrc.Substring(recStart, syncStart - recStart);
+                Assert(!recBody.Contains("_lastNotifiedProcessedImageCount") && !recBody.Contains("OnPropertyChanged(nameof(ProcessedImageCount))"),
+                    "RecordContinuousPartCompleted must NOT stamp _lastNotifiedProcessedImageCount or raise PropertyChanged directly from background thread");
+
+                string queueSrc = File.ReadAllText(Path.Combine(root, "VisionInspectionApp.UI", "ViewModels", "Engine", "ToolEditorViewModel.RecentPartsAndQueue.cs"));
+                Assert(queueSrc.Contains("_isContinuousStatsUpdatePending") && queueSrc.Contains("DispatcherPriority.DataBind"),
+                    "UpdateContinuousStats must coalesce background updates using DispatcherPriority.DataBind");
+
+                string multiSrc = File.ReadAllText(Path.Combine(root, "VisionInspectionApp.UI", "ViewModels", "ToolEditorViewModel.MultiCamera.cs"));
+                Assert(multiSrc.Contains("uiRenderInFlight") && multiSrc.Contains("ApplyContinuousNoRenderPreview()"),
+                    "StartMultiCameraContinuousFlow must use single-flight uiRenderInFlight and skip heavy clone/render when EnableCanvasRendering is false");
+
+                string xamlSrc = File.ReadAllText(Path.Combine(root, "VisionInspectionApp.UI", "Views", "ToolEditorView.xaml"));
+                Assert(xamlSrc.Contains("xếp dọc") && !xamlSrc.Contains("Xem 2 camera song song (1x2)") && !xamlSrc.Contains("Xem song song 2 camera của nấc 20 nấc"),
+                    "1x2 button ToolTips in ToolEditorView.xaml must reflect vertical stack layout");
+            }
+            catch (Exception ex)
+            {
+                staEx = new Exception(ex.ToString(), ex);
+            }
+        });
+        sta.SetApartmentState(ApartmentState.STA);
+        sta.Start();
+        sta.Join();
+        if (staEx != null) throw staEx;
+        Console.WriteLine("PASSED");
     }
 
     private static string FindRepoRoot()

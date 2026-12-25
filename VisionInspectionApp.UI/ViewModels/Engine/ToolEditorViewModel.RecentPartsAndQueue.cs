@@ -1538,11 +1538,22 @@ namespace VisionInspectionApp.UI.ViewModels
             return false;
         }
 
+        private int _isContinuousStatsUpdatePending;
+
         private void UpdateContinuousStats()
         {
             if (System.Windows.Application.Current?.Dispatcher != null && !System.Windows.Application.Current.Dispatcher.CheckAccess())
             {
-                System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(UpdateContinuousStats));
+                if (Interlocked.CompareExchange(ref _isContinuousStatsUpdatePending, 1, 0) == 0)
+                {
+                    System.Windows.Application.Current.Dispatcher.BeginInvoke(
+                        System.Windows.Threading.DispatcherPriority.DataBind,
+                        new Action(() =>
+                        {
+                            Interlocked.Exchange(ref _isContinuousStatsUpdatePending, 0);
+                            UpdateContinuousStats();
+                        }));
+                }
                 return;
             }
 

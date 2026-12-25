@@ -108,12 +108,6 @@ public sealed partial class ToolEditorViewModel
 
         if (updateStatsNow)
         {
-            int processed = Volatile.Read(ref _processedImageCount);
-            if (_lastNotifiedProcessedImageCount != processed)
-            {
-                _lastNotifiedProcessedImageCount = processed;
-                OnPropertyChanged(nameof(ProcessedImageCount));
-            }
             UpdateContinuousStats();
         }
     }
@@ -121,9 +115,8 @@ public sealed partial class ToolEditorViewModel
     private void SyncContinuousSummaryMetrics()
     {
         int processed = Volatile.Read(ref _processedImageCount);
-        if (_lastNotifiedProcessedImageCount != processed)
+        if (Interlocked.Exchange(ref _lastNotifiedProcessedImageCount, processed) != processed)
         {
-            _lastNotifiedProcessedImageCount = processed;
             OnPropertyChanged(nameof(ProcessedImageCount));
         }
 
@@ -171,7 +164,7 @@ public sealed partial class ToolEditorViewModel
 
     public bool IsRecentSlotSinglePreviewLayout => !IsMultiCameraJob || RecentSlotPreviewLayoutMode == PreviewLayoutMode.Single;
 
-    public int RecentSlotPreviewGridColumns => RecentSlotPreviewLayoutMode == PreviewLayoutMode.Single ? 1 : 2;
+    public int RecentSlotPreviewGridColumns => RecentSlotPreviewLayoutMode == PreviewLayoutMode.Grid2x2 ? 2 : 1;
 
     partial void OnRecentSlotPreviewLayoutModeChanged(PreviewLayoutMode value)
     {

@@ -1284,7 +1284,7 @@
                                 <StackPanel Orientation="Horizontal" Margin="0,0,8,0" VerticalAlignment="Center"
                                             Visibility="{Binding IsMultiCameraJob, Converter={StaticResource BoolToVis}}">
                                     <Button Content="1x1" Command="{Binding SetPreviewLayoutCommand}" CommandParameter="Single" Padding="6,2" Margin="0,0,2,0" FontSize="10.5" FontWeight="SemiBold" ToolTip="Xem 1 camera chi tiết (Zoom / Teach ROI)" />
-                                    <Button Content="1x2" Command="{Binding SetPreviewLayoutCommand}" CommandParameter="Grid1x2" Padding="6,2" Margin="0,0,2,0" FontSize="10.5" FontWeight="SemiBold" ToolTip="Xem 2 camera song song (1x2)" />
+                                    <Button Content="1x2" Command="{Binding SetPreviewLayoutCommand}" CommandParameter="Grid1x2" Padding="6,2" Margin="0,0,2,0" FontSize="10.5" FontWeight="SemiBold" ToolTip="Xem 2 camera xếp dọc (Cam 1 ở trên, Cam 2 ở dưới)" />
                                     <Button Content="2x2" Command="{Binding SetPreviewLayoutCommand}" CommandParameter="Grid2x2" Padding="6,2" Margin="0,0,2,0" FontSize="10.5" FontWeight="SemiBold" ToolTip="Xem tối đa 4 camera dạng lưới (2x2)" />
                                 </StackPanel>
                                 <ToggleButton Content="◧" IsChecked="{Binding IsToolboxColumnVisible, Mode=TwoWay}" Margin="0,0,6,0" Padding="0" Width="26" Height="24" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" ToolTip="Ẩn hoặc hiện cột Toolbox (Cột 1)" VerticalAlignment="Center" />
@@ -2070,7 +2070,7 @@
                                 <StackPanel x:Name="RecentSlotLayoutSwitcher" Orientation="Horizontal" Margin="0,0,8,2" VerticalAlignment="Center"
                                             Visibility="{Binding IsMultiCameraJob, Converter={StaticResource BoolToVis}}">
                                     <Button x:Name="BtnRecentSlotLayout1x1" Content="1x1" Command="{Binding SetRecentSlotPreviewLayoutCommand}" CommandParameter="Single" Padding="6,2" Margin="0,0,2,0" FontSize="10.5" FontWeight="SemiBold" ToolTip="Xem 1 camera của nấc 20 nấc (Zoom/Pan + Overlay)" />
-                                    <Button x:Name="BtnRecentSlotLayout1x2" Content="1x2" Command="{Binding SetRecentSlotPreviewLayoutCommand}" CommandParameter="Grid1x2" Padding="6,2" Margin="0,0,2,0" FontSize="10.5" FontWeight="SemiBold" ToolTip="Xem song song 2 camera của nấc 20 nấc (Zoom/Pan + Overlay)" />
+                                    <Button x:Name="BtnRecentSlotLayout1x2" Content="1x2" Command="{Binding SetRecentSlotPreviewLayoutCommand}" CommandParameter="Grid1x2" Padding="6,2" Margin="0,0,2,0" FontSize="10.5" FontWeight="SemiBold" ToolTip="Xem 2 camera của nấc 20 nấc xếp dọc (Cam 1 trên, Cam 2 dưới — Zoom/Pan + Overlay)" />
                                     <Button x:Name="BtnRecentSlotLayout2x2" Content="2x2" Command="{Binding SetRecentSlotPreviewLayoutCommand}" CommandParameter="Grid2x2" Padding="6,2" Margin="0,0,2,0" FontSize="10.5" FontWeight="SemiBold" ToolTip="Xem tối đa 4 camera của nấc 20 nấc (Zoom/Pan + Overlay)" />
                                 </StackPanel>
 

@@ -116,7 +116,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public int PreviewGridColumns => PreviewLayoutMode switch
         {
-            PreviewLayoutMode.Grid1x2 => 2,
+            PreviewLayoutMode.Grid1x2 => 1,
             PreviewLayoutMode.Grid2x2 => 2,
             _ => 1
         };
@@ -142,6 +142,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 {
                     RefreshMultiCameraPreviewTiles();
                 }
+                RequestAutoFitImagePreview?.Invoke();
             }
         }
 
@@ -734,6 +735,7 @@ namespace VisionInspectionApp.UI.ViewModels
             _ = Task.Run(async () =>
             {
                 var uiThrottleSw = System.Diagnostics.Stopwatch.StartNew();
+                int uiRenderInFlight = 0;
                 try
                 {
                     // Đảm bảo SetReadyAsync() (ghi Idle) hoàn tất TRƯỚC khi chạy lượt kiểm tra đầu tiên
@@ -847,16 +849,20 @@ namespace VisionInspectionApp.UI.ViewModels
                             RecordContinuousPartCompleted(inspectionResult, updateStatsNow: true);
 
                             bool shouldRenderUi = !inspectionResult.Pass || uiThrottleSw.ElapsedMilliseconds >= 120;
-                            if (shouldRenderUi)
+                            if (shouldRenderUi && Interlocked.CompareExchange(ref uiRenderInFlight, 1, 0) == 0)
                             {
                                 uiThrottleSw.Restart();
+                                bool renderCanvasNow = EnableCanvasRendering;
                                 var snapshotFrames = new List<(string Key, Mat Mat, ImageSourceDefinition? Def)>();
-                                foreach (var kv in framesBySource)
+                                if (renderCanvasNow)
                                 {
-                                    var def = enabledSources.FirstOrDefault(s => string.Equals(s.Name, kv.Key, StringComparison.OrdinalIgnoreCase));
-                                    if (kv.Value != null && !kv.Value.IsDisposed && !kv.Value.Empty())
+                                    foreach (var kv in framesBySource)
                                     {
-                                        snapshotFrames.Add((kv.Key, kv.Value.Clone(), def));
+                                        var def = enabledSources.FirstOrDefault(s => string.Equals(s.Name, kv.Key, StringComparison.OrdinalIgnoreCase));
+                                        if (kv.Value != null && !kv.Value.IsDisposed && !kv.Value.Empty())
+                                        {
+                                            snapshotFrames.Add((kv.Key, kv.Value.Clone(), def));
+                                        }
                                     }
                                 }
 
@@ -865,18 +871,31 @@ namespace VisionInspectionApp.UI.ViewModels
                                     try
                                     {
                                         _lastRun = inspectionResult;
-                                        foreach (var sf in snapshotFrames)
+                                        if (renderCanvasNow)
                                         {
-                                            UpdateMultiCameraTileFromMat(sf.Key, sf.Mat, sf.Def);
+                                            foreach (var sf in snapshotFrames)
+                                            {
+                                                UpdateMultiCameraTileFromMat(sf.Key, sf.Mat, sf.Def);
+                                            }
+                                            UpdateMultiCameraPreviewTilesFromResult(inspectionResult);
+                                            if (ReferenceEquals(LastResult, _lastRun))
+                                            {
+                                                RefreshInspectionDashboard(_lastRun);
+                                            }
+                                            LastResult = _lastRun;
+                                            UpdateNodeExecutionTimes();
+                                            RefreshPreviews();
                                         }
-                                        UpdateMultiCameraPreviewTilesFromResult(inspectionResult);
-                                        if (ReferenceEquals(LastResult, _lastRun))
+                                        else
                                         {
-                                            RefreshInspectionDashboard(_lastRun);
+                                            ApplyContinuousNoRenderPreview();
+                                            if (ReferenceEquals(LastResult, _lastRun))
+                                            {
+                                                RefreshInspectionDashboard(_lastRun);
+                                            }
+                                            LastResult = _lastRun;
+                                            UpdateNodeExecutionTimes();
                                         }
-                                        LastResult = _lastRun;
-                                        UpdateNodeExecutionTimes();
-                                        RefreshPreviews();
                                     }
                                     finally
                                     {
@@ -884,13 +903,25 @@ namespace VisionInspectionApp.UI.ViewModels
                                         {
                                             try { sf.Mat?.Dispose(); } catch { }
                                         }
+                                        Interlocked.Exchange(ref uiRenderInFlight, 0);
                                     }
                                 }
 
                                 var dispatcher = System.Windows.Application.Current?.Dispatcher;
                                 if (dispatcher != null)
                                 {
-                                    _ = dispatcher.BeginInvoke((Action)UpdateUi, System.Windows.Threading.DispatcherPriority.Background);
+                                    try
+                                    {
+                                        _ = dispatcher.BeginInvoke((Action)UpdateUi, System.Windows.Threading.DispatcherPriority.Background);
+                                    }
+                                    catch
+                                    {
+                                        foreach (var sf in snapshotFrames)
+                                        {
+                                            try { sf.Mat?.Dispose(); } catch { }
+                                        }
+                                        Interlocked.Exchange(ref uiRenderInFlight, 0);
+                                    }
                                 }
                                 else
                                 {
