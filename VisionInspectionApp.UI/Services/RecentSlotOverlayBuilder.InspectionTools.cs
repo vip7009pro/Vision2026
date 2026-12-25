@@ -398,6 +398,7 @@ public static partial class RecentSlotOverlayBuilder
                             Y = b.Y,
                             Width = b.Width,
                             Height = b.Height,
+                            Angle = ocr.Angle,
                             Stroke = charBrush,
                             StrokeThickness = charThick,
                             Label = string.Empty

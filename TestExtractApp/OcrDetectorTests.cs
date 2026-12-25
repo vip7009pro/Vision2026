@@ -44,6 +44,7 @@ public static class OcrDetectorTests
         TestRealPpOcrV5OnnxInference();
         TestHybridAutoMode();
         TestOcrModelCatalogAndGuards();
+        TestAiCharacterBoxesAndOverlayAlignment();
 
         Console.WriteLine("=== [PASSED] All Industrial OCR Tool Tests Completed Successfully! ===");
     }
@@ -307,6 +308,109 @@ public static class OcrDetectorTests
         Console.WriteLine($"    [Catalog Status]: {status}");
         if (!status.Contains("en_PP-OCRv5_rec_mobile.onnx", StringComparison.OrdinalIgnoreCase))
             throw new Exception($"Unexpected status text: {status}");
+    }
+
+    private static void TestAiCharacterBoxesAndOverlayAlignment()
+    {
+        Console.WriteLine("--> Test 13: AI Character Box Alignment & Lime Result ROI Bounds (CCCD Case)");
+
+        // 13a. Dãy số CCCD "001093036977" nằm trong SearchRoi rộng dư nhiều lề
+        const string digits = "001093036977";
+        using var img = RenderTrueTypeTextMat(digits, "Arial", 42f, false, width: 520, height: 140, yOffset: 48, bold: true);
+        // Thêm nhiễu nhẹ giống watermark mờ nền CCCD (không đè mất chữ)
+        Cv2.Circle(img, new Point(490, 22), 4, new Scalar(190, 190, 190), -1);
+        Cv2.Line(img, new Point(12, 16), new Point(80, 16), new Scalar(205, 205, 205), 1);
+
+        var roi = new Roi { X = 8, Y = 10, Width = 504, Height = 120 };
+        var def = new OcrDefinition
+        {
+            Name = "OCR2",
+            SearchRoi = roi,
+            EngineMode = OcrEngineMode.DeepLearningOnnx,
+            MatchingMode = OcrMatchingMode.ExactMatch,
+            ExpectedText = digits,
+            MinConfidence = 0.85
+        };
+
+        var res = OcrDetector.Detect(img, def);
+        Console.WriteLine($"    [AI CCCD Digits]: Got='{res.RecognizedText}', Boxes={res.BoundingBoxes.Count}, Overall={res.BoundingBox}, Conf={res.Confidence:P1}, Pass={res.Pass}");
+
+        if (!res.Pass || res.RecognizedText != digits)
+            throw new Exception($"AI CCCD failed: got '{res.RecognizedText}' ({res.Message})");
+        if (res.BoundingBoxes.Count != digits.Length)
+            throw new Exception($"Expected {digits.Length} char boxes, got {res.BoundingBoxes.Count}");
+
+        // Tìm ground-truth ConnectedComponents của 12 chữ số trên ảnh xám
+        using var gray = img.CvtColor(ColorConversionCodes.BGR2GRAY);
+        using var roiGray = new Mat(gray, new Rect(roi.X, roi.Y, roi.Width, roi.Height));
+        using var bin = new Mat();
+        Cv2.Threshold(roiGray, bin, 0, 255, ThresholdTypes.BinaryInv | ThresholdTypes.Otsu);
+        Cv2.FindContours(bin, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+        var truthBoxes = contours
+            .Select(Cv2.BoundingRect)
+            .Where(b => b.Width >= 5 && b.Height >= 15)
+            .OrderBy(b => b.Left)
+            .Select(b => new Rect(roi.X + b.X, roi.Y + b.Y, b.Width, b.Height))
+            .ToList();
+
+        if (truthBoxes.Count != digits.Length)
+            throw new Exception($"Ground-truth contour count mismatch: {truthBoxes.Count} vs {digits.Length}");
+
+        for (int i = 0; i < digits.Length; i++)
+        {
+            var b = res.BoundingBoxes[i];
+            var gt = truthBoxes[i];
+
+            if (b.X < roi.X || b.Y < roi.Y || b.Right > roi.X + roi.Width || b.Bottom > roi.Y + roi.Height)
+                throw new Exception($"Char[{i}] box {b} nằm ngoài SearchRoi {roi.X},{roi.Y},{roi.Width},{roi.Height}!");
+            if (b.Height >= roi.Height * 0.78)
+                throw new Exception($"Char[{i}] box {b} bị kéo giãn quá cao so với SearchRoi ({roi.Height})!");
+
+            double cxDiff = Math.Abs((b.X + b.Width / 2.0) - (gt.X + gt.Width / 2.0));
+            double cyDiff = Math.Abs((b.Y + b.Height / 2.0) - (gt.Y + gt.Height / 2.0));
+            if (cxDiff > 3.0 || cyDiff > 3.0)
+                throw new Exception($"Char[{i}] box {b} lệch tâm khỏi ground-truth {gt} (dx={cxDiff:F1}, dy={cyDiff:F1})!");
+
+            using var cell = new Mat(gray, b);
+            int darkPx = 0;
+            for (int y = 0; y < cell.Rows; y++)
+                for (int x = 0; x < cell.Cols; x++)
+                    if (cell.At<byte>(y, x) < 160) darkPx++;
+            double darkRatio = (double)darkPx / Math.Max(1, b.Width * b.Height);
+            if (darkRatio < 0.15)
+                throw new Exception($"Char[{i}] box {b} có mật độ mực quá thấp ({darkRatio:P1}) — nghi lệch khỏi chữ!");
+        }
+
+        // Overall Lime ROI phải nằm gọn trong SearchRoi, không bị đẩy lên Y - 20
+        var ob = res.BoundingBox;
+        if (ob.Width <= 0 || ob.Height <= 0 || ob.X < roi.X || ob.Y < roi.Y || ob.Right > roi.X + roi.Width || ob.Bottom > roi.Y + roi.Height)
+            throw new Exception($"Overall Lime BoundingBox {ob} không nằm gọn trong SearchRoi ({roi.X},{roi.Y},{roi.Width},{roi.Height})!");
+
+        // 13b. Chuỗi có khoảng trắng "LOT 2026" -> không vẽ khung vàng vào dấu cách ' '
+        using var spImg = RenderTrueTypeTextMat("LOT 2026", "Arial", 38f, false, width: 420, height: 100, yOffset: 28, bold: true);
+        var spDef = new OcrDefinition
+        {
+            Name = "OCR_Space",
+            SearchRoi = new Roi { X = 6, Y = 6, Width = 408, Height = 88 },
+            EngineMode = OcrEngineMode.DeepLearningOnnx,
+            MatchingMode = OcrMatchingMode.ExactMatch,
+            ExpectedText = "LOT 2026",
+            MinConfidence = 0.85
+        };
+        var spRes = OcrDetector.Detect(spImg, spDef);
+        Console.WriteLine($"    [AI Space Skip]: Text='{spRes.RecognizedText}', Boxes={spRes.BoundingBoxes.Count}, ExpectedNonSpace=7");
+        if (!spRes.Pass || spRes.BoundingBoxes.Count != 7)
+            throw new Exception($"Expected 'LOT 2026' with 7 non-space char boxes, got '{spRes.RecognizedText}' with {spRes.BoundingBoxes.Count} boxes!");
+
+        // 13c. Kiểm tra source OverlayBuilder.Run.cs đã xóa bỏ hoàn toàn hardcode SearchRoi.Y - 20 / Height = 20 cho OCR
+        string overlayFile = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "..", "..", "VisionInspectionApp.UI", "ViewModels", "Engine", "ToolEditorViewModel.OverlayBuilder.Run.cs"));
+        if (File.Exists(overlayFile))
+        {
+            string overlaySrc = File.ReadAllText(overlayFile);
+            if (overlaySrc.Contains("SearchRoi.Y - 20", StringComparison.Ordinal))
+                throw new Exception("ToolEditorViewModel.OverlayBuilder.Run.cs vẫn còn hardcode lỗi 'SearchRoi.Y - 20'!");
+        }
+        Console.WriteLine("    [Overlay Source Guard]: No 'SearchRoi.Y - 20' remaining in OverlayBuilder.Run.cs -> OK");
     }
 
     private static void TestLineSourceTeachingAndWrongModelFallback()

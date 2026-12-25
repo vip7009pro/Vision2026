@@ -92,7 +92,7 @@ public static partial class OcrDetector
                 for (int i = 0; i < lineRegions.Count; i++)
                 {
                     var r = lineRegions[i];
-                    var lineChars = RunOnnxSingleLine(entry, workColor, r, allowedFilter, out _);
+                    var lineChars = RunOnnxSingleLine(entry, workColor, r, def, allowedFilter, out _);
                     if (lineChars.Count == 0) continue;
 
                     if (allChars.Count > 0)
@@ -106,7 +106,7 @@ public static partial class OcrDetector
             else if (lineRegions.Count == 1 && hasExcessivePadding)
             {
                 var tightRect = lineRegions[0];
-                var tightChars = RunOnnxSingleLine(entry, workColor, tightRect, allowedFilter, out double tightConf);
+                var tightChars = RunOnnxSingleLine(entry, workColor, tightRect, def, allowedFilter, out double tightConf);
                 if (tightChars.Count > 0 && tightConf >= 0.85)
                 {
                     allChars = tightChars;
@@ -114,7 +114,7 @@ public static partial class OcrDetector
                 else
                 {
                     var fullRect = new Rect(0, 0, workColor.Width, workColor.Height);
-                    var fullChars = RunOnnxSingleLine(entry, workColor, fullRect, allowedFilter, out double fullConf);
+                    var fullChars = RunOnnxSingleLine(entry, workColor, fullRect, def, allowedFilter, out double fullConf);
                     allChars = (fullChars.Count > 0 && (tightChars.Count == 0 || fullConf > tightConf))
                         ? fullChars
                         : tightChars;
@@ -123,7 +123,7 @@ public static partial class OcrDetector
             else
             {
                 var fullRect = new Rect(0, 0, workColor.Width, workColor.Height);
-                allChars = RunOnnxSingleLine(entry, workColor, fullRect, allowedFilter, out _);
+                allChars = RunOnnxSingleLine(entry, workColor, fullRect, def, allowedFilter, out _);
             }
 
             var overallBox = allChars.Count > 0
@@ -423,6 +423,7 @@ public static partial class OcrDetector
         OnnxModelEntry entry,
         Mat colorSrc,
         Rect roiRect,
+        OcrDefinition def,
         HashSet<char>? allowedFilter,
         out double avgConf)
     {
@@ -437,8 +438,215 @@ public static partial class OcrDetector
         using var outputs = entry.Session.Run(inputs);
         var outputTensor = outputs.First().AsTensor<float>();
 
-        var chars = DecodeCtcOutput(outputTensor, entry.Dictionary, allowedFilter, roiRect, resizedW, imgW, out avgConf);
-        return chars;
+        var chars = DecodeCtcOutput(outputTensor, entry.Dictionary, allowedFilter, roiRect, resizedW, imgW, borderPad, out avgConf);
+        return RefineAiCharacterBoxes(cropRaw, def, chars, roiRect);
+    }
+
+    private static List<OcrCharResult> RefineAiCharacterBoxes(
+        Mat cropRaw,
+        OcrDefinition def,
+        List<OcrCharResult> ctcChars,
+        Rect roiRect)
+    {
+        var nonSpaceIndices = new List<int>();
+        for (int i = 0; i < ctcChars.Count; i++)
+        {
+            if (ctcChars[i].Character != ' ')
+                nonSpaceIndices.Add(i);
+        }
+
+        int nonSpaceCount = nonSpaceIndices.Count;
+        if (nonSpaceCount == 0 || cropRaw.Empty() || cropRaw.Width < 4 || cropRaw.Height < 4)
+            return ctcChars;
+
+        using var grayOwned = cropRaw.Channels() == 1 ? null : cropRaw.CvtColor(ColorConversionCodes.BGR2GRAY);
+        Mat grayCrop = grayOwned ?? cropRaw;
+
+        using var bin = new Mat();
+        Cv2.Threshold(grayCrop, bin, 0, 255, ThresholdTypes.Binary | ThresholdTypes.Otsu);
+        // workColor đã đảo màu nếu def.InvertImage == true nên luôn auto-normalize về chữ trắng nền đen
+        NormalizeTextPolarity(bin, forceInvert: false);
+
+        if (def.EnableDotMatrixConnector && def.DotMatrixKernelSize >= 2)
+        {
+            int kSize = Math.Clamp(def.DotMatrixKernelSize, 2, 25);
+            using var kernel = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(kSize, kSize));
+            Cv2.MorphologyEx(bin, bin, MorphTypes.Close, kernel);
+        }
+
+        var localDef = new OcrDefinition
+        {
+            MinCharArea = Math.Max(4, Math.Min(def.MinCharArea, (int)Math.Max(6, cropRaw.Height * cropRaw.Height * 0.01))),
+            MaxCharArea = def.MaxCharArea > 0 ? def.MaxCharArea : (int)(bin.Width * bin.Height * 0.75)
+        };
+
+        var boxes = ExtractCandidateBoxes(bin, localDef);
+        if (boxes.Count < Math.Max(1, nonSpaceCount / 2))
+        {
+            int blockSize = Math.Clamp((grayCrop.Height / 2) | 1, 15, 51);
+            using var altBin = new Mat();
+            Cv2.AdaptiveThreshold(grayCrop, altBin, 255, AdaptiveThresholdTypes.GaussianC, ThresholdTypes.Binary, blockSize, 6);
+            NormalizeTextPolarity(altBin, forceInvert: false);
+            var altBoxes = ExtractCandidateBoxes(altBin, localDef);
+            if (Math.Abs(altBoxes.Count - nonSpaceCount) < Math.Abs(boxes.Count - nonSpaceCount) || altBoxes.Count > boxes.Count)
+            {
+                altBin.CopyTo(bin);
+                boxes = altBoxes;
+            }
+        }
+
+        if (boxes.Count == 0)
+            return ctcChars;
+
+        var tallBoxes = boxes.Where(b => b.Height >= 6).Select(b => b.Height).ToList();
+        int refH = tallBoxes.Count > 0 ? (int)Math.Max(8.0, ComputeMedian(tallBoxes)) : Math.Max(8, cropRaw.Height / 2);
+
+        boxes = MergeAdjacentAccentsAndDots(boxes, refH);
+        boxes = SplitConnectedGlyphs(boxes, bin);
+        boxes = boxes.OrderBy(b => b.Left).ToList();
+
+        // Loại dần nhiễu nền / watermark nếu thừa box so với số ký tự AI đọc được
+        if (boxes.Count > nonSpaceCount)
+        {
+            boxes = PruneOutlierGlyphBoxes(boxes, nonSpaceCount);
+        }
+
+        // Tách thêm các box rộng nhất tại thung lũng chiếu dọc nếu vẫn thiếu box do chữ dính nhau
+        if (boxes.Count < nonSpaceCount)
+        {
+            boxes = ForceSplitWidestGlyphBoxes(boxes, bin, nonSpaceCount);
+        }
+
+        boxes = boxes.OrderBy(b => b.Left).ToList();
+        var refined = new List<OcrCharResult>(ctcChars);
+
+        if (boxes.Count == nonSpaceCount)
+        {
+            for (int k = 0; k < nonSpaceCount; k++)
+            {
+                int idx = nonSpaceIndices[k];
+                var b = boxes[k];
+                var globalLocalBox = new Rect(roiRect.X + b.X, roiRect.Y + b.Y, b.Width, b.Height);
+                refined[idx] = refined[idx] with { BoundingBox = globalLocalBox };
+            }
+        }
+        else
+        {
+            // Fallback sát vùng ink thực tế (không kéo giãn full chiều cao roiRect)
+            int inkLeft = boxes.Min(b => b.Left);
+            int inkTop = boxes.Min(b => b.Top);
+            int inkRight = boxes.Max(b => b.Right);
+            int inkBottom = boxes.Max(b => b.Bottom);
+            int inkW = Math.Max(1, inkRight - inkLeft);
+            int inkH = Math.Max(1, inkBottom - inkTop);
+
+            double sliceW = (double)inkW / nonSpaceCount;
+            for (int k = 0; k < nonSpaceCount; k++)
+            {
+                int idx = nonSpaceIndices[k];
+                int sx = Math.Clamp((int)Math.Floor(inkLeft + k * sliceW), 0, bin.Width - 1);
+                int ex = Math.Clamp((int)Math.Ceiling(inkLeft + (k + 1) * sliceW), sx + 1, bin.Width);
+                var tight = TightenBoundingBox(bin, sx, inkTop, ex - sx, inkH);
+                Rect chosen = (tight.Width >= 2 && tight.Height >= 4)
+                    ? tight
+                    : new Rect(sx, inkTop, Math.Max(2, ex - sx), inkH);
+                var globalLocalBox = new Rect(roiRect.X + chosen.X, roiRect.Y + chosen.Y, chosen.Width, chosen.Height);
+                refined[idx] = refined[idx] with { BoundingBox = globalLocalBox };
+            }
+        }
+
+        // Căn chỉnh lại box dấu cách ' ' nằm gọn giữa 2 ký tự liền kề
+        for (int i = 0; i < refined.Count; i++)
+        {
+            if (refined[i].Character != ' ') continue;
+            var prevBox = i > 0 ? refined[i - 1].BoundingBox : roiRect;
+            var nextBox = i + 1 < refined.Count ? refined[i + 1].BoundingBox : roiRect;
+            int sx = prevBox.Right;
+            int sw = Math.Max(1, nextBox.Left - prevBox.Right);
+            refined[i] = refined[i] with { BoundingBox = new Rect(sx, prevBox.Top, sw, Math.Max(1, prevBox.Height)) };
+        }
+
+        return refined;
+    }
+
+    private static List<Rect> PruneOutlierGlyphBoxes(List<Rect> boxes, int targetCount)
+    {
+        if (boxes.Count <= targetCount) return boxes;
+
+        var areas = boxes.Select(b => b.Width * b.Height).ToList();
+        double medianArea = Math.Max(1.0, ComputeMedian(areas));
+        var mainBoxes = boxes.Where(b => (b.Width * b.Height) >= medianArea * 0.35).ToList();
+        if (mainBoxes.Count == 0) mainBoxes = boxes;
+
+        double mainTop = ComputeMedian(mainBoxes.Select(b => b.Top).ToList());
+        double mainBottom = ComputeMedian(mainBoxes.Select(b => b.Bottom).ToList());
+        double mainHeight = Math.Max(1.0, mainBottom - mainTop);
+
+        double ScoreKeep(Rect b)
+        {
+            double ov = Math.Max(0.0, Math.Min(b.Bottom, mainBottom) - Math.Max(b.Top, mainTop));
+            double ovRatio = ov / Math.Max(1.0, Math.Min(b.Height, mainHeight));
+            double areaRatio = Math.Min(1.0, (b.Width * b.Height) / medianArea);
+            double verticalPenalty = ovRatio < 0.35 ? -2.0 : 0.0;
+            double tinyPenalty = (b.Width * b.Height) < medianArea * 0.28 ? -1.5 : 0.0;
+            return verticalPenalty + tinyPenalty + ovRatio * 1.2 + areaRatio * 0.8;
+        }
+
+        return boxes
+            .OrderByDescending(ScoreKeep)
+            .Take(targetCount)
+            .OrderBy(b => b.Left)
+            .ToList();
+    }
+
+    private static List<Rect> ForceSplitWidestGlyphBoxes(List<Rect> boxes, Mat bin, int targetCount)
+    {
+        var list = new List<Rect>(boxes);
+        int safety = targetCount - list.Count + 4;
+        while (list.Count < targetCount && safety-- > 0)
+        {
+            double avgH = list.Average(b => b.Height);
+            int minSplittableW = Math.Max(10, (int)Math.Round(avgH * 0.72));
+            int widestIdx = -1;
+            int maxW = minSplittableW - 1;
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i].Width > maxW)
+                {
+                    maxW = list[i].Width;
+                    widestIdx = i;
+                }
+            }
+            if (widestIdx < 0) break;
+
+            var b = list[widestIdx];
+            int startX = Math.Max(b.Left + 2, b.Left + (int)Math.Round(b.Width * 0.25));
+            int endX = Math.Min(b.Right - 2, b.Left + (int)Math.Round(b.Width * 0.75));
+            if (endX <= startX) break;
+
+            int bestCut = (startX + endX) / 2;
+            int bestVal = int.MaxValue;
+            for (int x = startX; x <= endX; x++)
+            {
+                int colSum = 0;
+                for (int y = b.Top; y < b.Bottom; y++)
+                    if (bin.At<byte>(y, x) > 128) colSum++;
+                if (colSum < bestVal)
+                {
+                    bestVal = colSum;
+                    bestCut = x;
+                }
+            }
+
+            var leftTight = TightenBoundingBox(bin, b.Left, b.Top, Math.Max(1, bestCut - b.Left), b.Height);
+            var rightTight = TightenBoundingBox(bin, bestCut, b.Top, Math.Max(1, b.Right - bestCut), b.Height);
+            if (leftTight.Width < 2 || rightTight.Width < 2) break;
+
+            list.RemoveAt(widestIdx);
+            list.Add(leftTight);
+            list.Add(rightTight);
+        }
+        return list;
     }
 
     private static (DenseTensor<float> Tensor, int ResizedW, int ImgW) BuildPaddleRecTensor(Mat bgrPad, OnnxModelEntry entry)
@@ -516,6 +724,7 @@ public static partial class OcrDetector
         Rect roiRect,
         int resizedW,
         int imgW,
+        int borderPad,
         out double avgConfidence)
     {
         var dims = tensor.Dimensions;
@@ -539,7 +748,8 @@ public static partial class OcrDetector
         }
 
         double activeSteps = Math.Max(1.0, timeSteps * (resizedW / (double)Math.Max(1, imgW)));
-        double pxPerStep = roiRect.Width / activeSteps;
+        double paddedWidth = roiRect.Width + 2.0 * borderPad;
+        double pxPerStep = paddedWidth / activeSteps;
 
         var results = new List<OcrCharResult>();
         var confs = new List<double>();
@@ -570,7 +780,8 @@ public static partial class OcrDetector
                         ? Math.Clamp(bestRaw, 0.0, 1.0)
                         : ComputeSingleClassSoftmax(tensor, t, bestIdx, numClasses, bestRaw);
 
-                    int charX = roiRect.X + Math.Clamp((int)Math.Floor(t * pxPerStep), 0, Math.Max(0, roiRect.Width - 1));
+                    double rawX = t * pxPerStep - borderPad;
+                    int charX = roiRect.X + Math.Clamp((int)Math.Floor(rawX), 0, Math.Max(0, roiRect.Width - 1));
                     int charW = Math.Clamp((int)Math.Ceiling(pxPerStep * 1.4), 2, Math.Max(2, roiRect.Right - charX));
                     var box = new Rect(charX, roiRect.Y, charW, roiRect.Height);
 

@@ -503,32 +503,42 @@ namespace VisionInspectionApp.UI.ViewModels
                     {
                         foreach (var b in ocr.BoundingBoxes)
                         {
+                            if (b.Width <= 0 || b.Height <= 0) continue;
                             dst.Add(new OverlayRectItem
                             {
                                 X = b.X,
                                 Y = b.Y,
                                 Width = b.Width,
                                 Height = b.Height,
-                                Angle = 0,
+                                Angle = ocr.Angle,
                                 Stroke = Brushes.Yellow,
                                 Label = ""
                             });
                         }
                     }
 
-                    if (def != null && def.SearchRoi.Width > 0 && def.SearchRoi.Height > 0)
+                    string label = $"{ocr.Name}: \"{ocr.RecognizedText}\" ({ocr.Confidence:P0})";
+                    if (ocr.BoundingBox.Width > 0 && ocr.BoundingBox.Height > 0)
                     {
                         dst.Add(new OverlayRectItem
                         {
-                            X = def.SearchRoi.X,
-                            Y = Math.Max(0, def.SearchRoi.Y - 20),
-                            Width = def.SearchRoi.Width,
-                            Height = 20,
-                            Angle = def.SearchRoi.Angle,
+                            X = ocr.BoundingBox.X,
+                            Y = ocr.BoundingBox.Y,
+                            Width = ocr.BoundingBox.Width,
+                            Height = ocr.BoundingBox.Height,
+                            Angle = ocr.Angle,
                             Stroke = brush,
-                            Label = $"{ocr.Name}: \"{ocr.RecognizedText}\" ({ocr.Confidence:P0})"
+                            Label = label
                         });
                     }
+                    else if (def != null && def.SearchRoi.Width > 0 && def.SearchRoi.Height > 0)
+                    {
+                        dst.Add(CreateRotatedRoiWithPose(def.SearchRoi, brush, label));
+                    }
+                }
+                else if (ocr is not null && !ocr.Found && def != null && def.SearchRoi.Width > 0 && def.SearchRoi.Height > 0)
+                {
+                    dst.Add(CreateRotatedRoiWithPose(def.SearchRoi, Brushes.OrangeRed, $"{ocr.Name}: NG"));
                 }
                 return;
             }
@@ -731,32 +741,50 @@ namespace VisionInspectionApp.UI.ViewModels
                     {
                         foreach (var b in ocr.BoundingBoxes)
                         {
+                            if (b.Width <= 0 || b.Height <= 0) continue;
                             dst.Add(new OverlayRectItem
                             {
                                 X = b.X,
                                 Y = b.Y,
                                 Width = b.Width,
                                 Height = b.Height,
-                                Angle = 0,
+                                Angle = ocr.Angle,
                                 Stroke = Brushes.Yellow,
                                 Label = ""
                             });
                         }
                     }
 
-                    var ocrDef = config?.Ocrs?.FirstOrDefault(x => string.Equals(x.Name, ocr.Name, StringComparison.OrdinalIgnoreCase));
-                    if (ocrDef != null && ocrDef.SearchRoi.Width > 0 && ocrDef.SearchRoi.Height > 0)
+                    string label = $"{ocr.Name}: \"{ocr.RecognizedText}\" ({ocr.Confidence:P0})";
+                    if (ocr.BoundingBox.Width > 0 && ocr.BoundingBox.Height > 0)
                     {
                         dst.Add(new OverlayRectItem
                         {
-                            X = ocrDef.SearchRoi.X,
-                            Y = Math.Max(0, ocrDef.SearchRoi.Y - 20),
-                            Width = ocrDef.SearchRoi.Width,
-                            Height = 20,
-                            Angle = ocrDef.SearchRoi.Angle,
+                            X = ocr.BoundingBox.X,
+                            Y = ocr.BoundingBox.Y,
+                            Width = ocr.BoundingBox.Width,
+                            Height = ocr.BoundingBox.Height,
+                            Angle = ocr.Angle,
                             Stroke = brush,
-                            Label = $"{ocr.Name}: \"{ocr.RecognizedText}\" ({ocr.Confidence:P0})"
+                            Label = label
                         });
+                    }
+                    else
+                    {
+                        var ocrDef = config?.Ocrs?.FirstOrDefault(x => string.Equals(x.Name, ocr.Name, StringComparison.OrdinalIgnoreCase));
+                        if (ocrDef != null && ocrDef.SearchRoi.Width > 0 && ocrDef.SearchRoi.Height > 0)
+                        {
+                            dst.Add(new OverlayRectItem
+                            {
+                                X = ocrDef.SearchRoi.X,
+                                Y = ocrDef.SearchRoi.Y,
+                                Width = ocrDef.SearchRoi.Width,
+                                Height = ocrDef.SearchRoi.Height,
+                                Angle = ocr.Angle,
+                                Stroke = brush,
+                                Label = label
+                            });
+                        }
                     }
                 }
             }
@@ -2091,23 +2119,50 @@ namespace VisionInspectionApp.UI.ViewModels
             if (string.Equals(node.Type, "OCR", StringComparison.OrdinalIgnoreCase))
             {
                 var ocr = run.Ocrs?.FirstOrDefault(x => string.Equals(x.Name, node.RefName, StringComparison.OrdinalIgnoreCase));
+                var ocrDef = _config.Ocrs.FirstOrDefault(x => string.Equals(x.Name, node.RefName, StringComparison.OrdinalIgnoreCase));
                 if (ocr is not null && ocr.Found)
                 {
                     var brush = ocr.Pass ? Brushes.Lime : Brushes.OrangeRed;
-                    var ocrDef = _config.Ocrs.FirstOrDefault(x => string.Equals(x.Name, node.RefName, StringComparison.OrdinalIgnoreCase));
-                    if (ocrDef != null && ocrDef.SearchRoi.Width > 0 && ocrDef.SearchRoi.Height > 0)
+                    if (ocr.BoundingBoxes != null)
+                    {
+                        foreach (var b in ocr.BoundingBoxes)
+                        {
+                            if (b.Width <= 0 || b.Height <= 0) continue;
+                            dst.Add(new OverlayRectItem
+                            {
+                                X = b.X,
+                                Y = b.Y,
+                                Width = b.Width,
+                                Height = b.Height,
+                                Angle = ocr.Angle,
+                                Stroke = Brushes.Yellow,
+                                Label = ""
+                            });
+                        }
+                    }
+
+                    string label = $"{ocr.Name}: \"{ocr.RecognizedText}\" ({ocr.Confidence:P0})";
+                    if (ocr.BoundingBox.Width > 0 && ocr.BoundingBox.Height > 0)
                     {
                         dst.Add(new OverlayRectItem
                         {
-                            X = ocrDef.SearchRoi.X,
-                            Y = Math.Max(0, ocrDef.SearchRoi.Y - 20),
-                            Width = ocrDef.SearchRoi.Width,
-                            Height = 20,
-                            Angle = ocrDef.SearchRoi.Angle,
+                            X = ocr.BoundingBox.X,
+                            Y = ocr.BoundingBox.Y,
+                            Width = ocr.BoundingBox.Width,
+                            Height = ocr.BoundingBox.Height,
+                            Angle = ocr.Angle,
                             Stroke = brush,
-                            Label = $"{ocr.Name}: \"{ocr.RecognizedText}\" ({ocr.Confidence:P0})"
+                            Label = label
                         });
                     }
+                    else if (ocrDef != null && ocrDef.SearchRoi.Width > 0 && ocrDef.SearchRoi.Height > 0)
+                    {
+                        dst.Add(CreateRotatedRoiWithPose(ocrDef.SearchRoi, brush, label));
+                    }
+                }
+                else if (ocr is not null && !ocr.Found && ocrDef != null && ocrDef.SearchRoi.Width > 0 && ocrDef.SearchRoi.Height > 0)
+                {
+                    dst.Add(CreateRotatedRoiWithPose(ocrDef.SearchRoi, Brushes.OrangeRed, $"{ocr.Name}: NG"));
                 }
                 return;
             }

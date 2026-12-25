@@ -24,7 +24,10 @@ public sealed record OcrResult(
 {
     public string RecognizedText => Text;
     public string Message => ErrorReason;
-    public List<Rect> BoundingBoxes => Characters?.Select(c => c.BoundingBox).ToList() ?? new List<Rect>();
+    public List<Rect> BoundingBoxes => Characters?
+        .Where(c => c.Character != ' ' && c.BoundingBox.Width > 0 && c.BoundingBox.Height > 0)
+        .Select(c => c.BoundingBox)
+        .ToList() ?? new List<Rect>();
 
     public OcrResult(string name, bool found, string text, List<Rect> boundingBoxes, double confidence, bool pass, string expectedSpec, string message)
         : this(name, found, text, confidence, default, 0.0, pass, expectedSpec, boundingBoxes?.Select(b => new OcrCharResult('?', b, confidence)).ToList() ?? new(), message)
