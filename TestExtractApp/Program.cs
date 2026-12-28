@@ -6,6 +6,12 @@ class Program
 {
     static void Main(string[] args)
     {
+        if (args.Length > 0 && args[0].Equals("license-default", StringComparison.OrdinalIgnoreCase))
+        {
+            LicenseSystemTests.RunDefaultServerAndOfflineTests();
+            return;
+        }
+
         if (args.Length > 0 && (args[0].Equals("hik-stream", StringComparison.OrdinalIgnoreCase) || args[0].Equals("hik", StringComparison.OrdinalIgnoreCase) || args[0].Equals("snap", StringComparison.OrdinalIgnoreCase)))
         {
             CameraTest.TestHikHighSpeedStreamingOptimization();

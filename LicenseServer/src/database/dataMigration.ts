@@ -1,4 +1,10 @@
-import { DatabaseSync } from 'node:sqlite';
+import {
+  AUDIT_COLUMNS,
+  LICENSE_COLUMNS,
+  MACHINE_COLUMNS,
+  REGISTRATION_COLUMNS,
+  TableCounts
+} from './types';
 
 /**
  * Xuất / Nhập (Export / Import) toàn bộ dữ liệu của License Server.
@@ -46,47 +52,34 @@ export interface ImportResult {
   };
 }
 
-// Thứ tự cột cố định để đảm bảo export/import khớp nhau giữa các phiên bản.
-const LICENSE_COLUMNS = [
-  'id', 'license_key', 'customer_name', 'edition', 'license_type',
-  'max_machines', 'allowed_features', 'max_cameras', 'issued_at',
-  'expires_at', 'status', 'notes'
-];
+/** Giao diện tối thiểu cho kết nối SQLite (tránh import tĩnh `node:sqlite` để bundler Vercel không bị lỗi). */
+export interface SqliteLikeStatement {
+  get(...params: any[]): any;
+  all(...params: any[]): any[];
+  run(...params: any[]): any;
+}
 
-const MACHINE_COLUMNS = [
-  'id', 'license_id', 'machine_fingerprint', 'machine_name', 'os_version',
-  'app_version', 'local_ip', 'public_ip', 'activated_at', 'last_heartbeat',
-  'is_revoked', 'revoked_reason', 'revoked_at', 'is_suspended'
-];
+export interface SqliteLikeDb {
+  exec(sql: string): any;
+  prepare(sql: string): SqliteLikeStatement;
+}
 
-const REGISTRATION_COLUMNS = [
-  'id', 'machine_fingerprint', 'formatted_machine_code', 'machine_name',
-  'os_version', 'app_version', 'local_ip', 'public_ip', 'status',
-  'assigned_license_id', 'signed_package', 'registered_at', 'last_seen_at',
-  'approved_at', 'notes'
-];
+export type SqlValue = string | number | bigint | null;
 
-// audit_logs.id là AUTOINCREMENT -> không ghi đè id khi phục hồi.
-const AUDIT_COLUMNS = [
-  'machine_fingerprint', 'license_key', 'action', 'ip_address', 'details', 'created_at'
-];
-
-type SqlValue = string | number | bigint | null;
-
-function normalize(value: unknown): SqlValue {
+export function normalizeSqlValue(value: unknown): SqlValue {
   if (value === undefined || value === null) return null;
   if (typeof value === 'boolean') return value ? 1 : 0;
   if (typeof value === 'number' || typeof value === 'string' || typeof value === 'bigint') return value;
   return JSON.stringify(value);
 }
 
-function countRows(db: DatabaseSync, table: string): number {
+function countRows(db: SqliteLikeDb, table: string): number {
   const row = db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as { c?: number | bigint };
   return Number(row?.c ?? 0);
 }
 
-/** Xuất toàn bộ dữ liệu (không kèm khóa RSA — phần này do controller ghép thêm). */
-export function exportDatabase(db: DatabaseSync): BackupPayload {
+/** Xuất toàn bộ dữ liệu từ SQLite (không kèm khóa RSA — phần này do controller ghép thêm). */
+export function exportDatabase(db: SqliteLikeDb): BackupPayload {
   const licenses = db
     .prepare(`SELECT ${LICENSE_COLUMNS.join(', ')} FROM licenses ORDER BY issued_at ASC`)
     .all() as any[];
@@ -121,9 +114,9 @@ export function exportDatabase(db: DatabaseSync): BackupPayload {
 }
 
 function insertRows(
-  db: DatabaseSync,
+  db: SqliteLikeDb,
   table: string,
-  columns: string[],
+  columns: readonly string[],
   rows: any[],
   mode: 'replace' | 'merge'
 ): number {
@@ -138,7 +131,7 @@ function insertRows(
   let count = 0;
   for (const row of rows) {
     if (!row || typeof row !== 'object') continue;
-    const values = columns.map((col) => normalize(row[col]));
+    const values = columns.map((col) => normalizeSqlValue(row[col]));
     stmt.run(...values);
     count++;
   }
@@ -146,12 +139,12 @@ function insertRows(
 }
 
 /**
- * Phục hồi dữ liệu từ payload export.
+ * Phục hồi dữ liệu SQLite từ payload export.
  * - mode 'replace': xóa toàn bộ dữ liệu hiện có rồi ghi lại (dùng khi chuyển server).
  * - mode 'merge': chỉ thêm các bản ghi chưa tồn tại (bỏ qua trùng khóa).
  */
 export function importDatabase(
-  db: DatabaseSync,
+  db: SqliteLikeDb,
   payload: BackupPayload,
   options: ImportOptions = {}
 ): ImportResult {
@@ -202,8 +195,8 @@ export function importDatabase(
   }
 }
 
-/** Thống kê nhanh số bản ghi hiện có (phục vụ kiểm tra trước/sau khi phục hồi). */
-export function getTableCounts(db: DatabaseSync) {
+/** Thống kê nhanh số bản ghi SQLite hiện có (phục vụ kiểm tra trước/sau khi phục hồi). */
+export function getTableCounts(db: SqliteLikeDb): TableCounts {
   return {
     licenses: countRows(db, 'licenses'),
     machines: countRows(db, 'machines'),

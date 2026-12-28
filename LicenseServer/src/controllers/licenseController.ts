@@ -9,7 +9,7 @@ export class LicenseController {
    * Kích hoạt máy trạm Online
    */
   public static async activate(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '';
 
     const {
@@ -29,9 +29,9 @@ export class LicenseController {
       return;
     }
 
-    const license = db.getLicenseByKey(licenseKey.trim());
+    const license = await db.getLicenseByKey(licenseKey.trim());
     if (!license) {
-      db.logAudit({
+      await db.logAudit({
         license_key: licenseKey,
         machine_fingerprint: machineFingerprint,
         action: 'ACTIVATE_FAILED_KEY_NOT_FOUND',
@@ -66,12 +66,12 @@ export class LicenseController {
     }
 
     // Kiểm tra xem máy này đã từng được cấp phép cho key này chưa
-    const existingMachine = db.getMachine(license.id, machineFingerprint);
+    const existingMachine = await db.getMachine(license.id, machineFingerprint);
     if (!existingMachine) {
       // Máy mới -> kiểm tra số lượng máy tối đa cho phép
-      const currentActiveCount = db.countActiveMachinesForLicense(license.id);
+      const currentActiveCount = await db.countActiveMachinesForLicense(license.id);
       if (currentActiveCount >= license.max_machines) {
-        db.logAudit({
+        await db.logAudit({
           license_key: licenseKey,
           machine_fingerprint: machineFingerprint,
           action: 'ACTIVATE_REJECTED_SLOT_FULL',
@@ -97,7 +97,7 @@ export class LicenseController {
     }
 
     // Đăng ký hoặc cập nhật thông tin máy
-    const machine = db.registerOrUpdateMachine({
+    const machine = await db.registerOrUpdateMachine({
       license_id: license.id,
       machine_fingerprint: machineFingerprint,
       machine_name: machineName || 'Industrial-PC',
@@ -128,7 +128,7 @@ export class LicenseController {
     // Ký số payload bằng RSA Private Key
     const signedPackage = LicenseCrypto.signPayload(payload, config.keysDir);
 
-    db.logAudit({
+    await db.logAudit({
       license_key: licenseKey,
       machine_fingerprint: machineFingerprint,
       action: 'ACTIVATE_SUCCESS',
@@ -148,16 +148,16 @@ export class LicenseController {
    * Định kỳ gửi từ máy trạm để duy trì bản quyền và nhận lệnh từ xa
    */
   public static async heartbeat(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '';
-    const { licenseKey, machineFingerprint, appVersion } = req.body;
+    const { machineFingerprint, appVersion } = req.body;
 
     if (!machineFingerprint) {
       res.status(400).json({ success: false, message: 'Thiếu machineFingerprint.' });
       return;
     }
 
-    const machine = db.updateHeartbeat(machineFingerprint, clientIp, appVersion);
+    const machine = await db.updateHeartbeat(machineFingerprint, clientIp, appVersion);
     const serverTimeUtc = new Date().toISOString();
 
     if (!machine) {
@@ -193,7 +193,7 @@ export class LicenseController {
 
     // Kiểm tra tính hợp lệ của license liên kết
     if (machine.license_id) {
-      const license = db.getLicenseById(machine.license_id);
+      const license = await db.getLicenseById(machine.license_id);
       if (!license || license.status === 'Revoked') {
         res.json({
           success: true,
@@ -216,7 +216,7 @@ export class LicenseController {
     }
 
     // Kiểm tra xem máy có signed package mới (ví dụ khi Admin đổi gói/thời hạn)
-    const reg = db.getClientRegistrationByFingerprint(machineFingerprint);
+    const reg = await db.getClientRegistrationByFingerprint(machineFingerprint);
     let pkg = undefined;
     if (reg && reg.signed_package) {
       try {
@@ -251,7 +251,7 @@ export class LicenseController {
    * Ký số thủ công tạo file .lic từ file .req (Dành cho Admin hoặc máy không mạng)
    */
   public static async offlineSign(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const {
       requestCode, // Chuỗi Base64 hoặc JSON parse từ file .req
       licenseKey,
@@ -290,9 +290,9 @@ export class LicenseController {
       }
 
       // Kiểm tra hoặc tự động tạo License trong DB nếu chưa có
-      let license = db.getLicenseByKey(licenseKey);
+      let license = await db.getLicenseByKey(licenseKey);
       if (!license) {
-        license = db.createLicense({
+        license = await db.createLicense({
           license_key: licenseKey,
           customer_name: customerName || 'Offline Customer',
           edition: edition || 'Enterprise',
@@ -310,7 +310,7 @@ export class LicenseController {
       }
 
       // Ghi nhận máy vào DB
-      db.registerOrUpdateMachine({
+      await db.registerOrUpdateMachine({
         license_id: license.id,
         machine_fingerprint: machineFingerprint,
         machine_name: machineName || 'Offline-PC',
@@ -339,7 +339,7 @@ export class LicenseController {
       const signedPackage = LicenseCrypto.signPayload(payload, config.keysDir);
       const licenseFileContent = Buffer.from(JSON.stringify(signedPackage, null, 2)).toString('base64');
 
-      db.logAudit({
+      await db.logAudit({
         license_key: licenseKey,
         machine_fingerprint: machineFingerprint,
         action: 'OFFLINE_SIGN_SUCCESS',
@@ -363,7 +363,7 @@ export class LicenseController {
    * Máy trạm mới khởi động tự động gửi thông tin đăng ký lên Server
    */
   public static async autoRegister(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '';
 
     const {
@@ -384,7 +384,7 @@ export class LicenseController {
       return;
     }
 
-    const { registration, isNew } = db.upsertClientRegistration({
+    const { registration, isNew } = await db.upsertClientRegistration({
       machine_fingerprint: machineFingerprint.trim(),
       formatted_machine_code: formattedMachineCode.trim(),
       machine_name: (machineName || 'Unknown-PC').trim(),
@@ -395,7 +395,7 @@ export class LicenseController {
     });
 
     // 1. Kiểm tra trạng thái máy trạm trong bảng machines nếu đã từng tồn tại
-    const machine = db.getMachineByFingerprint(machineFingerprint.trim());
+    const machine = await db.getMachineByFingerprint(machineFingerprint.trim());
     if (machine) {
       if (machine.is_revoked === 1) {
         res.json({
@@ -420,7 +420,7 @@ export class LicenseController {
     if (registration.status === 'Approved' && registration.signed_package) {
       // Kiểm tra license liên kết
       if (registration.assigned_license_id) {
-        const lic = db.getLicenseById(registration.assigned_license_id);
+        const lic = await db.getLicenseById(registration.assigned_license_id);
         if (!lic || lic.status === 'Revoked') {
           res.json({
             success: false,
@@ -482,7 +482,7 @@ export class LicenseController {
    * Máy trạm kiểm tra trạng thái phê duyệt của mình
    */
   public static async checkRegistration(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const fingerprint = (req.query.fingerprint as string)?.trim();
 
     if (!fingerprint) {
@@ -491,7 +491,7 @@ export class LicenseController {
     }
 
     // Kiểm tra máy trạm trong bảng machines
-    const machine = db.getMachineByFingerprint(fingerprint);
+    const machine = await db.getMachineByFingerprint(fingerprint);
     if (machine) {
       if (machine.is_revoked === 1) {
         res.json({
@@ -511,7 +511,7 @@ export class LicenseController {
       }
     }
 
-    const reg = db.getRegistrationByFingerprint(fingerprint);
+    const reg = await db.getRegistrationByFingerprint(fingerprint);
     if (!reg) {
       res.status(404).json({ success: false, status: 'NotRegistered', message: 'Máy trạm chưa từng đăng ký.' });
       return;
@@ -519,7 +519,7 @@ export class LicenseController {
 
     if (reg.status === 'Approved' && reg.signed_package) {
       if (reg.assigned_license_id) {
-        const lic = db.getLicenseById(reg.assigned_license_id);
+        const lic = await db.getLicenseById(reg.assigned_license_id);
         if (!lic || lic.status === 'Revoked') {
           res.json({
             success: false,

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Json;
@@ -11,6 +12,16 @@ namespace VisionInspectionApp.Application.Licensing;
 
 public sealed class LicenseService : ILicenseService, IDisposable
 {
+    public const string DefaultServerUrl = "https://vision2026-license-server.vercel.app";
+
+    public static readonly IReadOnlyList<string> DefaultServerUrlCandidates = new[]
+    {
+        DefaultServerUrl,
+        "http://vision2026.ddns.net:3006",
+        "http://localhost:3006",
+        "http://localhost:4000"
+    };
+
     private static readonly HttpClient HttpClient = new() { Timeout = TimeSpan.FromSeconds(10) };
     private readonly string _storageDir;
     private readonly string _licenseVaultPath;
@@ -21,7 +32,7 @@ public sealed class LicenseService : ILicenseService, IDisposable
     private LicensePayload? _currentLicense;
     private SignedLicensePackage? _currentPackage;
     private Timer? _heartbeatTimer;
-    private string _serverUrl = "http://localhost:4000";
+    private string _serverUrl = DefaultServerUrl;
     private bool _isPendingApproval;
     private string? _pendingApprovalMessage;
 
@@ -38,10 +49,10 @@ public sealed class LicenseService : ILicenseService, IDisposable
         get => _serverUrl;
         set
         {
-            var normalized = value?.Trim().TrimEnd('/') ?? "http://localhost:4000";
+            var normalized = value?.Trim().TrimEnd('/') ?? DefaultServerUrl;
             if (string.IsNullOrWhiteSpace(normalized))
             {
-                normalized = "http://localhost:4000";
+                normalized = DefaultServerUrl;
             }
 
             if (_serverUrl != normalized)
@@ -111,7 +122,7 @@ public sealed class LicenseService : ILicenseService, IDisposable
         // 1. Tham số khởi tạo trực tiếp (initialServerUrl)
         // 2. Tệp cấu hình lưu trữ cục bộ (server.cfg)
         // 3. Biến môi trường VISION_LICENSE_SERVER_URL
-        // 4. Mặc định "http://localhost:4000"
+        // 4. Mặc định DefaultServerUrl ("https://vision2026-license-server.vercel.app")
         if (!string.IsNullOrWhiteSpace(initialServerUrl))
         {
             _serverUrl = initialServerUrl.Trim().TrimEnd('/');

@@ -411,14 +411,45 @@ CXHaZZurRVGX356/sxnhBHOf/51FCPI+QBbqBYIbJueeh3ATyCcKRPHExnh4+zyg
         Console.WriteLine("PASSED (Inspection correctly blocked when unlicensed & unlocked when active)");
     }
 
+    public static void RunDefaultServerAndOfflineTests()
+    {
+        Console.WriteLine("\n========================================================");
+        Console.WriteLine("  LICENSE DEFAULT SERVER & SAFE OFFLINE/READONLY TESTS  ");
+        Console.WriteLine("========================================================");
+
+        Test1_HardwareFingerprint_ConsistencyAndFormatting();
+        Test2_Rsa2048_CanonicalJson_SignAndVerify();
+        Test3_AntiTampering_PayloadTamperDetection();
+        Test4_AntiCloning_DifferentMachineRejected();
+        Test5_AntiClockTampering_DetectsClockRollback();
+        Test6_OfflineActivation_Workflow();
+        Test7_InspectionExecution_GuardedByLicense();
+        Test14_ServerUrl_PersistenceAcrossRestarts();
+
+        Console.Write("[Test Live Read-Only] Default candidate #1 health check... ");
+        if (LicenseService.DefaultServerUrlCandidates.Count == 0 ||
+            LicenseService.DefaultServerUrlCandidates[0] != "https://vision2026-license-server.vercel.app")
+        {
+            throw new Exception("Candidate #1 must be https://vision2026-license-server.vercel.app!");
+        }
+        var liveUrl = GetLiveLicenseServerUrlAsync().GetAwaiter().GetResult();
+        if (liveUrl != "https://vision2026-license-server.vercel.app")
+        {
+            throw new Exception($"Expected live candidate #1 'https://vision2026-license-server.vercel.app', got '{liveUrl ?? "null"}'");
+        }
+        Console.WriteLine($"PASSED (Resolved: {liveUrl})");
+
+        Console.WriteLine("\n[SUCCESS] ALL DEFAULT SERVER & SAFE LICENSE TESTS PASSED 100%!");
+        Console.WriteLine("========================================================\n");
+    }
+
     private static async Task<string?> GetLiveLicenseServerUrlAsync()
     {
-        string[] candidates = ["http://vision2026.ddns.net:3006","http://localhost:3006", "http://localhost:4000"];
-        foreach (var url in candidates)
+        foreach (var url in LicenseService.DefaultServerUrlCandidates)
         {
             try
             {
-                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(1) };
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
                 var healthRes = await http.GetAsync($"{url}/health");
                 if (healthRes.IsSuccessStatusCode)
                 {
@@ -1039,22 +1070,41 @@ CXHaZZurRVGX356/sxnhBHOf/51FCPI+QBbqBYIbJueeh3ATyCcKRPHExnh4+zyg
 
     private static void Test14_ServerUrl_PersistenceAcrossRestarts()
     {
-        Console.Write("[Test 14] License Server URL Persistence Across Restarts... ");
+        Console.Write("[Test 14] License Server URL Default, Candidate #1 & Persistence... ");
 
         var tempTestDir = Path.Combine(Path.GetTempPath(), "V26_Test_ServerUrl_" + Guid.NewGuid().ToString("N"));
+        var originalEnvUrl = Environment.GetEnvironmentVariable("VISION_LICENSE_SERVER_URL");
         try
         {
+            Environment.SetEnvironmentVariable("VISION_LICENSE_SERVER_URL", null);
+
+            if (LicenseService.DefaultServerUrl != "https://vision2026-license-server.vercel.app")
+            {
+                throw new Exception($"Unexpected DefaultServerUrl: '{LicenseService.DefaultServerUrl}'");
+            }
+            if (LicenseService.DefaultServerUrlCandidates.Count == 0 ||
+                LicenseService.DefaultServerUrlCandidates[0] != LicenseService.DefaultServerUrl)
+            {
+                throw new Exception("DefaultServerUrl must be the first item in DefaultServerUrlCandidates!");
+            }
+
             // 1. Khởi tạo instance lần đầu với thư mục cấu hình tạm
+            string customServer = "http://vision2026.ddns.net:3006";
             using (var service1 = new LicenseService(tempTestDir))
             {
-                // Mặc định phải là localhost:4000 (nếu không có env override)
-                if (string.IsNullOrWhiteSpace(service1.ServerUrl))
+                if (service1.ServerUrl != LicenseService.DefaultServerUrl)
                 {
-                    throw new Exception("Default ServerUrl must not be empty!");
+                    throw new Exception($"Expected default ServerUrl '{LicenseService.DefaultServerUrl}', got: '{service1.ServerUrl}'");
+                }
+
+                // Gán rỗng phải fallback về DefaultServerUrl
+                service1.ServerUrl = "   ";
+                if (service1.ServerUrl != LicenseService.DefaultServerUrl)
+                {
+                    throw new Exception($"Empty ServerUrl should fallback to '{LicenseService.DefaultServerUrl}', got: '{service1.ServerUrl}'");
                 }
 
                 // Người dùng thay đổi URL máy chủ trên giao diện sang địa chỉ khác
-                string customServer = "http://vision2026.ddns.net:3006";
                 service1.ServerUrl = customServer;
 
                 // Kiểm tra tệp server.cfg đã được tạo trên đĩa
@@ -1075,10 +1125,9 @@ CXHaZZurRVGX356/sxnhBHOf/51FCPI+QBbqBYIbJueeh3ATyCcKRPHExnh4+zyg
             // Khởi tạo instance mới hoàn toàn trỏ vào cùng thư mục lưu trữ tempTestDir (không truyền initialServerUrl)
             using (var service2 = new LicenseService(tempTestDir))
             {
-                // Assert: ServerUrl phải được khôi phục chính xác từ server.cfg mà không bị quay về localhost:4000!
-                if (service2.ServerUrl != "http://192.168.1.188:4000")
+                if (service2.ServerUrl != customServer)
                 {
-                    throw new Exception($"ServerUrl persistence failed! Expected 'http://192.168.1.188:4000', but got: '{service2.ServerUrl}'");
+                    throw new Exception($"ServerUrl persistence failed! Expected '{customServer}', but got: '{service2.ServerUrl}'");
                 }
 
                 // Thử cập nhật qua phương thức SaveServerUrl
@@ -1100,10 +1149,11 @@ CXHaZZurRVGX356/sxnhBHOf/51FCPI+QBbqBYIbJueeh3ATyCcKRPHExnh4+zyg
                 }
             }
 
-            Console.WriteLine("PASSED (ServerUrl saved to disk and loaded correctly across app restarts!)");
+            Console.WriteLine("PASSED (DefaultServerUrl=Vercel, Candidate #1 verified & persistence OK!)");
         }
         finally
         {
+            Environment.SetEnvironmentVariable("VISION_LICENSE_SERVER_URL", originalEnvUrl);
             if (Directory.Exists(tempTestDir))
             {
                 try { Directory.Delete(tempTestDir, true); } catch { }

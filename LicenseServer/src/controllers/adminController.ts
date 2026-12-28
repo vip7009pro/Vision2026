@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
-import { DatabaseManager } from '../database';
+import { DatabaseManager, getDefaultFeaturesForEdition } from '../database';
 import { BackupPayload } from '../database/dataMigration';
 import { LicenseCrypto } from '../crypto/licenseCrypto';
 import { config } from '../config';
@@ -37,8 +37,8 @@ export class AdminController {
    * GET /api/v1/admin/dashboard
    */
   public static async getDashboard(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
-    const stats = db.getDashboardStats();
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
+    const stats = await db.getDashboardStats();
     res.json({ success: true, stats });
   }
 
@@ -46,8 +46,8 @@ export class AdminController {
    * GET /api/v1/admin/clients
    */
   public static async listClients(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
-    const machines = db.listAllMachines();
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
+    const machines = await db.listAllMachines();
     res.json({ success: true, clients: machines });
   }
 
@@ -56,7 +56,7 @@ export class AdminController {
    * Thu hồi bản quyền từ xa
    */
   public static async revokeMachine(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const { machineFingerprint, reason } = req.body;
 
     if (!machineFingerprint) {
@@ -64,9 +64,9 @@ export class AdminController {
       return;
     }
 
-    const ok = db.setMachineRevoked(machineFingerprint, true, reason || 'Thu hồi bởi Quản trị viên');
+    const ok = await db.setMachineRevoked(machineFingerprint, true, reason || 'Thu hồi bởi Quản trị viên');
     if (ok) {
-      db.logAudit({
+      await db.logAudit({
         machine_fingerprint: machineFingerprint,
         action: 'ADMIN_REVOKE_MACHINE',
         details: { reason }
@@ -82,10 +82,10 @@ export class AdminController {
    * Tạm khóa máy trạm
    */
   public static async suspendMachine(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const { machineFingerprint, suspend } = req.body;
 
-    const ok = db.setMachineSuspended(machineFingerprint, suspend !== false);
+    const ok = await db.setMachineSuspended(machineFingerprint, suspend !== false);
     if (ok) {
       res.json({ success: true, message: `Đã ${suspend !== false ? 'tạm khóa' : 'mở khóa'} máy trạm thành công!` });
     } else {
@@ -98,12 +98,12 @@ export class AdminController {
    * Bỏ thu hồi / Kích hoạt lại máy trạm
    */
   public static async activateMachine(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const { machineFingerprint } = req.body;
 
-    const ok = db.setMachineRevoked(machineFingerprint, false);
+    const ok = await db.setMachineRevoked(machineFingerprint, false);
     if (ok) {
-      db.setMachineSuspended(machineFingerprint, false);
+      await db.setMachineSuspended(machineFingerprint, false);
       res.json({ success: true, message: 'Đã khôi phục trạng thái hoạt động cho máy trạm!' });
     } else {
       res.status(404).json({ success: false, message: 'Không tìm thấy máy trạm.' });
@@ -115,12 +115,12 @@ export class AdminController {
    * Hủy liên kết máy cũ để cho phép chuyển sang máy mới
    */
   public static async transferMachine(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const { machineFingerprint } = req.body;
 
-    const ok = db.deleteMachine(machineFingerprint);
+    const ok = await db.deleteMachine(machineFingerprint);
     if (ok) {
-      db.logAudit({
+      await db.logAudit({
         machine_fingerprint: machineFingerprint,
         action: 'ADMIN_TRANSFER_DELETED_OLD_MACHINE'
       });
@@ -134,8 +134,8 @@ export class AdminController {
    * GET /api/v1/admin/licenses
    */
   public static async listLicenses(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
-    const licenses = db.listLicenses();
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
+    const licenses = await db.listLicenses();
     res.json({ success: true, licenses });
   }
 
@@ -144,7 +144,7 @@ export class AdminController {
    * Tạo License Key mới
    */
   public static async createLicense(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const {
       customerName,
       edition,
@@ -167,20 +167,9 @@ export class AdminController {
       ? customKey.trim().toUpperCase()
       : LicenseCrypto.generateLicenseKey(finalEdition.substring(0, 3));
 
-    const defaultFeatures = [
-      'InspectionEngine',
-      'HighSpeedCamera',
-      'PlcBridge',
-      'OqcScanner',
-      'AI_OCR_Industrial',
-      'LightingController',
-      'DatabaseIntegration',
-      'MultiCameraSupport',
-      'SurfaceCompare',
-      'ContourCompare'
-    ];
+    const defaultFeatures = getDefaultFeaturesForEdition('Enterprise');
 
-    const license = db.createLicense({
+    const license = await db.createLicense({
       license_key: key,
       customer_name: customerName.trim(),
       edition: finalEdition,
@@ -194,7 +183,7 @@ export class AdminController {
       notes: notes || null
     });
 
-    db.logAudit({
+    await db.logAudit({
       license_key: key,
       action: 'ADMIN_CREATE_LICENSE',
       details: { customerName, edition: finalEdition }
@@ -211,8 +200,8 @@ export class AdminController {
    * GET /api/v1/admin/pending-registrations
    */
   public static async listPendingRegistrations(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
-    const rawList = db.listPendingRegistrations();
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
+    const rawList = await db.listPendingRegistrations();
     const pending = rawList.map(r => ({
       ...r,
       fingerprint: r.machine_fingerprint,
@@ -231,7 +220,7 @@ export class AdminController {
    * 1-Click Approve hoặc Custom Approve
    */
   public static async approveRegistration(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const {
       registrationId,
       licenseId,
@@ -249,8 +238,8 @@ export class AdminController {
       return;
     }
 
-    const expDays = req.body.expirationDays !== undefined ? req.body.expirationDays : req.body.durationDays;
-    const result = db.approveClientRegistration(registrationId, {
+    const expDays = expirationDays !== undefined ? expirationDays : req.body.durationDays;
+    const result = await db.approveClientRegistration(registrationId, {
       license_id: licenseId,
       customer_name: customerName,
       edition: edition || 'Enterprise',
@@ -273,13 +262,13 @@ export class AdminController {
    * Xóa hoàn toàn máy trạm khỏi hệ thống
    */
   public static async deleteMachine(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const { machineFingerprint } = req.body;
     if (!machineFingerprint) {
       res.status(400).json({ success: false, message: 'Thiếu machineFingerprint.' });
       return;
     }
-    const success = db.deleteMachine(machineFingerprint);
+    const success = await db.deleteMachine(machineFingerprint);
     res.json({ success, message: success ? 'Đã xóa hoàn toàn máy trạm khỏi hệ thống.' : 'Không tìm thấy máy trạm.' });
   }
 
@@ -287,7 +276,7 @@ export class AdminController {
    * POST /api/v1/admin/registration/reject
    */
   public static async rejectRegistration(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const { registrationId, reason } = req.body;
 
     if (!registrationId) {
@@ -295,7 +284,7 @@ export class AdminController {
       return;
     }
 
-    const ok = db.rejectClientRegistration(registrationId, reason);
+    const ok = await db.rejectClientRegistration(registrationId, reason);
     if (ok) {
       res.json({ success: true, message: 'Đã từ chối yêu cầu cấp phép cho máy trạm này.' });
     } else {
@@ -308,7 +297,7 @@ export class AdminController {
    * Xóa vĩnh viễn một License và thu hồi toàn bộ máy trạm đang dùng
    */
   public static async deleteLicense(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const { licenseId } = req.body;
 
     if (!licenseId) {
@@ -316,7 +305,7 @@ export class AdminController {
       return;
     }
 
-    const ok = db.deleteLicense(licenseId);
+    const ok = await db.deleteLicense(licenseId);
     if (ok) {
       res.json({ success: true, message: 'Đã xóa vĩnh viễn License Key và thu hồi toàn bộ máy trạm liên kết thành công!' });
     } else {
@@ -329,7 +318,7 @@ export class AdminController {
    * Thay đổi gói cước (Basic/Pro/Enterprise) hoặc thời hạn (Vĩnh viễn/1 năm/Dùng thử) cho máy trạm cụ thể
    */
   public static async changeMachinePlan(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const { machineFingerprint, edition, licenseType, durationDays } = req.body;
 
     if (!machineFingerprint) {
@@ -337,7 +326,7 @@ export class AdminController {
       return;
     }
 
-    const result = db.changeMachinePlan(machineFingerprint, {
+    const result = await db.changeMachinePlan(machineFingerprint, {
       edition: edition || 'Enterprise',
       licenseType: licenseType || 'Perpetual',
       durationDays: durationDays !== undefined ? parseInt(durationDays, 10) : 0
@@ -354,13 +343,13 @@ export class AdminController {
    * POST /api/v1/admin/registration/reset
    */
   public static async resetRegistration(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const { machineFingerprint } = req.body;
     if (!machineFingerprint) {
       res.status(400).json({ success: false, message: 'Thiếu machineFingerprint.' });
       return;
     }
-    db.resetClientRegistration(machineFingerprint);
+    await db.resetClientRegistration(machineFingerprint);
     res.json({ success: true, message: 'Đã xóa đăng ký cũ của máy trạm để test đăng ký mới.' });
   }
 
@@ -369,8 +358,8 @@ export class AdminController {
    * Xuất toàn bộ dữ liệu (CSDL + cặp khóa RSA) để sao lưu hoặc di trú sang máy chủ mới.
    */
   public static async exportData(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
-    const backup = db.exportAllData();
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
+    const backup = await db.exportAllData();
 
     try {
       backup.keys = LicenseCrypto.exportKeyPair(config.keysDir);
@@ -382,7 +371,7 @@ export class AdminController {
       backup.meta.source = req.headers.host || '';
     }
 
-    db.logAudit({
+    await db.logAudit({
       action: 'ADMIN_EXPORT_DATA',
       ip_address: req.ip,
       details: backup.meta?.counts
@@ -400,7 +389,7 @@ export class AdminController {
    * Phục hồi toàn bộ dữ liệu từ file sao lưu (mặc định ghi đè toàn bộ).
    */
   public static async importData(req: Request, res: Response): Promise<void> {
-    const db = DatabaseManager.getInstance(config.dbPath);
+    const db = await DatabaseManager.getReadyInstance(config.dbPath);
     const backup: BackupPayload | undefined = req.body?.backup || req.body?.data || req.body;
     const replace = req.body?.replace !== false;
     const restoreKeys = req.body?.restoreKeys !== false;
@@ -413,11 +402,11 @@ export class AdminController {
       return;
     }
 
-    const before = db.getTableCounts();
+    const before = await db.getTableCounts();
 
     let result;
     try {
-      result = db.importAllData(backup, { replace });
+      result = await db.importAllData(backup, { replace });
     } catch (err: any) {
       res.status(400).json({ success: false, message: `Phục hồi dữ liệu thất bại: ${err.message}` });
       return;
@@ -434,9 +423,9 @@ export class AdminController {
       }
     }
 
-    const after = db.getTableCounts();
+    const after = await db.getTableCounts();
 
-    db.logAudit({
+    await db.logAudit({
       action: 'ADMIN_IMPORT_DATA',
       ip_address: req.ip,
       details: { replace, ...result.imported, keysRestored }

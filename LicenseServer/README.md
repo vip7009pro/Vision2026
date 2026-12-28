@@ -30,9 +30,27 @@ Server sẽ tự động:
 3. Tạo sẵn 1 License Key Enterprise mẫu: `V26-ENT-DEMO-2026-8888`.
 4. Mở Web Admin Dashboard tại: **`http://localhost:4000/`** (Tài khoản: `admin` / `admin@vision2026`).
 
-## 3. Triển Khai Lên Internet (Docker / VPS)
+## 3. Triển Khai Lên Internet
 
-### Sử Dụng Docker
+### Cách A: Vercel Serverless + Neon Postgres (Khuyên dùng)
+Server hỗ trợ song song **Neon Postgres** (khi có `DATABASE_URL`) và **SQLite** (khi chạy Local/Docker).
+
+- **Production URL hiện tại**: `https://vision2026-license-server.vercel.app`
+- **Biến môi trường bắt buộc trên Vercel**:
+  - `DATABASE_URL`: Neon Serverless Postgres connection string (tự bơm khi gắn Neon từ Vercel Storage Marketplace).
+  - `RSA_PRIVATE_KEY` & `RSA_PUBLIC_KEY`: Nội dung PEM hoặc Base64 cặp khóa RSA-2048 (giữ cố định để các file `.lic` đã cấp luôn hợp lệ).
+  - `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_JWT_SECRET`: Thông tin đăng nhập và ký JWT cho Web Admin Dashboard.
+  - `NODE_ENV=production`
+- **Lệnh triển khai từ thư mục `LicenseServer/`**:
+  ```bash
+  vercel link --project vision2026-license-server --yes
+  vercel deploy --prod --yes
+  ```
+- **Lưu ý**:
+  - Thư mục `public/` ở gốc `LicenseServer/` chứa Web Admin Dashboard (được Vercel CDN phục vụ cho `/app.js`, `/style.css` và đóng gói `public/index.html` qua `vercel.json` để `/` trả HTTP `200`).
+  - Giới hạn request body trên Vercel Serverless là **4.5 MB** (dữ liệu hiện tại ~43 KB, thừa sức cho `data/import`).
+
+### Cách B: Sử Dụng Docker / VPS
 ```bash
 docker build -t vision2026-license-server .
 docker run -d -p 4000:4000 -v ./data:/app/data -v ./keys:/app/keys --name vision-license vision2026-license-server

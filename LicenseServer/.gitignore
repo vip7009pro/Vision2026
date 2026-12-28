@@ -7,6 +7,9 @@ build/
 out/
 .tsbuildinfo
 
+# Vercel
+.vercel
+
 # SQLite Database
 data/*.sqlite
 data/*.sqlite-shm
@@ -29,3 +32,6 @@ pnpm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+.vercel
+.env*

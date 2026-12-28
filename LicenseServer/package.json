@@ -3,9 +3,13 @@
   "version": "1.0.0",
   "description": "Enterprise Standalone License Management Server for Vision2026 (Online & Offline Support)",
   "main": "dist/server.js",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "dev": "ts-node src/server.ts",
-    "build": "tsc && node -e \"require('fs').cpSync('src/public', 'dist/public', {recursive: true})\"",
+    "compile": "tsc",
+    "typecheck": "tsc --noEmit",
     "start": "node dist/server.js",
     "gen-keys": "node -e \"require('./dist/crypto/licenseCrypto').LicenseCrypto.ensureKeyPair()\""
   },
@@ -18,6 +22,7 @@
   "author": "Vision2026 Team",
   "license": "ISC",
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

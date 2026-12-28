@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
@@ -39,6 +40,8 @@ public partial class LicenseViewModel : ObservableObject
 
     [ObservableProperty]
     private string _serverUrlInput = string.Empty;
+
+    public IReadOnlyList<string> ServerUrlCandidates => LicenseService.DefaultServerUrlCandidates;
 
     [ObservableProperty]
     private bool _isBusy;
@@ -200,7 +203,7 @@ public partial class LicenseViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(ServerUrlInput))
         {
-            ServerUrlInput = "http://localhost:4000";
+            ServerUrlInput = LicenseService.DefaultServerUrl;
         }
 
         var url = ServerUrlInput.Trim();
