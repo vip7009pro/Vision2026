@@ -104,29 +104,34 @@ public static class JobRunParametersPlcTests
         var productChip = FindByName(toolDoc, "ProductCodeInputChip");
         var stopChip = FindByName(toolDoc, "StopPointInputChip");
         var stepChip = FindByName(toolDoc, "StepSizeInputChip");
+        var stopEaChip = FindByName(toolDoc, "StopEaInputChip");
         var plcChipsPanel = FindByName(toolDoc, "PlcMachineStateChipsPanel");
         var txtStop = FindByName(toolDoc, "TxtJobStopPoint");
         var txtStep = FindByName(toolDoc, "TxtJobStepSize");
+        var txtStopEa = FindByName(toolDoc, "TxtJobStopEa");
 
         Assert(productChip != null, "Thiếu ProductCodeInputChip");
         Assert(stopChip != null && txtStop != null, "Thiếu StopPointInputChip hoặc TxtJobStopPoint");
         Assert(stepChip != null && txtStep != null, "Thiếu StepSizeInputChip hoặc TxtJobStepSize");
+        Assert(stopEaChip != null && txtStopEa != null, "Thiếu StopEaInputChip hoặc TxtJobStopEa");
         Assert(plcChipsPanel != null, "Thiếu PlcMachineStateChipsPanel");
         Assert(txtStop!.Ancestors().Contains(stopChip), "TxtJobStopPoint phải nằm trong StopPointInputChip");
         Assert(txtStep!.Ancestors().Contains(stepChip), "TxtJobStepSize phải nằm trong StepSizeInputChip");
+        Assert(txtStopEa!.Ancestors().Contains(stopEaChip), "TxtJobStopEa phải nằm trong StopEaInputChip");
 
         var parent = productChip!.Parent!;
-        Assert(stopChip!.Parent == parent && stepChip!.Parent == parent && plcChipsPanel!.Parent == parent,
-            "Mã SP, Điểm dừng, Bước nhảy và cụm chip PLC phải cùng nằm trực tiếp trong DockPanel Row 1");
+        Assert(stopChip!.Parent == parent && stepChip!.Parent == parent && stopEaChip!.Parent == parent && plcChipsPanel!.Parent == parent,
+            "Mã SP, Điểm dừng, Bước nhảy, Stop EA và cụm chip PLC phải cùng nằm trực tiếp trong DockPanel Row 1");
 
         var children = parent.Elements().ToList();
         int idxProduct = children.IndexOf(productChip!);
         int idxStop = children.IndexOf(stopChip!);
         int idxStep = children.IndexOf(stepChip!);
+        int idxStopEa = children.IndexOf(stopEaChip!);
         int idxPlc = children.IndexOf(plcChipsPanel!);
 
-        Assert(idxProduct >= 0 && idxStop == idxProduct + 1 && idxStep == idxStop + 1 && idxPlc == idxStep + 1,
-            $"Thứ tự các phần tử phải là Mã SP ({idxProduct}) -> Điểm dừng ({idxStop}) -> Bước nhảy ({idxStep}) -> Chip PLC ({idxPlc})");
+        Assert(idxProduct >= 0 && idxStop == idxProduct + 1 && idxStep == idxStop + 1 && idxStopEa == idxStep + 1 && idxPlc == idxStopEa + 1,
+            $"Thứ tự các phần tử phải là Mã SP ({idxProduct}) -> Điểm dừng ({idxStop}) -> Bước nhảy ({idxStep}) -> Stop EA ({idxStopEa}) -> Chip PLC ({idxPlc})");
 
         var plcDoc = XDocument.Load(plcWindowXamlPath);
         Assert(FindByName(plcDoc, "CmbHandshakeStopPointAddress") != null, "Thiếu CmbHandshakeStopPointAddress trong PlcManagerWindow.xaml");

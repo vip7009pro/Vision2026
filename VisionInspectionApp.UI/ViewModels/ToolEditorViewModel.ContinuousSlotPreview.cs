@@ -94,9 +94,11 @@ public sealed partial class ToolEditorViewModel
         Interlocked.Increment(ref _processedImageCount);
         RecordPieceCompleted();
 
+        bool stopEaTriggered = false;
         if (result != null && result.Pass)
         {
-            Interlocked.Increment(ref _continuousOkCountRaw);
+            int newOkCount = Interlocked.Increment(ref _continuousOkCountRaw);
+            stopEaTriggered = newOkCount > 0 && TryHandleStopEaReached(newOkCount);
         }
         else
         {
@@ -106,7 +108,7 @@ public sealed partial class ToolEditorViewModel
         double totalMs = result?.Timings?.TotalMs ?? 0.0;
         Volatile.Write(ref _latestContinuousTotalTimeMsRaw, totalMs);
 
-        if (updateStatsNow)
+        if (updateStatsNow || stopEaTriggered)
         {
             UpdateContinuousStats();
         }

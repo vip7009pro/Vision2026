@@ -837,6 +837,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
             Interlocked.Exchange(ref _droppedContinuousFramesCount, 0);
             ResetContinuousCounters();
+            ResetStopEaCycleState();
             QueueCurrentCount = 0;
             UpdateQueueVisuals();
             if (IsRunningContinuous)
@@ -1551,6 +1552,7 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 _config.StopPoint = JobStopPoint;
                 _config.StepSize = JobStepSize;
+                _config.StopEa = JobStopEa;
             }
 
             if (_handshakeStateMachine == null)
@@ -1564,6 +1566,7 @@ namespace VisionInspectionApp.UI.ViewModels
         private void StopContinuousFlow()
         {
             Interlocked.Increment(ref _continuousStartGeneration);
+            ResetStopEaCycleState();
             FlushFinalPlcTimingToInspectionLog();
 
             try

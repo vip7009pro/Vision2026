@@ -670,7 +670,8 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 ProductCode = ProductCode,
                 StopPoint = JobStopPoint,
-                StepSize = JobStepSize
+                StepSize = JobStepSize,
+                StopEa = JobStopEa
             };
             _config.ToolGraph ??= new ToolGraph();
             var node = new ToolGraphNodeViewModel
@@ -701,7 +702,8 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 ProductCode = ProductCode,
                 StopPoint = JobStopPoint,
-                StepSize = JobStepSize
+                StepSize = JobStepSize,
+                StopEa = JobStopEa
             };
             _config.ToolGraph ??= new ToolGraph();
             node.PropertyChanged += Node_PropertyChanged;

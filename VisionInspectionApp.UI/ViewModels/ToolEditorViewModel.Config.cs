@@ -133,6 +133,8 @@ namespace VisionInspectionApp.UI.ViewModels
             ProductCode = string.Empty;
             JobStopPoint = VisionConfig.DefaultStopPoint;
             JobStepSize = VisionConfig.DefaultStepSize;
+            JobStopEa = VisionConfig.DefaultStopEa;
+            ResetStopEaCycleState();
             _lastRun = null;
             _lastRunError = null;
             SelectedNode = null;
@@ -199,6 +201,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
             _config.StopPoint = JobStopPoint;
             _config.StepSize = JobStepSize;
+            _config.StopEa = JobStopEa;
     
             _config.ToolGraph.Edges = Edges.Select(e => new ToolGraphEdge { FromNodeId = e.FromNodeId, ToNodeId = e.ToNodeId, FromPort = e.FromPort, ToPort = e.ToPort }).ToList();
         }
@@ -225,6 +228,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 ProductCode = _config.ProductCode;
                 JobStopPoint = Math.Clamp(_config.StopPoint, 0, short.MaxValue);
                 JobStepSize = Math.Clamp(_config.StepSize, 0, short.MaxValue);
+                JobStopEa = Math.Max(0, _config.StopEa);
+                ResetStopEaCycleState();
                 EnsureTemplatePathsAbsolute(_config);
                 RefreshOriginTemplatePreview();
                 Nodes.Clear();
@@ -541,7 +546,8 @@ namespace VisionInspectionApp.UI.ViewModels
                 {
                     ProductCode = ProductCode,
                     StopPoint = JobStopPoint,
-                    StepSize = JobStepSize
+                    StepSize = JobStepSize,
+                    StopEa = JobStopEa
                 };
             }
 
@@ -554,6 +560,7 @@ namespace VisionInspectionApp.UI.ViewModels
             _config.ProductCode = ProductCode;
             _config.StopPoint = JobStopPoint;
             _config.StepSize = JobStepSize;
+            _config.StopEa = JobStopEa;
             SyncToolGraphToConfig();
             
             try
@@ -767,6 +774,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
             _config.StopPoint = JobStopPoint;
             _config.StepSize = JobStepSize;
+            _config.StopEa = JobStopEa;
 
             var validRefNames = new HashSet<string>(Nodes.Select(n => n.RefName).Where(x => !string.IsNullOrWhiteSpace(x)), StringComparer.OrdinalIgnoreCase);
             VisionToolRegistry.Default.PruneAllOrphans(_config, validRefNames);
@@ -790,6 +798,8 @@ namespace VisionInspectionApp.UI.ViewModels
             ProductCode = config.ProductCode;
             JobStopPoint = Math.Clamp(config.StopPoint, 0, short.MaxValue);
             JobStepSize = Math.Clamp(config.StepSize, 0, short.MaxValue);
+            JobStopEa = Math.Max(0, config.StopEa);
+            ResetStopEaCycleState();
             Nodes.Clear();
             Edges.Clear();
             if (config.ToolGraph != null)

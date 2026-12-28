@@ -296,6 +296,48 @@
                 </StackPanel>
             </Border>
 
+            <!-- 0a-3. Stop EA (Job-specific, dừng cuộn đủ hàng theo Tổng OK) -->
+            <Border x:Name="StopEaInputChip"
+                    CornerRadius="8"
+                    BorderThickness="1"
+                    Padding="8,2,5,2"
+                    Height="26"
+                    VerticalAlignment="Center"
+                    Margin="0,0,6,0"
+                    ToolTip="Stop EA theo từng Job (số lượng OK để báo cuộn đủ hàng). 0 = không dừng máy (tương thích job cũ). Bật/tắt và cài tag xung trong cửa sổ Bắt tay 24/7.">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="{DynamicResource PanelBackgroundBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+                        <Style.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter Property="BorderBrush" Value="#F59E0B" />
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Stop EA" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,5,0" />
+                    <Rectangle Width="1" Height="13" Fill="{DynamicResource BorderBrush}" Margin="0,0,5,0" VerticalAlignment="Center" />
+                    <TextBox x:Name="TxtJobStopEa"
+                             Width="58"
+                             Height="20"
+                             Text="{Binding JobStopEa, UpdateSourceTrigger=LostFocus}"
+                             PreviewTextInput="JobIntParamTextBox_PreviewTextInput"
+                             PreviewKeyDown="JobIntParamTextBox_PreviewKeyDown"
+                             LostFocus="JobStopEaTextBox_LostFocus"
+                             HorizontalContentAlignment="Center"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Foreground="{DynamicResource TextBrush}"
+                             CaretBrush="{DynamicResource TextBrush}"
+                             FontSize="11.5"
+                             FontWeight="Bold"
+                             VerticalContentAlignment="Center"
+                             Padding="2,0" />
+                </StackPanel>
+            </Border>
+
             <!-- 0b. 3 Chip Hiển Thị Màu Trạng Thái PLC Hiện Tại (Đang chạy / Idle / Dừng) -->
             <StackPanel x:Name="PlcMachineStateChipsPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
                 <!-- Chip 1: Đang chạy (RUN) -->
@@ -2385,6 +2427,78 @@
                 <TextBlock Text="{Binding StatusBarText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
             </StatusBarItem>
         </StatusBar>
+
+        <!-- Popup Modal: Cuộn đã đủ hàng (Stop EA) -->
+        <Grid x:Name="StopEaReachedPopupOverlay"
+              Grid.Row="0"
+              Grid.RowSpan="4"
+              Margin="-8"
+              Panel.ZIndex="9999"
+              Background="#AA000000"
+              Visibility="{Binding IsStopEaPopupVisible, Converter={StaticResource BoolToVis}}">
+            <Border MaxWidth="460"
+                    MinWidth="360"
+                    Padding="28,24"
+                    CornerRadius="12"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Background="{DynamicResource PanelBackgroundBrush}"
+                    BorderBrush="#F59E0B"
+                    BorderThickness="2">
+                <Border.Effect>
+                    <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="6" Opacity="0.55" />
+                </Border.Effect>
+                <StackPanel HorizontalAlignment="Center">
+                    <Border Width="56"
+                            Height="56"
+                            CornerRadius="28"
+                            Background="#2810B981"
+                            BorderBrush="#10B981"
+                            BorderThickness="2"
+                            HorizontalAlignment="Center"
+                            Margin="0,0,0,14">
+                        <TextBlock Text="📦"
+                                   FontSize="26"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock x:Name="TxtStopEaPopupMessage"
+                               Text="{Binding StopEaPopupMessage}"
+                               FontSize="22"
+                               FontWeight="Bold"
+                               Foreground="#F59E0B"
+                               HorizontalAlignment="Center"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding StopEaPopupDetailText}"
+                               FontSize="14.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextBrush}"
+                               HorizontalAlignment="Center"
+                               TextAlignment="Center"
+                               Margin="0,10,0,0" />
+                    <TextBlock Text="{Binding StopEaPopupStatusNote}"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               HorizontalAlignment="Center"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap"
+                               Margin="0,8,0,20" />
+                    <Button x:Name="BtnStopEaPopupOk"
+                            Content="OK"
+                            Command="{Binding ConfirmStopEaReachedCommand}"
+                            MinWidth="150"
+                            Height="40"
+                            FontSize="15"
+                            FontWeight="Bold"
+                            Background="#10B981"
+                            Foreground="White"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            HorizontalAlignment="Center" />
+                </StackPanel>
+            </Border>
+        </Grid>
 </Grid>
 </UserControl>
 

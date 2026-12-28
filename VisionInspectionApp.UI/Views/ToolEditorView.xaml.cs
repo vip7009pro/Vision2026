@@ -99,6 +99,20 @@ public partial class ToolEditorView : UserControl
 
         if (e.Key == Key.Enter && sender is TextBox tb)
         {
+            if (ReferenceEquals(tb, TxtJobStopEa) && string.IsNullOrWhiteSpace(tb.Text))
+            {
+                tb.Text = "0";
+            }
+            var be = BindingOperations.GetBindingExpression(tb, TextBox.TextProperty);
+            be?.UpdateSource();
+        }
+    }
+
+    private void JobStopEaTextBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox tb && string.IsNullOrWhiteSpace(tb.Text))
+        {
+            tb.Text = "0";
             var be = BindingOperations.GetBindingExpression(tb, TextBox.TextProperty);
             be?.UpdateSource();
         }
@@ -106,6 +120,19 @@ public partial class ToolEditorView : UserControl
 
     private void ToolEditorView_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (DataContext is ToolEditorViewModel stopEaVm && stopEaVm.IsStopEaPopupVisible)
+        {
+            if (e.Key == Key.Enter || e.Key == Key.Space)
+            {
+                if (stopEaVm.ConfirmStopEaReachedCommand.CanExecute(null))
+                {
+                    stopEaVm.ConfirmStopEaReachedCommand.Execute(null);
+                }
+            }
+            e.Handled = true;
+            return;
+        }
+
         if (!e.Handled && DataContext is ToolEditorViewModel hmiVm)
         {
             Key actualKey = HmiShortcutHelper.ResolveActualKey(e);

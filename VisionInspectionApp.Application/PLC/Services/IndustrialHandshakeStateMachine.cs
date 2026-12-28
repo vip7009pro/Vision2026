@@ -191,6 +191,21 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
     public string StepSizeAddress { get; set; } = "D501";
 
     /// <summary>
+    /// Bật/tắt tính năng dừng cuộn đủ hàng theo Stop EA (mặc định: false).
+    /// </summary>
+    public bool EnableStopEa { get; set; } = false;
+
+    /// <summary>
+    /// Địa chỉ Bit/Tag PLC nhận xung đủ hàng khi Tổng OK đạt Stop EA (ví dụ: M107, Y6_RollFull).
+    /// </summary>
+    public string StopEaPulseTagName { get; set; } = "";
+
+    /// <summary>
+    /// Độ rộng xung đủ hàng phát sang PLC tính bằng ms (mặc định: 200ms).
+    /// </summary>
+    public int StopEaPulseDurationMs { get; set; } = 200;
+
+    /// <summary>
     /// Danh sách cấu hình xuất OK/NG riêng theo từng camera (Bit Bool &amp; Word Int16).
     /// </summary>
     public List<PerCameraPlcOutputConfig> CameraOutputs { get; set; } = new();
@@ -272,6 +287,9 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
         QueueRegisterStart = config.QueueRegisterStart;
         StopPointAddress = config.StopPointAddress;
         StepSizeAddress = config.StepSizeAddress;
+        EnableStopEa = config.EnableStopEa;
+        StopEaPulseTagName = config.StopEaPulseTagName;
+        StopEaPulseDurationMs = Math.Max(20, config.StopEaPulseDurationMs);
         PassSignalType = config.PassSignalType;
         NgSignalType = config.NgSignalType;
         DoneSignalType = config.DoneSignalType;
@@ -505,6 +523,48 @@ public sealed class IndustrialHandshakeStateMachine : IDisposable
     public string? GetEffectivePlcErrorTag() => string.IsNullOrWhiteSpace(PlcErrorTagName) ? null : PlcErrorTagName.Trim();
     public string? GetEffectiveStopPointAddress() => string.IsNullOrWhiteSpace(StopPointAddress) ? null : StopPointAddress.Trim();
     public string? GetEffectiveStepSizeAddress() => string.IsNullOrWhiteSpace(StepSizeAddress) ? null : StepSizeAddress.Trim();
+    public string? GetEffectiveStopEaPulseTag() => string.IsNullOrWhiteSpace(StopEaPulseTagName) ? null : StopEaPulseTagName.Trim();
+
+    /// <summary>
+    /// Kiểm tra điều kiện hiện tại có thể gửi xung đủ hàng (Stop EA) sang PLC hay không.
+    /// </summary>
+    public bool CanSendStopEaPulse()
+    {
+        return !_disposed
+               && IsEnabled
+               && EnableStopEa
+               && _plcManager != null
+               && _plcManager.IsPlcConnected(_plcId)
+               && !string.IsNullOrEmpty(GetEffectiveStopEaPulseTag());
+    }
+
+    /// <summary>
+    /// Phát xung cạnh lên báo cuộn đủ hàng (Stop EA) sang PLC.
+    /// Truyền ignoreGlobalEpoch=true để xung tự hạ về false đúng sau độ rộng xung, tránh kẹt mức 1.
+    /// </summary>
+    public async Task<bool> SendStopEaPulseAsync(CancellationToken ct = default)
+    {
+        if (!CanSendStopEaPulse() || _plcManager == null)
+        {
+            return false;
+        }
+
+        string? tag = GetEffectiveStopEaPulseTag();
+        if (string.IsNullOrEmpty(tag))
+        {
+            return false;
+        }
+
+        int pulseMs = Math.Max(20, StopEaPulseDurationMs > 0 ? StopEaPulseDurationMs : PulseDurationMs);
+        return await EmitSignalCoreAsync(
+            tag,
+            PlcSignalType.RisingEdge,
+            isActive: true,
+            durationOverrideMs: pulseMs,
+            ignoreGlobalEpoch: true,
+            onBeforeAutoReset: null,
+            ct: ct).ConfigureAwait(false);
+    }
 
     private bool HasConfiguredHandshakeTags()
     {

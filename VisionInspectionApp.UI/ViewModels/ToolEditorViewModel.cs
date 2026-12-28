@@ -2486,12 +2486,15 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 ProductCode = "NewProduct",
                 StopPoint = VisionConfig.DefaultStopPoint,
-                StepSize = VisionConfig.DefaultStepSize
+                StepSize = VisionConfig.DefaultStepSize,
+                StopEa = VisionConfig.DefaultStopEa
             };
             VisionInspectionApp.Application.Services.ChessboardCalibrationService.EnsureCalibration(_config);
             ProductCode = "NewProduct";
             JobStopPoint = _config.StopPoint;
             JobStepSize = _config.StepSize;
+            JobStopEa = _config.StopEa;
+            ResetStopEaCycleState();
             CurrentJobFilePath = null;
             CurrentTempWorkingDir = null;
             OnPropertyChanged(nameof(PixelsPerMm));

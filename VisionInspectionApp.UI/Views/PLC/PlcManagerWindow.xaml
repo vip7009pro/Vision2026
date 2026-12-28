@@ -404,6 +404,35 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- Card Cấu hình Dừng Đủ Hàng Theo Số Lượng OK (Stop EA) -->
+                        <Border Style="{StaticResource IndustrialCardBorder}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="📦 Dừng Đủ Hàng Theo Số Lượng OK (Stop EA)" FontWeight="Bold" FontSize="13" Foreground="#F59E0B" Margin="0,0,0,6"/>
+                                <TextBlock Text="Khi tổng số lượng OK đạt tới giá trị Stop EA của Job hiện tại, phần mềm sẽ hiện thông báo &quot;Cuộn đã đủ hàng&quot; và phát xung đủ hàng xuống PLC. Khi bấm OK trên thông báo, phần mềm sẽ tắt thông báo và gửi xung Reset Queue xuống PLC. Các job cũ không có Stop EA (0) sẽ không bị dừng." FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="210"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="210"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <CheckBox x:Name="ChkHandshakeEnableStopEa" Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="4" Content="✅ Bật tính năng dừng cuộn đủ hàng (Stop EA)" IsChecked="{Binding Handshake.EnableStopEa}" FontWeight="Bold" Foreground="#F59E0B" Margin="0,2,0,12" ToolTip="Cho phép kiểm tra Tổng OK so với Stop EA của từng Job, hiện popup 'Cuộn đã đủ hàng' và gửi xung đủ hàng xuống PLC khi đạt ngưỡng."/>
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Tag / Địa chỉ xung đủ hàng (Bit):" Style="{StaticResource IndustrialFieldLabel}"/>
+                                    <ComboBox x:Name="CmbHandshakeStopEaPulseTag" Grid.Row="1" Grid.Column="1" ItemsSource="{Binding AvailableTagNames}" Text="{Binding Handshake.StopEaPulseTagName, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="True" StaysOpenOnEdit="True" MaxDropDownHeight="220" Margin="2" ToolTip="Địa chỉ Bit/Tag PLC nhận xung cạnh lên báo cuộn đủ hàng khi Tổng OK đạt Stop EA (Ví dụ: M107 hoặc Y6_RollFull)"/>
+
+                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="⏱️ Độ rộng xung đủ hàng (ms):" Style="{StaticResource IndustrialFieldLabel}" Margin="12,4,8,4"/>
+                                    <TextBox x:Name="TxtHandshakeStopEaPulseDurationMs" Grid.Row="1" Grid.Column="3" Text="{Binding Handshake.StopEaPulseDurationMs, UpdateSourceTrigger=PropertyChanged}" Margin="2" Padding="4,2" ToolTip="Độ rộng xung cạnh lên (0 -> 1 -> 0) phát sang PLC khi cuộn đủ hàng, tính bằng ms (Mặc định: 200ms)"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
                         <!-- Card Cấu hình 4 Tag Bit Trạng Thái PLC (RUN / IDLE / STOP / ERROR) -->
                         <Border Style="{StaticResource IndustrialCardBorder}" Margin="0,12,0,0">
                             <StackPanel>

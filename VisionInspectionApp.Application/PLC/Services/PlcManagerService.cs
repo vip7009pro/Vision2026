@@ -232,6 +232,11 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
             handshakeTags.Add((handshake.StepSizeAddress, "Tham số Bước nhảy theo Job (Int16)", PlcDataType.Int16));
         }
 
+        if (!string.IsNullOrWhiteSpace(handshake.StopEaPulseTagName))
+        {
+            handshakeTags.Add((handshake.StopEaPulseTagName, "Xung báo cuộn đủ hàng (Stop EA)", PlcDataType.Bool));
+        }
+
         // Đăng ký thêm các tag xuất kết quả OK/NG riêng theo từng camera (Bit Bool & Word Int16)
         if (handshake.CameraOutputs != null)
         {
@@ -650,6 +655,10 @@ public sealed class PlcManagerService : IPlcManagerService, IDisposable
             if (!string.IsNullOrWhiteSpace(IndustrialConfig.Handshake.StepSizeAddress))
             {
                 EnsureTagAddress(IndustrialConfig.Handshake.PlcId, IndustrialConfig.Handshake.StepSizeAddress, PlcDataType.Int16);
+            }
+            if (!string.IsNullOrWhiteSpace(IndustrialConfig.Handshake.StopEaPulseTagName))
+            {
+                EnsureTagAddress(IndustrialConfig.Handshake.PlcId, IndustrialConfig.Handshake.StopEaPulseTagName, PlcDataType.Bool);
             }
 
             // Heartbeat

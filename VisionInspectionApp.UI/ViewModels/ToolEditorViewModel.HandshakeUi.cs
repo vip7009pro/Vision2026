@@ -468,6 +468,9 @@ public sealed partial class ToolEditorViewModel : ObservableObject
         bool enableOnRunOnce = _handshakeStateMachine?.EnableHandshakeOnRunOnce ?? false;
         string stopAddr = _handshakeStateMachine?.GetEffectiveStopPointAddress() ?? "(Chưa đặt)";
         string stepAddr = _handshakeStateMachine?.GetEffectiveStepSizeAddress() ?? "(Chưa đặt)";
+        bool stopEaEnabled = _handshakeStateMachine?.EnableStopEa ?? false;
+        string stopEaTag = _handshakeStateMachine?.GetEffectiveStopEaPulseTag() ?? "(Chưa đặt)";
+        string stopEaTargetText = JobStopEa > 0 ? $"{JobStopEa:N0} EA" : "Không đặt (0)";
         HandshakeStatusToolTip =
             $"🤝 CHU TRÌNH BẮT TAY CÔNG NGHIỆP {(isNonBlocking ? "NON-BLOCKING HÀNG ĐỢI 20 NẤC" : "DETERMINISTIC 24/7")}\n" +
             $"──────────────────────────────────────────────────\n" +
@@ -477,6 +480,7 @@ public sealed partial class ToolEditorViewModel : ObservableObject
             $"• Phương Thức Xuất : {modeStr}\n" +
             $"• Trạng Thái   : {stateDesc}\n" +
             $"• Tham Số Job (Chạy liên tục): Điểm dừng = {JobStopPoint} ({stopAddr}) | Bước nhảy = {JobStepSize} ({stepAddr})\n" +
+            $"• Stop EA (Đủ hàng): {(stopEaEnabled ? "✅ BẬT" : "🔕 TẮT")} | Mục tiêu Job = {stopEaTargetText} | Xung = {stopEaTag}\n" +
             $"• Delay Gửi PLC : {(delayTimeMs > 0 ? $"{delayTimeMs} ms (Đang chờ gửi: {pendingDelayedCount})" : "0 ms (Gửi tức thì)")}\n" +
             $"• Timeout Chờ  : {_handshakeStateMachine?.HandshakeTimeoutMs ?? 500} ms\n" +
             $"──────────────────────────────────────────────────\n" +

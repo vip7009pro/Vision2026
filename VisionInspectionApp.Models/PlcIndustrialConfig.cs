@@ -345,6 +345,36 @@ public sealed class IndustrialHandshakeConfig : INotifyPropertyChanged
     }
 
     /// <summary>
+    /// Bật/tắt tính năng dừng cuộn đủ hàng theo Stop EA (mặc định: false).
+    /// </summary>
+    private bool _enableStopEa = false;
+    public bool EnableStopEa
+    {
+        get => _enableStopEa;
+        set { if (_enableStopEa != value) { _enableStopEa = value; OnPropertyChanged(); } }
+    }
+
+    /// <summary>
+    /// Địa chỉ Bit/Tag PLC nhận xung đủ hàng khi Tổng OK đạt Stop EA (ví dụ: M107, Y6_RollFull).
+    /// </summary>
+    private string _stopEaPulseTagName = "";
+    public string StopEaPulseTagName
+    {
+        get => _stopEaPulseTagName;
+        set { if (_stopEaPulseTagName != value) { _stopEaPulseTagName = value; OnPropertyChanged(); } }
+    }
+
+    /// <summary>
+    /// Độ rộng xung đủ hàng phát sang PLC tính bằng ms (mặc định: 200ms).
+    /// </summary>
+    private int _stopEaPulseDurationMs = 200;
+    public int StopEaPulseDurationMs
+    {
+        get => _stopEaPulseDurationMs;
+        set { if (_stopEaPulseDurationMs != value) { _stopEaPulseDurationMs = value; OnPropertyChanged(); } }
+    }
+
+    /// <summary>
     /// Tag nhận tín hiệu yêu cầu Reset Queue từ PLC (Mặc định: rỗng hoặc M106/X2_ResetQueue).
     /// Khi nhận tín hiệu, Vision sẽ xóa sạch hàng đợi frame và đưa các bộ đếm về 0.
     /// </summary>
@@ -552,6 +582,9 @@ public sealed class IndustrialHandshakeConfig : INotifyPropertyChanged
         QueueRegisterStart = other.QueueRegisterStart;
         StopPointAddress = other.StopPointAddress;
         StepSizeAddress = other.StepSizeAddress;
+        EnableStopEa = other.EnableStopEa;
+        StopEaPulseTagName = other.StopEaPulseTagName;
+        StopEaPulseDurationMs = other.StopEaPulseDurationMs;
         ResultOutputMode = other.ResultOutputMode;
         ResultWordTagName = other.ResultWordTagName;
         PassNumericValue = other.PassNumericValue;

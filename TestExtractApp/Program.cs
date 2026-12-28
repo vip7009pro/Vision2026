@@ -287,6 +287,12 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && (args[0].Equals("stop-ea", StringComparison.OrdinalIgnoreCase) || args[0].Equals("stopea", StringComparison.OrdinalIgnoreCase)))
+        {
+            StopEaTests.RunAllTests();
+            return;
+        }
+
         if (args.Length > 0 && (args[0].Equals("camera-roi", StringComparison.OrdinalIgnoreCase) || args[0].Equals("job-camera-roi", StringComparison.OrdinalIgnoreCase)))
         {
             JobCameraHardwareRoiTests.RunAllTests();

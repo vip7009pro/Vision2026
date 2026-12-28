@@ -468,6 +468,7 @@ public sealed class VisionConfig
 {
     public const int DefaultStopPoint = 8;
     public const int DefaultStepSize = 1;
+    public const int DefaultStopEa = 0;
 
     public string ProductCode { get; set; } = string.Empty;
     public string ProductName { get; set; } = string.Empty;
@@ -481,6 +482,12 @@ public sealed class VisionConfig
     /// Bước nhảy (lưu theo từng Job, mặc định: 1). Truyền 1 lần xuống PLC khi bắt đầu Chạy liên tục.
     /// </summary>
     public int StepSize { get; set; } = DefaultStepSize;
+
+    /// <summary>
+    /// Số lượng OK dừng cuộn đủ hàng (lưu theo từng Job). 0 = chưa cài / không giới hạn
+    /// (tương thích ngược tuyệt đối với các file .job cũ không có trường stopEa -> không dừng máy).
+    /// </summary>
+    public int StopEa { get; set; } = DefaultStopEa;
 
     public double PixelsPerMm { get; set; } = 1.0;
 

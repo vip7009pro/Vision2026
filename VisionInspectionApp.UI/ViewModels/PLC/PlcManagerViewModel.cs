@@ -214,7 +214,7 @@ public partial class PlcManagerViewModel : ObservableObject
             "X0", "X1", "X2", "X3", "X4", "X5", "X6", "X7", "X10", "X11",
             "Y0", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7", "Y10", "Y11",
             "M0", "M1", "M2", "M10", "M100",
-            "M101", "M102", "M103", "M104", "M105", "M106",
+            "M101", "M102", "M103", "M104", "M105", "M106", "M107",
             "M200", "M201", "M202", "M203", "M204", "M205", "M210", "M219",
             "D0", "D10", "D100", "D200", "D300", "D302", "D304", "D500", "D501", "D1000", "D1002", "D2000",
             "MW100", "MW102", "MW200"
@@ -248,7 +248,7 @@ public partial class PlcManagerViewModel : ObservableObject
         {
             Handshake?.ReadyTagName, Handshake?.BusyTagName, Handshake?.DoneTagName, Handshake?.PassTagName, Handshake?.NgTagName, Handshake?.PlcAckTagName, Handshake?.ResetQueueTagName, Handshake?.ResultWordTagName,
             Handshake?.PlcRunTagName, Handshake?.PlcIdleTagName, Handshake?.PlcStopTagName, Handshake?.PlcErrorTagName,
-            Handshake?.StopPointAddress, Handshake?.StepSizeAddress,
+            Handshake?.StopPointAddress, Handshake?.StepSizeAddress, Handshake?.StopEaPulseTagName,
             Heartbeat?.VisionHeartbeatTagName, Heartbeat?.PlcHeartbeatTagName, Heartbeat?.EmergencyStopTagName,
             Motion?.EncoderTagName, Motion?.SpeedTagName,
             ShiftRegister?.RejectTagName
