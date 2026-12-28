@@ -506,7 +506,19 @@ public static partial class RecentSlotOverlayBuilder
                             Angle = obj.Angle,
                             Stroke = strokeColor,
                             StrokeThickness = oc.Pass ? 2.0 : 2.5,
-                            Label = $"#{i + 1} ({obj.Score:P0})"
+                            Label = $"#{i + 1} ({obj.Score:P0}, {obj.Angle:0.#}°)"
+                        });
+
+                        double arrowLen = Math.Max(8.0, Math.Min(bb.Width, bb.Height) * 0.35);
+                        double rad = obj.Angle * Math.PI / 180.0;
+                        dst.Add(new OverlayLineItem
+                        {
+                            X1 = obj.Center.X,
+                            Y1 = obj.Center.Y,
+                            X2 = obj.Center.X + arrowLen * Math.Cos(rad),
+                            Y2 = obj.Center.Y + arrowLen * Math.Sin(rad),
+                            Stroke = Brushes.Gold,
+                            StrokeThickness = 2.0
                         });
                     }
 

@@ -222,7 +222,8 @@ public sealed record ObjectCountingResult(
     int MinCount,
     int MaxCount,
     bool Pass,
-    List<DetectedObject> Objects)
+    List<DetectedObject> Objects,
+    string? EngineInfo = null)
 {
     public int Count => FoundCount;
     public int Tolerance => Math.Max(0, (MaxCount - MinCount) / 2);

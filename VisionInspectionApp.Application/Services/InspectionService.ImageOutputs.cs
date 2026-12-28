@@ -951,6 +951,46 @@ public partial class InspectionService
             }
         }
 
+        // 15d. ObjectCounting (vẽ khung xoay theo đúng góc CW của từng vật thể)
+        if (result.ObjectCountings is not null)
+        {
+            foreach (var oc in result.ObjectCountings)
+            {
+                if (!ShouldRender(oc.Name)) continue;
+                var ocDef = config.ObjectCountings?.FirstOrDefault(x => string.Equals(x.Name, oc.Name, StringComparison.OrdinalIgnoreCase));
+                var col = oc.Pass ? green : red;
+                if (ocDef is not null && ocDef.SearchRoi.Width > 0 && ocDef.SearchRoi.Height > 0)
+                {
+                    DrawRotatedRoi(mat, ocDef.SearchRoi, cyan, 1);
+                }
+
+                if (oc.Objects is not null)
+                {
+                    for (int i = 0; i < oc.Objects.Count; i++)
+                    {
+                        var obj = oc.Objects[i];
+                        var bb = obj.BoundingBox;
+                        if (bb.Width > 0 && bb.Height > 0)
+                        {
+                            DrawRotatedBoxDirect(mat, bb, obj.Angle, col, 2);
+                            double arrowLen = Math.Max(8.0, Math.Min(bb.Width, bb.Height) * 0.35);
+                            double rad = obj.Angle * Math.PI / 180.0;
+                            var arrowEnd = new Point(
+                                (int)Math.Round(obj.Center.X + arrowLen * Math.Cos(rad)),
+                                (int)Math.Round(obj.Center.Y + arrowLen * Math.Sin(rad)));
+                            var centerPt = new Point((int)Math.Round(obj.Center.X), (int)Math.Round(obj.Center.Y));
+                            Cv2.Line(mat, centerPt, arrowEnd, yellow, Math.Max(1, thThin), LineTypes.AntiAlias);
+                            Cv2.PutText(mat, $"#{i + 1} {obj.Angle:0.#}d", new Point(bb.X, Math.Max(ScalePx(14), bb.Y - ScalePx(4))), HersheyFonts.HersheySimplex, fontScaleNormal * 0.8, col, Math.Max(1, fontThickNormal - 1), LineTypes.AntiAlias);
+                        }
+                    }
+                }
+
+                int tx = ocDef is not null && ocDef.SearchRoi.Width > 0 ? ocDef.SearchRoi.X : ScalePx(12);
+                int ty = ocDef is not null && ocDef.SearchRoi.Height > 0 ? Math.Max(ScalePx(16), ocDef.SearchRoi.Y - ScalePx(6)) : ScalePx(24);
+                Cv2.PutText(mat, $"{oc.Name}: {oc.Count}/{oc.NominalCount} [{(oc.Pass ? "OK" : "NG")}]", new Point(tx, ty), HersheyFonts.HersheySimplex, fontScaleNormal, col, fontThickNormal, LineTypes.AntiAlias);
+            }
+        }
+
         // 15b. ColorDiffs
         if (result.ColorDiffs is not null)
         {

@@ -582,7 +582,12 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (oc is not null)
                 {
                     oc.TemplateRoi = roi;
-                    TrySaveObjectCountingTemplateImage(name, roi);
+                    if (oc.SearchRoi.Width <= 0 || oc.SearchRoi.Height <= 0)
+                    {
+                        oc.SearchRoi = roi;
+                    }
+                    // KHÔNG tự động ghi đè template khi di chuyển/resize/xoay Template ROI.
+                    // Người dùng sẽ chủ động bấm nút "Dạy Mẫu (Set Template)".
                 }
                 return;
             }

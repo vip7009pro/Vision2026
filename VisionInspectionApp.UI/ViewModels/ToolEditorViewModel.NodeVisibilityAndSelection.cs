@@ -561,6 +561,12 @@ namespace VisionInspectionApp.UI.ViewModels
             {
                 OnPropertyChanged(nameof(AvailableObjectCountingAlgorithms));
                 OnPropertyChanged(nameof(ObjectCounting_Algorithm));
+                OnPropertyChanged(nameof(ObjectCounting_IsAiAlgorithm));
+                OnPropertyChanged(nameof(ObjectCounting_EnableSubDegreeRefinement));
+                OnPropertyChanged(nameof(ObjectCounting_IgnorePolarity));
+                OnPropertyChanged(nameof(ObjectCounting_AiWeight));
+                OnPropertyChanged(nameof(ObjectCounting_OnnxModelPath));
+                OnPropertyChanged(nameof(ObjectCounting_ActiveModelStatusText));
                 OnPropertyChanged(nameof(ObjectCounting_NominalCount));
                 OnPropertyChanged(nameof(ObjectCounting_Tolerance));
                 OnPropertyChanged(nameof(ObjectCounting_ToleranceMinus));
@@ -572,6 +578,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(ObjectCounting_MaxOverlap));
                 OnPropertyChanged(nameof(ObjectCounting_TemplatePreviewImage));
                 OnPropertyChanged(nameof(ObjectCounting_TemplateInfoText));
+                OnPropertyChanged(nameof(ObjectCounting_LastRunEngineInfo));
                 OnPropertyChanged(nameof(ObjectCounting_LastRunCount));
                 OnPropertyChanged(nameof(ObjectCounting_PassStatus));
                 OnPropertyChanged(nameof(ObjectCounting_PassColor));

@@ -305,8 +305,8 @@
                                 </Border>
 
                                 <StackPanel Orientation="Horizontal" Margin="0,4,0,4">
-                                    <Button Content="Set Search ROI" Command="{Binding ObjectCounting_SetSearchRoiCommand}" Width="100" Margin="0,0,6,0" ToolTip="Vẽ vùng tìm kiếm các vật thể" />
-                                    <Button Content="Set Template ROI" Command="{Binding ObjectCounting_SetTemplateRoiCommand}" Width="100" ToolTip="Vẽ vùng mẫu vật thể cần dạy" />
+                                    <Button Content="Set Search ROI" Command="{Binding ObjectCounting_SetSearchRoiCommand}" Width="100" Margin="0,0,6,0" ToolTip="Vẽ vùng tìm kiếm các vật thể (hỗ trợ cả Search ROI xoay)" />
+                                    <Button Content="Set Template ROI" Command="{Binding ObjectCounting_SetTemplateRoiCommand}" Width="100" ToolTip="Vẽ/di chuyển/resize vùng mẫu vật thể. Thao tác trên ROI sẽ KHÔNG tự ghi đè mẫu — hãy bấm 'Dạy Mẫu (Set Template)' để chốt mẫu mới." />
                                 </StackPanel>
                                 <Button Content="Dạy Mẫu (Set Template)" Command="{Binding ObjectCounting_SetTemplateCommand}" Margin="0,0,0,6" Height="26" FontWeight="SemiBold" ToolTip="Chốt ghi ảnh template từ vùng Template ROI hiện tại" />
 
@@ -469,6 +469,47 @@
                                     </Grid>
                                 </Border>
 
+                                <!-- Tùy chọn nâng cao: Sub-degree & Ignore Polarity -->
+                                <StackPanel Orientation="Vertical" Margin="4,4,4,2">
+                                    <CheckBox Content="Tinh chỉnh góc siêu mịn (Sub-Degree)" IsChecked="{Binding ObjectCounting_EnableSubDegreeRefinement}" FontSize="11" Foreground="{DynamicResource TextBrush}" Margin="0,1" ToolTip="Dựng thẳng patch và nội suy góc parabol ±0.25° kèm căn chỉnh tâm sub-pixel" />
+                                    <CheckBox Content="Bỏ qua cực tính biên (Ignore Polarity)" IsChecked="{Binding ObjectCounting_IgnorePolarity}" FontSize="11" Foreground="{DynamicResource TextBrush}" Margin="0,1" ToolTip="Bật khi vật thể có thể đảo sáng/tối so với nền (chỉ dùng cho Shape / Hybrid / AI)" />
+                                </StackPanel>
+
+                                <!-- Cấu hình AI Deep Feature (ONNX) -->
+                                <Border Visibility="{Binding ObjectCounting_IsAiAlgorithm, Converter={StaticResource BoolToVis}}" BorderBrush="#2E7D32" BorderThickness="1" CornerRadius="3" Padding="4" Margin="0,4,0,2" Background="{DynamicResource PanelAltBackgroundBrush}">
+                                    <StackPanel>
+                                        <TextBlock Text="AI Deep Feature Verification (ONNX)" FontWeight="Bold" FontSize="11" Foreground="#66BB6A" Margin="0,0,0,3" />
+                                        <TextBlock Text="{Binding ObjectCounting_ActiveModelStatusText}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,3" />
+                                        <Grid Margin="0,0,0,3">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox Grid.Column="0" ItemsSource="{Binding AvailableObjectCountingAiModelPresets}" SelectedItem="{Binding ObjectCounting_SelectedAiModelPreset}" DisplayMemberPath="DisplayName" FontSize="10" VerticalContentAlignment="Center" />
+                                            <Button Grid.Column="1" Content="⬇ Tải Model AI" Command="{Binding ObjectCounting_DownloadAiModelCommand}" Padding="6,2" Margin="4,0,0,0" FontSize="10" FontWeight="SemiBold" ToolTip="Tải model AI ONNX về thư mục models/object_counting/" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding ObjectCounting_ModelDownloadStatus}" FontSize="10" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" Margin="0,0,0,3" />
+                                        <Grid Margin="0,0,0,3">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="105" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Trọng số AI (Weight):" VerticalAlignment="Center" FontSize="10" Foreground="{DynamicResource TextBrush}" ToolTip="Tỉ trọng điểm tương đồng AI (0.10 - 0.85) khi kết hợp cùng điểm Hybrid CV" />
+                                            <TextBox Grid.Column="1" Text="{Binding ObjectCounting_AiWeight, UpdateSourceTrigger=LostFocus, StringFormat='{}{0:0.##}'}" FontSize="11" />
+                                        </Grid>
+                                        <Grid Margin="0,1,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Grid.Column="0" Text="{Binding ObjectCounting_OnnxModelPath, UpdateSourceTrigger=PropertyChanged}" FontSize="10" ToolTip="Để trống để tự động nạp model tốt nhất trong models/object_counting/" VerticalContentAlignment="Center" />
+                                            <Button Grid.Column="1" Content="Duyệt..." Command="{Binding ObjectCounting_BrowseOnnxModelCommand}" Padding="5,2" Margin="3,0,0,0" FontSize="10" />
+                                            <Button Grid.Column="2" Content="Thư mục" Command="{Binding ObjectCounting_OpenModelFolderCommand}" Padding="5,2" Margin="3,0,0,0" FontSize="10" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
                                 <!-- Kết quả chạy gần nhất -->
                                 <Border Background="{DynamicResource BorderBrush}" Padding="3,1" Margin="0,6,0,2">
                                     <TextBlock Text="Kết Quả Kiểm Tra" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" FontSize="11" />
@@ -481,7 +522,7 @@
                                     <TextBlock Text="Số lượng đếm:" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
                                     <TextBlock Grid.Column="1" Text="{Binding ObjectCounting_LastRunCount}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
                                 </Grid>
-                                <Grid Margin="4,2,4,6">
+                                <Grid Margin="4,2">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="100" />
                                         <ColumnDefinition Width="*" />
@@ -490,6 +531,14 @@
                                     <Border Grid.Column="1" CornerRadius="3" Padding="6,2" HorizontalAlignment="Left" Background="{Binding ObjectCounting_PassColor}">
                                         <TextBlock Text="{Binding ObjectCounting_PassStatus}" FontWeight="Bold" FontSize="12" Foreground="White" />
                                     </Border>
+                                </Grid>
+                                <Grid Margin="4,1,4,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="100" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Engine thực thi:" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{Binding ObjectCounting_LastRunEngineInfo}" FontSize="10" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding ObjectCounting_LastRunEngineInfo}" VerticalAlignment="Center" />
                                 </Grid>
                             </StackPanel>
 

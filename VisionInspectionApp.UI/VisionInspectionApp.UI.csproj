@@ -36,10 +36,10 @@
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
 
     <!-- Application Version (Dùng cho OTA Update & Windows File Properties) -->
-    <Version>1.0.0.83</Version>
-    <AssemblyVersion>1.0.0.83</AssemblyVersion>
-    <FileVersion>1.0.0.83</FileVersion>
-    <InformationalVersion>1.0.0.83</InformationalVersion>
+    <Version>1.0.0.84</Version>
+    <AssemblyVersion>1.0.0.84</AssemblyVersion>
+    <FileVersion>1.0.0.84</FileVersion>
+    <InformationalVersion>1.0.0.84</InformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -56,6 +56,9 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="..\models\ocr\**\*.*" Link="models\ocr\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="..\models\object_counting\**\*.*" Link="models\object_counting\%(RecursiveDir)%(Filename)%(Extension)">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

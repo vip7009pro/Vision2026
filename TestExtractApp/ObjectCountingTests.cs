@@ -28,6 +28,10 @@ public static class ObjectCountingTests
         Test_ConditionEvaluator_ObjectCountingVariables();
         Test_RealUserBlisterPack_PillCounting();
         Test_DeleteRenameUndoCopy_ObjectCountingNode_And_OrphanGraphGuard();
+        Test_TemplateNotAutoSavedOnMoveOrResize_OnlyOnSetTemplate();
+        Test_ElongatedRectangularObjects_RotatedBoxAngleExactCw();
+        Test_AccuracyUnderIlluminationAndDistractors_HybridAndAi();
+        Test_RotatedSearchRoi_GlobalCoordinatesAndAngle();
 
         Console.WriteLine("=======================================================");
         Console.WriteLine("✅ TẤT CẢ TEST OBJECT COUNTING ĐÃ HOÀN THÀNH XUẤT SẮC!");
@@ -126,7 +130,20 @@ public static class ObjectCountingTests
             throw new Exception($"FAIL: Kỳ vọng Pass = true khi đếm đủ 5/5 vật thể!");
         }
 
-        Console.WriteLine("    => PASS: Đếm đầy đủ 5 vật thể xoay đa hướng hỗn loạn không bỏ sót!");
+        // Xác minh góc trả về đúng chiều CW dương (khớp WPF RotateTransform)
+        for (int i = 0; i < testCenters.Length; i++)
+        {
+            var expectedCenter = testCenters[i];
+            var expectedAngle = testAngles[i];
+            var match = candidates.OrderBy(c => Math.Pow(c.X - expectedCenter.X, 2) + Math.Pow(c.Y - expectedCenter.Y, 2)).First();
+            double angleErr = ObjectCountingEngine.AngleDiffDeg(match.AngleDeg, expectedAngle);
+            if (angleErr > 2.5)
+            {
+                throw new Exception($"FAIL: Vật thể tại ({expectedCenter.X},{expectedCenter.Y}) có góc kỳ vọng {expectedAngle:F1}° CW nhưng đo được {match.AngleDeg:F1}° (lệch {angleErr:F1}°).");
+            }
+        }
+
+        Console.WriteLine("    => PASS: Đếm đầy đủ 5 vật thể xoay đa hướng hỗn loạn không bỏ sót và đúng chiều góc CW!");
     }
 
     public static void Test_ObjectCounting_SpecTolerance_Evaluation()
@@ -556,5 +573,335 @@ public static class ObjectCountingTests
         var headlessRun = inspectionService.Inspect(testImage, headlessCfg);
         Assert(headlessRun.ObjectCountings.Count == 1 && headlessRun.ObjectCountings[0].Name == "OC_Headless",
             $"Headless config (ToolGraph rỗng) vẫn phải chạy ObjectCounting bình thường, thực tế: {headlessRun.ObjectCountings.Count}");
+    }
+
+    private static void DrawRotatedConnector(Mat target, Point2d center, double angleCwDeg, Scalar bodyColor, Scalar markerColor, Scalar innerColor, bool isDistractor = false)
+    {
+        double w = 110.0;
+        double h = 42.0;
+        double rad = angleCwDeg * Math.PI / 180.0;
+        double cos = Math.Cos(rad);
+        double sin = Math.Sin(rad);
+
+        Point ToWorld(double lx, double ly)
+        {
+            double wx = center.X + (lx * cos - ly * sin);
+            double wy = center.Y + (lx * sin + ly * cos);
+            return new Point((int)Math.Round(wx), (int)Math.Round(wy));
+        }
+
+        // Thân chữ nhật dài 110x42
+        var bodyPts = new[] { ToWorld(-w / 2, -h / 2), ToWorld(w / 2, -h / 2), ToWorld(w / 2, h / 2), ToWorld(-w / 2, h / 2) };
+        Cv2.FillConvexPoly(target, bodyPts, bodyColor, LineTypes.AntiAlias);
+        Cv2.Polylines(target, new[] { bodyPts }, true, new Scalar(30, 30, 30), 2, LineTypes.AntiAlias);
+
+        if (!isDistractor)
+        {
+            // Đầu mũi đánh dấu bất đối xứng bên phải (+X local)
+            var tipPts = new[] { ToWorld(28, -14), ToWorld(48, -14), ToWorld(48, 14), ToWorld(28, 14) };
+            Cv2.FillConvexPoly(target, tipPts, markerColor, LineTypes.AntiAlias);
+
+            // 2 ô chân pin bên trái/giữa
+            var p1 = new[] { ToWorld(-42, -10), ToWorld(-18, -10), ToWorld(-18, 10), ToWorld(-42, 10) };
+            var p2 = new[] { ToWorld(-8, -10), ToWorld(16, -10), ToWorld(16, 10), ToWorld(-8, 10) };
+            Cv2.FillConvexPoly(target, p1, innerColor, LineTypes.AntiAlias);
+            Cv2.FillConvexPoly(target, p2, innerColor, LineTypes.AntiAlias);
+            Cv2.Line(target, ToWorld(-48, -18), ToWorld(18, -18), new Scalar(240, 240, 240), 2, LineTypes.AntiAlias);
+        }
+        else
+        {
+            // Vật gây nhiễu: cùng kích thước viền ngoài chữ nhật nhưng họa tiết bên trong khác hẳn
+            var barPts = new[] { ToWorld(-40, -6), ToWorld(40, -6), ToWorld(40, 6), ToWorld(-40, 6) };
+            Cv2.FillConvexPoly(target, barPts, new Scalar(90, 90, 90), LineTypes.AntiAlias);
+            Cv2.Circle(target, ToWorld(0, 0), 14, new Scalar(200, 120, 40), -1, LineTypes.AntiAlias);
+        }
+    }
+
+    public static void Test_TemplateNotAutoSavedOnMoveOrResize_OnlyOnSetTemplate()
+    {
+        Console.WriteLine("--> Test 7: Kiểm tra KHÔNG tự động set Template khi di chuyển/resize Template ROI (chỉ lưu khi bấm Dạy Mẫu)...");
+
+        Exception? staException = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                string tempDir = Path.Combine(Path.GetTempPath(), $"oc_nosave_{Guid.NewGuid():N}");
+                Directory.CreateDirectory(tempDir);
+                try
+                {
+                    using var workImg = new Mat(300, 300, MatType.CV_8UC3, new Scalar(40, 40, 40));
+                    DrawRotatedConnector(workImg, new Point2d(150, 150), 0, new Scalar(180, 180, 180), new Scalar(40, 180, 255), new Scalar(60, 60, 60));
+
+                    var vm = new ToolEditorViewModel();
+                    var cfg = new VisionConfig();
+                    vm.InitializeWithConfig(cfg);
+
+                    var tempDirProp = typeof(ToolEditorViewModel).GetProperty("CurrentTempWorkingDir", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    tempDirProp?.SetValue(vm, tempDir);
+
+                    vm.SharedImageContext.SetImage(workImg);
+
+                    vm.AddNode("ObjectCounting", new System.Windows.Point(200, 120));
+                    var ocNode = vm.Nodes.First(n => string.Equals(n.Type, "ObjectCounting", StringComparison.OrdinalIgnoreCase));
+                    vm.SelectedNode = ocNode;
+
+                    var def = cfg.ObjectCountings[0];
+                    var onRoiEdited = typeof(ToolEditorViewModel).GetMethod("OnRoiEditedCore", BindingFlags.Instance | BindingFlags.NonPublic)
+                        ?? throw new MissingMethodException(nameof(ToolEditorViewModel), "OnRoiEditedCore");
+
+                    // 1. Giả lập kéo/resize OCT ROI khi chưa có template
+                    var roi1 = new Roi { X = 90, Y = 120, Width = 120, Height = 60 };
+                    onRoiEdited.Invoke(vm, new object[] { new VisionInspectionApp.UI.Controls.RoiSelection($"{ocNode.RefName} OCT", roi1, System.Windows.Input.ModifierKeys.None) });
+
+                    if (def.TemplateRoi.X != 90 || def.TemplateRoi.Y != 120 || def.TemplateRoi.Width != 120 || def.TemplateRoi.Height != 60)
+                        throw new Exception("FAIL: OnRoiEditedCore phải cập nhật TemplateRoi.");
+                    if (!string.IsNullOrWhiteSpace(def.TemplateImageFile) && File.Exists(def.TemplateImageFile))
+                        throw new Exception("FAIL: Di chuyển/resize Template ROI KHÔNG được tự động tạo/lưu file template!");
+
+                    // 2. Bấm nút "Dạy Mẫu (Set Template)" -> phải tạo file template đúng 120x60
+                    vm.ObjectCounting_SetTemplateCommand.Execute(null);
+                    if (string.IsNullOrWhiteSpace(def.TemplateImageFile) || !File.Exists(def.TemplateImageFile))
+                        throw new Exception("FAIL: Sau khi bấm Dạy Mẫu (Set Template), phải tạo file template.");
+                    var savedBytes1 = File.ReadAllBytes(def.TemplateImageFile);
+                    var savedTime1 = File.GetLastWriteTimeUtc(def.TemplateImageFile);
+
+                    Thread.Sleep(50);
+
+                    // 3. Tiếp tục kéo/resize OCT ROI sang vị trí khác -> file template KHÔNG được bị ghi đè
+                    var roi2 = new Roi { X = 10, Y = 10, Width = 50, Height = 50 };
+                    onRoiEdited.Invoke(vm, new object[] { new VisionInspectionApp.UI.Controls.RoiSelection($"{ocNode.RefName} OCT", roi2, System.Windows.Input.ModifierKeys.None) });
+
+                    var savedBytes2 = File.ReadAllBytes(def.TemplateImageFile);
+                    var savedTime2 = File.GetLastWriteTimeUtc(def.TemplateImageFile);
+                    if (def.TemplateRoi.X != 10 || def.TemplateRoi.Width != 50)
+                        throw new Exception("FAIL: Lần kéo thứ 2 phải cập nhật TemplateRoi.");
+                    if (savedTime1 != savedTime2 || !savedBytes1.SequenceEqual(savedBytes2))
+                        throw new Exception("FAIL: Kéo/resize Template ROI lần 2 đã TỰ ĐỘNG GHI ĐÈ file template cũ!");
+
+                    // Verify saved template retained color (3 channels) for AI ONNX
+                    using var loadedTpl = Cv2.ImRead(def.TemplateImageFile, ImreadModes.Unchanged);
+                    if (loadedTpl.Channels() != 3)
+                        throw new Exception($"FAIL: Template màu phải được giữ nguyên 3 kênh BGR cho AI ONNX, thực tế: {loadedTpl.Channels()} kênh.");
+                }
+                finally
+                {
+                    try { Directory.Delete(tempDir, true); } catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                staException = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (staException is not null) throw staException;
+        Console.WriteLine("    => PASS: Kéo/resize Template ROI không tự lưu; chỉ chốt mẫu khi bấm 'Dạy Mẫu (Set Template)'!");
+    }
+
+    public static void Test_ElongatedRectangularObjects_RotatedBoxAngleExactCw()
+    {
+        Console.WriteLine("--> Test 8: Đếm vật thể chữ nhật dài (110×42) xoay đa hướng (0°, +30°, +90°, +135°, -45°, -120°) trên cả 4 thuật toán...");
+
+        using var templateMat = new Mat(50, 118, MatType.CV_8UC3, new Scalar(35, 35, 35));
+        DrawRotatedConnector(templateMat, new Point2d(59, 25), 0, new Scalar(185, 185, 190), new Scalar(40, 165, 255), new Scalar(55, 70, 90));
+
+        using var searchMat = new Mat(760, 1020, MatType.CV_8UC3, new Scalar(35, 35, 35));
+        var expectedAngles = new double[] { 0, 30, 90, 135, -45, -120 };
+        var expectedCenters = new Point2d[]
+        {
+            new(170, 150),
+            new(510, 170),
+            new(850, 190),
+            new(200, 520),
+            new(530, 540),
+            new(840, 530)
+        };
+
+        for (int i = 0; i < expectedAngles.Length; i++)
+        {
+            DrawRotatedConnector(searchMat, expectedCenters[i], expectedAngles[i], new Scalar(185, 185, 190), new Scalar(40, 165, 255), new Scalar(55, 70, 90));
+        }
+
+        var algorithms = new[]
+        {
+            ObjectCountingAlgorithm.NormalizedCorrelation,
+            ObjectCountingAlgorithm.ShapeMatching,
+            ObjectCountingAlgorithm.HybridGradientNcc,
+            ObjectCountingAlgorithm.AiHybridMatching
+        };
+
+        foreach (var algo in algorithms)
+        {
+            var def = new ObjectCountingDefinition
+            {
+                Name = $"OC_Rect_{algo}",
+                Algorithm = algo,
+                NominalCount = 6,
+                Tolerance = 0,
+                MinScore = 0.65,
+                MinAngle = -180,
+                MaxAngle = 180,
+                AngleStep = 5.0,
+                MaxOverlap = 0.30,
+                EnableSubDegreeRefinement = true
+            };
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var (count, pass, objects, engineInfo) = ObjectCountingEngine.CountObjectsWithInfo(
+                searchMat, templateMat, def, new Rect(0, 0, searchMat.Width, searchMat.Height));
+            sw.Stop();
+
+            Console.WriteLine($"    [{algo}] Engine='{engineInfo}' | Found={count}/6 | Pass={pass} | Time={sw.ElapsedMilliseconds}ms");
+            if (count != 6 || !pass)
+            {
+                throw new Exception($"FAIL [{algo}]: Kỳ vọng đếm đúng 6/6 vật thể chữ nhật xoay nhưng thực tế là {count}!");
+            }
+
+            if (algo == ObjectCountingAlgorithm.AiHybridMatching && !engineInfo.Contains("mnv3s_feat_fp16.onnx", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new Exception($"FAIL [AiHybridMatching]: Không nạp được model ONNX mnv3s_feat_fp16.onnx! EngineInfo='{engineInfo}'");
+            }
+
+            for (int i = 0; i < expectedAngles.Length; i++)
+            {
+                var ec = expectedCenters[i];
+                var ea = expectedAngles[i];
+                var match = objects.OrderBy(o => Math.Pow(o.X - ec.X, 2) + Math.Pow(o.Y - ec.Y, 2)).First();
+                double dist = Math.Sqrt(Math.Pow(match.X - ec.X, 2) + Math.Pow(match.Y - ec.Y, 2));
+                double angleErr = ObjectCountingEngine.AngleDiffDeg(match.AngleDeg, ea);
+
+                if (dist > 5.0 || angleErr > 2.5)
+                {
+                    throw new Exception($"FAIL [{algo}]: Vật thể #{i + 1} kỳ vọng ({ec.X:F0},{ec.Y:F0}) @ {ea:F1}° CW nhưng tìm thấy ({match.X:F1},{match.Y:F1}) @ {match.AngleDeg:F1}° (dist={dist:F1}px, angleErr={angleErr:F1}°).");
+                }
+            }
+        }
+
+        Console.WriteLine("    => PASS: Cả 4 thuật toán bắt chính xác 6/6 vật thể chữ nhật dài, tâm < 5px và góc xoay CW < 2.5°!");
+    }
+
+    public static void Test_AccuracyUnderIlluminationAndDistractors_HybridAndAi()
+    {
+        Console.WriteLine("--> Test 9: Kiểm tra chống nhiễu & biến đổi ánh sáng (4 thật + 4 giả gần giống) với Hybrid & AI ONNX...");
+
+        using var templateMat = new Mat(50, 118, MatType.CV_8UC3, new Scalar(35, 35, 35));
+        DrawRotatedConnector(templateMat, new Point2d(59, 25), 0, new Scalar(185, 185, 190), new Scalar(40, 165, 255), new Scalar(55, 70, 90));
+
+        using var searchMat = new Mat(760, 1020, MatType.CV_8UC3, new Scalar(35, 35, 35));
+
+        // 4 vật thể thật (thay đổi ánh sáng/màu nền nhẹ + xoay đa hướng)
+        DrawRotatedConnector(searchMat, new Point2d(170, 170), 15, new Scalar(145, 145, 150), new Scalar(30, 130, 210), new Scalar(40, 50, 70));
+        DrawRotatedConnector(searchMat, new Point2d(500, 180), -35, new Scalar(220, 220, 225), new Scalar(60, 190, 255), new Scalar(75, 95, 115));
+        DrawRotatedConnector(searchMat, new Point2d(820, 190), 92, new Scalar(165, 165, 170), new Scalar(35, 150, 230), new Scalar(50, 62, 82));
+        DrawRotatedConnector(searchMat, new Point2d(240, 520), -110, new Scalar(200, 200, 205), new Scalar(50, 175, 245), new Scalar(65, 80, 100));
+
+        // 4 vật thể gây nhiễu (cùng kích thước khung ngoài 110x42 nhưng khác chi tiết bên trong)
+        DrawRotatedConnector(searchMat, new Point2d(540, 520), 0, new Scalar(185, 185, 190), new Scalar(40, 165, 255), new Scalar(55, 70, 90), isDistractor: true);
+        DrawRotatedConnector(searchMat, new Point2d(820, 520), 40, new Scalar(185, 185, 190), new Scalar(40, 165, 255), new Scalar(55, 70, 90), isDistractor: true);
+        DrawRotatedConnector(searchMat, new Point2d(340, 350), -75, new Scalar(160, 160, 165), new Scalar(40, 165, 255), new Scalar(55, 70, 90), isDistractor: true);
+        DrawRotatedConnector(searchMat, new Point2d(680, 350), 120, new Scalar(205, 205, 210), new Scalar(40, 165, 255), new Scalar(55, 70, 90), isDistractor: true);
+
+        foreach (var algo in new[] { ObjectCountingAlgorithm.HybridGradientNcc, ObjectCountingAlgorithm.AiHybridMatching })
+        {
+            var def = new ObjectCountingDefinition
+            {
+                Name = $"OC_Hard_{algo}",
+                Algorithm = algo,
+                NominalCount = 4,
+                Tolerance = 0,
+                MinScore = 0.65,
+                MinAngle = -180,
+                MaxAngle = 180,
+                AngleStep = 5.0,
+                MaxOverlap = 0.30,
+                AiWeight = 0.45,
+                EnableSubDegreeRefinement = true
+            };
+
+            var (count, pass, objects, engineInfo) = ObjectCountingEngine.CountObjectsWithInfo(
+                searchMat, templateMat, def, new Rect(0, 0, searchMat.Width, searchMat.Height));
+
+            Console.WriteLine($"    [{algo}] Engine='{engineInfo}' | Found={count}/4 | Pass={pass}");
+            foreach (var obj in objects)
+            {
+                Console.WriteLine($"       • ({obj.X:F1}, {obj.Y:F1}) @ {obj.AngleDeg:F1}° Score={obj.Score:F3}");
+            }
+            if (count != 4 || !pass)
+            {
+                throw new Exception($"FAIL [{algo}]: Kỳ vọng lọc sạch 4 distractor và đếm đúng 4/4 vật thể thật, nhưng thực tế Found={count}!");
+            }
+        }
+
+        Console.WriteLine("    => PASS: Hybrid Gradient+NCC và AI ONNX phân biệt hoàn hảo 4 vật thật và loại bỏ 4 vật gây nhiễu!");
+    }
+
+    public static void Test_RotatedSearchRoi_GlobalCoordinatesAndAngle()
+    {
+        Console.WriteLine("--> Test 10: Kiểm tra SearchRoi xoay 25° trong InspectionService.Inspect...");
+
+        string tempTpl = Path.Combine(Path.GetTempPath(), $"oc_rot_tpl_{Guid.NewGuid():N}.png");
+        try
+        {
+            using var templateMat = new Mat(50, 118, MatType.CV_8UC3, new Scalar(35, 35, 35));
+            DrawRotatedConnector(templateMat, new Point2d(59, 25), 0, new Scalar(185, 185, 190), new Scalar(40, 165, 255), new Scalar(55, 70, 90));
+            Cv2.ImWrite(tempTpl, templateMat);
+
+            using var scene = new Mat(600, 800, MatType.CV_8UC3, new Scalar(35, 35, 35));
+            var objCenter1 = new Point2d(320, 260);
+            var objAngle1 = 25.0;
+            var objCenter2 = new Point2d(480, 335);
+            var objAngle2 = -15.0;
+            DrawRotatedConnector(scene, objCenter1, objAngle1, new Scalar(185, 185, 190), new Scalar(40, 165, 255), new Scalar(55, 70, 90));
+            DrawRotatedConnector(scene, objCenter2, objAngle2, new Scalar(185, 185, 190), new Scalar(40, 165, 255), new Scalar(55, 70, 90));
+
+            var cfg = new VisionConfig
+            {
+                ObjectCountings = new List<ObjectCountingDefinition>
+                {
+                    new()
+                    {
+                        Name = "OC_RotSearch",
+                        TemplateImageFile = tempTpl,
+                        SearchRoi = new Roi { X = 180, Y = 140, Width = 440, Height = 320, Angle = 25.0 },
+                        TemplateRoi = new Roi { X = 0, Y = 0, Width = 118, Height = 50, Angle = 0.0 },
+                        Algorithm = ObjectCountingAlgorithm.HybridGradientNcc,
+                        NominalCount = 2,
+                        Tolerance = 0,
+                        MinScore = 0.65,
+                        MinAngle = -180,
+                        MaxAngle = 180,
+                        AngleStep = 5.0
+                    }
+                }
+            };
+
+            var svc = new InspectionService(new ImagePreprocessor(), new PatternMatcher(), new DistanceCalculator(), new LineDetector(), new DefectDetector());
+            var run = svc.Inspect(scene, cfg);
+
+            var ocRes = run.ObjectCountings.FirstOrDefault(r => r.Name == "OC_RotSearch")
+                ?? throw new Exception("FAIL: Không có kết quả OC_RotSearch.");
+            Console.WriteLine($"    [RotSearch] Found={ocRes.FoundCount}/2 | Pass={ocRes.Pass} | Engine='{ocRes.EngineInfo}'");
+            if (ocRes.FoundCount != 2 || !ocRes.Pass)
+                throw new Exception($"FAIL: Kỳ vọng đếm đúng 2/2 trong SearchRoi xoay 25°, thực tế: {ocRes.FoundCount}");
+
+            foreach (var (ec, ea) in new[] { (objCenter1, objAngle1), (objCenter2, objAngle2) })
+            {
+                var m = ocRes.Objects.OrderBy(o => Math.Pow(o.Center.X - ec.X, 2) + Math.Pow(o.Center.Y - ec.Y, 2)).First();
+                double dist = Math.Sqrt(Math.Pow(m.Center.X - ec.X, 2) + Math.Pow(m.Center.Y - ec.Y, 2));
+                double angleErr = ObjectCountingEngine.AngleDiffDeg(m.AngleDeg, ea);
+                if (dist > 6.0 || angleErr > 3.0)
+                    throw new Exception($"FAIL [RotSearch]: Vật thể ({ec.X},{ec.Y})@{ea}° -> ({m.Center.X:F1},{m.Center.Y:F1})@{m.AngleDeg:F1}° (dist={dist:F1}, err={angleErr:F1}°)");
+            }
+        }
+        finally
+        {
+            try { if (File.Exists(tempTpl)) File.Delete(tempTpl); } catch { }
+        }
+
+        Console.WriteLine("    => PASS: SearchRoi xoay 25° ánh xạ tọa độ & góc global chính xác tuyệt đối!");
     }
 }

@@ -2161,9 +2161,69 @@ public sealed partial class InspectionViewModel : ObservableObject
                     AddCross(OverlayItems, dia.Center.X, dia.Center.Y, size: 12.0, stroke: stroke, strokeThickness: 2.0);
 
                     OverlayItems.Add(new OverlayPointItem { X = dia.Center.X, Y = dia.Center.Y, Radius = 1.0, Stroke = stroke, Label = $"{dia.Name}: {dia.Value:0.###} mm" });
-
                 }
 
+                if (LastResult.ObjectCountings is not null)
+                {
+                    foreach (var oc in LastResult.ObjectCountings)
+                    {
+                        var ocDef = _config?.ObjectCountings?.FirstOrDefault(x => string.Equals(x.Name, oc.Name, StringComparison.OrdinalIgnoreCase));
+                        var stroke = oc.Pass ? Brushes.LimeGreen : Brushes.Crimson;
+                        if (oc.Objects is not null)
+                        {
+                            for (int i = 0; i < oc.Objects.Count; i++)
+                            {
+                                var obj = oc.Objects[i];
+                                var bb = obj.BoundingBox;
+                                if (bb.Width > 0 && bb.Height > 0)
+                                {
+                                    OverlayItems.Add(new OverlayRectItem
+                                    {
+                                        X = bb.X,
+                                        Y = bb.Y,
+                                        Width = bb.Width,
+                                        Height = bb.Height,
+                                        Angle = obj.Angle,
+                                        Stroke = stroke,
+                                        StrokeThickness = 2.0,
+                                        Label = $"#{i + 1} ({obj.Score:P0}, {obj.Angle:0.#}°)"
+                                    });
+
+                                    double arrowLen = Math.Max(8.0, Math.Min(bb.Width, bb.Height) * 0.35);
+                                    double rad = obj.Angle * Math.PI / 180.0;
+                                    OverlayItems.Add(new OverlayLineItem
+                                    {
+                                        X1 = obj.Center.X,
+                                        Y1 = obj.Center.Y,
+                                        X2 = obj.Center.X + arrowLen * Math.Cos(rad),
+                                        Y2 = obj.Center.Y + arrowLen * Math.Sin(rad),
+                                        Stroke = Brushes.Gold,
+                                        StrokeThickness = 2.0
+                                    });
+                                }
+
+                                OverlayItems.Add(new OverlayPointItem
+                                {
+                                    X = obj.Center.X,
+                                    Y = obj.Center.Y,
+                                    Radius = 3.0,
+                                    Stroke = stroke
+                                });
+                            }
+                        }
+
+                        double lx = ocDef is not null && ocDef.SearchRoi.Width > 0 ? ocDef.SearchRoi.X + 4 : 12.0;
+                        double ly = ocDef is not null && ocDef.SearchRoi.Height > 0 ? ocDef.SearchRoi.Y + 4 : 12.0;
+                        OverlayItems.Add(new OverlayTextItem
+                        {
+                            X = lx,
+                            Y = ly,
+                            Text = $"{oc.Name} [{(oc.Pass ? "OK" : "NG")}]: {oc.Count}/{oc.NominalCount}",
+                            Foreground = stroke,
+                            Background = new SolidColorBrush(Color.FromArgb(160, 0, 0, 0))
+                        });
+                    }
+                }
             }
 
         }

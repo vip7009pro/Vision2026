@@ -539,43 +539,98 @@ public partial class InspectionService
         {
             int zCount = 0;
             bool zPass = zCount >= def.MinCount && zCount <= def.MaxCount;
-            return new ObjectCountingResult(def.Name, zCount, def.NominalCount, def.MinCount, def.MaxCount, zPass, new List<DetectedObject>());
+            return new ObjectCountingResult(def.Name, zCount, def.NominalCount, def.MinCount, def.MaxCount, zPass, new List<DetectedObject>(), "Missing template");
         }
 
-        using var templRaw = Cv2.ImRead(def.TemplateImageFile, ImreadModes.Grayscale);
+        // Giữ nguyên số kênh của template (BGR cho AI ONNX, Gray cho template cũ)
+        using var templRaw = Cv2.ImRead(def.TemplateImageFile, ImreadModes.Unchanged);
         if (templRaw.Empty())
         {
             int zCount = 0;
             bool zPass = zCount >= def.MinCount && zCount <= def.MaxCount;
-            return new ObjectCountingResult(def.Name, zCount, def.NominalCount, def.MinCount, def.MaxCount, zPass, new List<DetectedObject>());
+            return new ObjectCountingResult(def.Name, zCount, def.NominalCount, def.MinCount, def.MaxCount, zPass, new List<DetectedObject>(), "Invalid template");
         }
+
+        using var templNormalized = templRaw.Channels() == 4
+            ? templRaw.CvtColor(ColorConversionCodes.BGRA2BGR)
+            : null;
+        Mat templMat = templNormalized ?? templRaw;
 
         var searchRoiToExtract = def.SearchRoi.Width > 0 && def.SearchRoi.Height > 0
             ? def.SearchRoi
             : new Roi { X = 0, Y = 0, Width = matBgrOrGray.Width, Height = matBgrOrGray.Height };
 
-        Roi transformedSearchRoi = TransformRoiKeepSize(searchRoiToExtract, originTeach, originFound, angleDeg);
-        var searchRect = new Rect(transformedSearchRoi.X, transformedSearchRoi.Y, transformedSearchRoi.Width, transformedSearchRoi.Height);
+        bool hasActiveSettings = settings != null && settings.HasAnyActiveFilter();
+        double searchTotalAngleDeg = angleDeg + searchRoiToExtract.Angle;
+        double baseAngleOffsetDeg = ObjectCountingEngine.NormalizeAngle180(angleDeg + def.TemplateRoi.Angle - searchTotalAngleDeg);
 
-        using var prepSearch = (settings != null) ? preprocessor.Run(matBgrOrGray, settings) : matBgrOrGray.Clone();
-        using var prepTempl = (settings != null) ? preprocessor.Run(templRaw, settings) : templRaw.Clone();
-
-        var (foundCount, pass, candidates) = ObjectCountingEngine.CountObjects(prepSearch, prepTempl, def, searchRect);
-
+        int foundCount;
+        bool pass;
+        List<DetectedObjectCandidate> candidates;
+        string engineInfo;
         var detectedObjects = new List<DetectedObject>();
-        for (int i = 0; i < candidates.Count; i++)
+
+        // Template đã được tiền xử lý tại thời điểm Dạy Mẫu -> KHÔNG chạy preprocessor lần 2 trên template!
+        if (Math.Abs(searchTotalAngleDeg) > 0.01)
         {
-            var c = candidates[i];
-            var box = new Rect(
-                (int)Math.Round(c.X - c.Width / 2.0),
-                (int)Math.Round(c.Y - c.Height / 2.0),
-                (int)Math.Round(c.Width),
-                (int)Math.Round(c.Height)
-            );
-            detectedObjects.Add(new DetectedObject(i + 1, new Point2d(c.X, c.Y), c.AngleDeg, c.Score, box));
+            using var rawCrop = ExtractStraightRoi(matBgrOrGray, searchRoiToExtract, originTeach, originFound, angleDeg, out var centerFoundSearch);
+            if (rawCrop.Empty() || rawCrop.Width < 4 || rawCrop.Height < 4)
+            {
+                int zCount = 0;
+                bool zPass = zCount >= def.MinCount && zCount <= def.MaxCount;
+                return new ObjectCountingResult(def.Name, zCount, def.NominalCount, def.MinCount, def.MaxCount, zPass, detectedObjects, "Search ROI outside image");
+            }
+
+            using var prepCrop = hasActiveSettings ? preprocessor.Run(rawCrop, settings!) : rawCrop.Clone();
+            var localRect = new Rect(0, 0, prepCrop.Width, prepCrop.Height);
+
+            (foundCount, pass, candidates, engineInfo) = ObjectCountingEngine.CountObjectsWithInfo(
+                prepCrop, templMat, def, localRect, baseAngleOffsetDeg);
+
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                var c = candidates[i];
+                var globalCenter = MapToGlobal(new Point2d(c.X, c.Y), prepCrop.Width, prepCrop.Height, centerFoundSearch, searchTotalAngleDeg);
+                double globalAngle = ObjectCountingEngine.NormalizeAngle180(c.AngleDeg + searchTotalAngleDeg);
+                var box = new Rect(
+                    (int)Math.Round(globalCenter.X - c.Width / 2.0),
+                    (int)Math.Round(globalCenter.Y - c.Height / 2.0),
+                    (int)Math.Round(c.Width),
+                    (int)Math.Round(c.Height));
+                detectedObjects.Add(new DetectedObject(i + 1, globalCenter, globalAngle, c.Score, box));
+            }
+        }
+        else
+        {
+            Roi transformedSearchRoi = TransformRoiKeepSize(searchRoiToExtract, originTeach, originFound, angleDeg);
+            int rx = Math.Clamp(transformedSearchRoi.X, 0, Math.Max(0, matBgrOrGray.Width - 1));
+            int ry = Math.Clamp(transformedSearchRoi.Y, 0, Math.Max(0, matBgrOrGray.Height - 1));
+            int rw = Math.Clamp(transformedSearchRoi.Width, 1, Math.Max(1, matBgrOrGray.Width - rx));
+            int rh = Math.Clamp(transformedSearchRoi.Height, 1, Math.Max(1, matBgrOrGray.Height - ry));
+            var boundedRect = new Rect(rx, ry, rw, rh);
+
+            using var rawCrop = new Mat(matBgrOrGray, boundedRect);
+            using var prepCrop = hasActiveSettings ? preprocessor.Run(rawCrop, settings!) : rawCrop.Clone();
+            var localRect = new Rect(0, 0, prepCrop.Width, prepCrop.Height);
+
+            (foundCount, pass, candidates, engineInfo) = ObjectCountingEngine.CountObjectsWithInfo(
+                prepCrop, templMat, def, localRect, baseAngleOffsetDeg);
+
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                var c = candidates[i];
+                var globalCenter = new Point2d(c.X + boundedRect.X, c.Y + boundedRect.Y);
+                double globalAngle = ObjectCountingEngine.NormalizeAngle180(c.AngleDeg);
+                var box = new Rect(
+                    (int)Math.Round(globalCenter.X - c.Width / 2.0),
+                    (int)Math.Round(globalCenter.Y - c.Height / 2.0),
+                    (int)Math.Round(c.Width),
+                    (int)Math.Round(c.Height));
+                detectedObjects.Add(new DetectedObject(i + 1, globalCenter, globalAngle, c.Score, box));
+            }
         }
 
-        return new ObjectCountingResult(def.Name, foundCount, def.NominalCount, def.MinCount, def.MaxCount, pass, detectedObjects);
+        return new ObjectCountingResult(def.Name, foundCount, def.NominalCount, def.MinCount, def.MaxCount, pass, detectedObjects, engineInfo);
     }
 
 }

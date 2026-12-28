@@ -3106,7 +3106,8 @@ namespace VisionInspectionApp.UI.ViewModels
                     {
                         Name = node.RefName,
                         SearchRoi = DefaultRoi(),
-                        TemplateRoi = DefaultRoi()
+                        TemplateRoi = DefaultRoi(),
+                        Algorithm = ObjectCountingAlgorithm.AiHybridMatching
                     };
                     _config.ObjectCountings.Add(def);
                     ActiveRoiLabel = $"{node.RefName} OC";

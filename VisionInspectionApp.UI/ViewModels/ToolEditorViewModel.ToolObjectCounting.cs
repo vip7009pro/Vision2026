@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Win32;
 using OpenCvSharp;
 using OpenCvSharp.WpfExtensions;
 using VisionInspectionApp.Models;
@@ -21,9 +23,14 @@ namespace VisionInspectionApp.UI.ViewModels
         public ObservableCollection<ObjectCountingAlgorithm> AvailableObjectCountingAlgorithms { get; } =
             new ObservableCollection<ObjectCountingAlgorithm>((ObjectCountingAlgorithm[])Enum.GetValues(typeof(ObjectCountingAlgorithm)));
 
+        public IReadOnlyList<ObjectCountingModelPreset> AvailableObjectCountingAiModelPresets => ObjectCountingModelCatalog.Presets;
+
         public ICommand ObjectCounting_SetSearchRoiCommand { get; private set; } = null!;
         public ICommand ObjectCounting_SetTemplateRoiCommand { get; private set; } = null!;
         public ICommand ObjectCounting_SetTemplateCommand { get; private set; } = null!;
+        public ICommand ObjectCounting_DownloadAiModelCommand { get; private set; } = null!;
+        public ICommand ObjectCounting_BrowseOnnxModelCommand { get; private set; } = null!;
+        public ICommand ObjectCounting_OpenModelFolderCommand { get; private set; } = null!;
 
         private BitmapSource? _objectCountingTemplatePreviewImage;
         public BitmapSource? ObjectCounting_TemplatePreviewImage
@@ -39,15 +46,47 @@ namespace VisionInspectionApp.UI.ViewModels
             private set => SetProperty(ref _objectCountingTemplateInfoText, value);
         }
 
+        private ObjectCountingModelPreset? _objectCountingSelectedAiModelPreset;
+        public ObjectCountingModelPreset? ObjectCounting_SelectedAiModelPreset
+        {
+            get => _objectCountingSelectedAiModelPreset ??= ObjectCountingModelCatalog.Presets.FirstOrDefault(p => p.IsRecommended) ?? ObjectCountingModelCatalog.Presets.FirstOrDefault();
+            set => SetProperty(ref _objectCountingSelectedAiModelPreset, value);
+        }
+
+        private string _objectCountingModelDownloadStatus = string.Empty;
+        public string ObjectCounting_ModelDownloadStatus
+        {
+            get => _objectCountingModelDownloadStatus;
+            private set => SetProperty(ref _objectCountingModelDownloadStatus, value);
+        }
+
+        private bool _objectCountingIsDownloadingModel;
+        public bool ObjectCounting_IsDownloadingModel
+        {
+            get => _objectCountingIsDownloadingModel;
+            private set
+            {
+                if (SetProperty(ref _objectCountingIsDownloadingModel, value))
+                {
+                    (ObjectCounting_DownloadAiModelCommand as IRelayCommand)?.NotifyCanExecuteChanged();
+                }
+            }
+        }
+
         public bool IsObjectCountingNode => SelectedNode is not null &&
             (string.Equals(SelectedNode.Type, "ObjectCounting", StringComparison.OrdinalIgnoreCase) ||
              string.Equals(SelectedNode.Type, "ObjectCouting", StringComparison.OrdinalIgnoreCase));
+
+        public bool ObjectCounting_IsAiAlgorithm => ObjectCounting_Algorithm == ObjectCountingAlgorithm.AiHybridMatching;
 
         private void InitializeObjectCountingCommands()
         {
             ObjectCounting_SetSearchRoiCommand = new RelayCommand(ObjectCounting_SetSearchRoi);
             ObjectCounting_SetTemplateRoiCommand = new RelayCommand(ObjectCounting_SetTemplateRoi);
             ObjectCounting_SetTemplateCommand = new RelayCommand(ObjectCounting_SetTemplate);
+            ObjectCounting_DownloadAiModelCommand = new AsyncRelayCommand(ObjectCounting_DownloadAiModelAsync, () => !ObjectCounting_IsDownloadingModel);
+            ObjectCounting_BrowseOnnxModelCommand = new RelayCommand(ObjectCounting_BrowseOnnxModel);
+            ObjectCounting_OpenModelFolderCommand = new RelayCommand(ObjectCounting_OpenModelFolder);
         }
 
         private ObjectCountingDefinition? SelectedObjectCountingDef()
@@ -102,6 +141,79 @@ namespace VisionInspectionApp.UI.ViewModels
             RaiseToolPropertyPanelsChanged();
             RequestAutoSave();
             StatusBarText = $"Đã chốt dạy mẫu (teaching) cho {def.Name} thành công ({def.TemplateRoi.Width}x{def.TemplateRoi.Height} px)";
+        }
+
+        private async Task ObjectCounting_DownloadAiModelAsync()
+        {
+            var preset = ObjectCounting_SelectedAiModelPreset;
+            if (preset is null)
+            {
+                ObjectCounting_ModelDownloadStatus = "Vui lòng chọn một model AI preset.";
+                return;
+            }
+
+            ObjectCounting_IsDownloadingModel = true;
+            try
+            {
+                var progress = new Progress<string>(msg => ObjectCounting_ModelDownloadStatus = msg);
+                string savedPath = await ObjectCountingModelCatalog.DownloadModelAsync(preset, progress: progress);
+
+                var def = SelectedObjectCountingDef();
+                if (def is not null)
+                {
+                    def.OnnxModelPath = savedPath;
+                    OnPropertyChanged(nameof(ObjectCounting_OnnxModelPath));
+                    RequestAutoSave();
+                }
+
+                OnPropertyChanged(nameof(ObjectCounting_ActiveModelStatusText));
+                StatusBarText = $"Đã tải model AI ObjectCounting: {preset.FileName}";
+                RefreshPreviews();
+            }
+            catch (Exception ex)
+            {
+                ObjectCounting_ModelDownloadStatus = $"Lỗi tải model: {ex.Message}";
+                StatusBarText = $"Tải model AI thất bại: {ex.Message}";
+            }
+            finally
+            {
+                ObjectCounting_IsDownloadingModel = false;
+            }
+        }
+
+        private void ObjectCounting_BrowseOnnxModel()
+        {
+            var def = SelectedObjectCountingDef();
+            if (def is null) return;
+
+            var dlg = new OpenFileDialog
+            {
+                Title = "Chọn model ONNX cho ObjectCounting",
+                Filter = "ONNX Model (*.onnx)|*.onnx|All files (*.*)|*.*"
+            };
+
+            string defaultDir = ObjectCountingModelCatalog.GetDefaultModelsDirectory();
+            if (Directory.Exists(defaultDir)) dlg.InitialDirectory = defaultDir;
+
+            if (dlg.ShowDialog() == true)
+            {
+                ObjectCounting_OnnxModelPath = dlg.FileName;
+            }
+        }
+
+        private void ObjectCounting_OpenModelFolder()
+        {
+            try
+            {
+                string modelDir = ObjectCountingModelCatalog.GetDefaultModelsDirectory();
+                if (!Directory.Exists(modelDir)) Directory.CreateDirectory(modelDir);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = modelDir,
+                    UseShellExecute = true
+                });
+            }
+            catch { }
         }
 
         public void RefreshObjectCountingTemplatePreview()
@@ -177,21 +289,54 @@ namespace VisionInspectionApp.UI.ViewModels
             using var processedMat = toolNode != null ? ResolveToolImageForPreview(snap, toolNode) : snap.Clone();
             if (processedMat.Empty()) return;
 
-            GetOriginPose(out var originTeach, out var originFound, out var originAngleDeg);
+            Point2d originTeach = default;
+            Point2d originFound = default;
+            double originAngleDeg = 0.0;
+
+            var (branchOriginDef, branchOriginMatch) = ResolveBranchOriginAndMatch(toolNode, ActiveOverlayRun);
+            if (branchOriginDef is not null && branchOriginMatch is not null &&
+                (branchOriginMatch.MatchRect.Width > 0 || branchOriginMatch.Position.X != 0 || branchOriginMatch.Position.Y != 0))
+            {
+                originTeach = new Point2d(branchOriginDef.WorldPosition.X, branchOriginDef.WorldPosition.Y);
+                if (originTeach.X == 0 && originTeach.Y == 0 && branchOriginDef.TemplateRoi.Width > 0)
+                {
+                    originTeach = new Point2d(
+                        branchOriginDef.TemplateRoi.X + branchOriginDef.TemplateRoi.Width / 2.0,
+                        branchOriginDef.TemplateRoi.Y + branchOriginDef.TemplateRoi.Height / 2.0);
+                }
+                else if (originTeach.X == 0 && originTeach.Y == 0 && branchOriginDef.SearchRoi.Width > 0)
+                {
+                    originTeach = new Point2d(
+                        branchOriginDef.SearchRoi.X + branchOriginDef.SearchRoi.Width / 2.0,
+                        branchOriginDef.SearchRoi.Y + branchOriginDef.SearchRoi.Height / 2.0);
+                }
+                originFound = branchOriginMatch.Position;
+                originAngleDeg = branchOriginMatch.AngleDeg;
+            }
+            else
+            {
+                GetOriginPose(out originTeach, out originFound, out originAngleDeg);
+            }
+
             using var crop = cropRoi != null
                 ? Geometry2D.ExtractStraightRoi(processedMat, cropRoi, default, default, 0, out _)
                 : Geometry2D.ExtractStraightRoi(processedMat, targetRoi, originTeach, originFound, originAngleDeg, out _);
 
             if (crop.Empty() || crop.Width <= 0 || crop.Height <= 0) return;
 
-            using var gray = crop.Channels() == 1 ? crop.Clone() : crop.CvtColor(ColorConversionCodes.BGR2GRAY);
+            // Giữ nguyên ảnh màu BGR (nếu nguồn có màu) để AI ONNX khai thác đặc trưng màu sắc & texture
+            using var normalizedOwned = crop.Channels() == 4
+                ? crop.CvtColor(ColorConversionCodes.BGRA2BGR)
+                : null;
+            Mat toSave = normalizedOwned ?? crop;
 
             var templateDir = Path.Combine(CurrentTempWorkingDir ?? Path.Combine(Path.GetFullPath(_storeOptions.ConfigRootDirectory), ProductCode), "templates");
             Directory.CreateDirectory(templateDir);
             var fileName = Path.Combine(templateDir, $"{toolName.ToLowerInvariant()}_oc.png");
 
-            Cv2.ImWrite(fileName, gray);
+            Cv2.ImWrite(fileName, toSave);
             oc.TemplateImageFile = fileName;
+            ObjectCountingEngine.ClearTemplateCache();
             RequestAutoSave();
             RefreshObjectCountingTemplatePreview();
             RaiseToolPropertyPanelsChanged();
@@ -358,7 +503,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public double ObjectCounting_MaxOverlap
         {
-            get => SelectedObjectCountingDef()?.MaxOverlap ?? 0.35;
+            get => SelectedObjectCountingDef()?.MaxOverlap ?? 0.30;
             set
             {
                 var def = SelectedObjectCountingDef();
@@ -374,7 +519,7 @@ namespace VisionInspectionApp.UI.ViewModels
 
         public ObjectCountingAlgorithm ObjectCounting_Algorithm
         {
-            get => SelectedObjectCountingDef()?.Algorithm ?? ObjectCountingAlgorithm.ShapeMatching;
+            get => SelectedObjectCountingDef()?.Algorithm ?? ObjectCountingAlgorithm.HybridGradientNcc;
             set
             {
                 var def = SelectedObjectCountingDef();
@@ -382,8 +527,84 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (def.Algorithm == value) return;
                 def.Algorithm = value;
                 OnPropertyChanged(nameof(ObjectCounting_Algorithm));
+                OnPropertyChanged(nameof(ObjectCounting_IsAiAlgorithm));
+                OnPropertyChanged(nameof(ObjectCounting_ActiveModelStatusText));
                 RefreshPreviews();
                 RequestAutoSave();
+            }
+        }
+
+        public bool ObjectCounting_EnableSubDegreeRefinement
+        {
+            get => SelectedObjectCountingDef()?.EnableSubDegreeRefinement ?? true;
+            set
+            {
+                var def = SelectedObjectCountingDef();
+                if (def is null || def.EnableSubDegreeRefinement == value) return;
+                def.EnableSubDegreeRefinement = value;
+                OnPropertyChanged(nameof(ObjectCounting_EnableSubDegreeRefinement));
+                RefreshPreviews();
+                RequestAutoSave();
+            }
+        }
+
+        public bool ObjectCounting_IgnorePolarity
+        {
+            get => SelectedObjectCountingDef()?.IgnorePolarity ?? false;
+            set
+            {
+                var def = SelectedObjectCountingDef();
+                if (def is null || def.IgnorePolarity == value) return;
+                def.IgnorePolarity = value;
+                OnPropertyChanged(nameof(ObjectCounting_IgnorePolarity));
+                RefreshPreviews();
+                RequestAutoSave();
+            }
+        }
+
+        public double ObjectCounting_AiWeight
+        {
+            get => SelectedObjectCountingDef()?.AiWeight ?? 0.45;
+            set
+            {
+                var def = SelectedObjectCountingDef();
+                if (def is null) return;
+                var v = Math.Clamp(value, 0.10, 0.85);
+                if (Math.Abs(def.AiWeight - v) < 1e-4) return;
+                def.AiWeight = v;
+                OnPropertyChanged(nameof(ObjectCounting_AiWeight));
+                RefreshPreviews();
+                RequestAutoSave();
+            }
+        }
+
+        public string ObjectCounting_OnnxModelPath
+        {
+            get => SelectedObjectCountingDef()?.OnnxModelPath ?? string.Empty;
+            set
+            {
+                var def = SelectedObjectCountingDef();
+                if (def is null) return;
+                var val = value ?? string.Empty;
+                if (string.Equals(def.OnnxModelPath, val, StringComparison.Ordinal)) return;
+                def.OnnxModelPath = val;
+                OnPropertyChanged(nameof(ObjectCounting_OnnxModelPath));
+                OnPropertyChanged(nameof(ObjectCounting_ActiveModelStatusText));
+                RefreshPreviews();
+                RequestAutoSave();
+            }
+        }
+
+        public string ObjectCounting_ActiveModelStatusText =>
+            ObjectCountingModelCatalog.DescribeActiveModelStatus(SelectedObjectCountingDef()?.OnnxModelPath);
+
+        public string ObjectCounting_LastRunEngineInfo
+        {
+            get
+            {
+                if (SelectedNode is null || _lastRun is null) return "-";
+                var r = _lastRun.ObjectCountings?.FirstOrDefault(x => string.Equals(x.Name, SelectedNode.RefName, StringComparison.OrdinalIgnoreCase));
+                return string.IsNullOrWhiteSpace(r?.EngineInfo) ? "-" : r!.EngineInfo!;
             }
         }
 
