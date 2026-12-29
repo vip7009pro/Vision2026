@@ -5,8 +5,8 @@
 
 ## 2. Trạng thái mã nguồn gần nhất
 - **Phiên bản**: .NET 8 WPF (`x64`/`x86` Multi-targeting, C# 12) + `VisionInspectionApp.McpServer` (`net8.0`).
-- **Biên dịch**: `VisionInspectionApp.slnx` **0 Errors** **Debug x64** (sau Task 506d); Release x64 đang được mở bởi `VisionInspectionApp.UI (PID 18068)` (tắt app trước khi build Release). `VisionInspectionApp.McpServer.exe` tự copy vào `$(TargetDir)mcp\`.
-- **Kiểm thử tự động**: PASSED 100% **Debug** sau Task 506d (`ai-assistant` **12/12**, `plc-layout` **10/10**, `column` **10/10**; cùng `plugin-arch` **5/5**, `multicam` **17/17**, `oc` **10/10**, `ocr` **13/13**, `slot-preview` **24/24** sau Task 506/506b/506c).
+- **Biên dịch**: `VisionInspectionApp.slnx` **0 Errors** cả **Debug x64** lẫn **Release x64** (sau Task 506e). `VisionInspectionApp.McpServer.exe` tự copy vào `$(TargetDir)mcp\`.
+- **Kiểm thử tự động**: PASSED 100% cả **Debug** và **Release** sau Task 506e (`ai-assistant` **13/13**, `plc-layout` **10/10**, `column` **10/10**; cùng `plugin-arch` **5/5**, `multicam` **17/17**, `oc` **10/10**, `ocr` **13/13**, `slot-preview` **24/24** sau Task 506).
 - **Cấu hình chuẩn xưởng CMS_VINA**:
   - Database: `CMS_VINA` (`192.168.1.2:6789`)
   - OQC Server API: `https://192.168.1.192/vision_upload.php`
@@ -15,6 +15,10 @@
   - PLC Handshake: `PLC_2` (Mitsubishi FX5U: Ready `M101`, Busy `M102`, Done `M103`, Pass `M104`, NG `M105`, Kết quả số `D100`, Queue In `M200`).
 
 ## 3. Các sự kiện & thay đổi gần đây
+- **Task 506e**: Sửa triệt để lỗi crash **`InvalidOperationException: 'System.Windows.Documents.Run' is not a Visual or Visual3D`** khi click vào tin nhắn Markdown trong cửa sổ chat AI Assistant:
+  - Nâng cấp `internal static GetSafeParent(DependencyObject?)` trong [`ToolEditorView.xaml.cs`](file:///g:/NODEJS/Vision2026/VisionInspectionApp.UI/Views/ToolEditorView.xaml.cs) hỗ trợ an toàn `Visual`/`Visual3D` (`VisualTreeHelper.GetParent`), `ContentElement` (`ContentOperations.GetParent`) và fallback `LogicalTreeHelper.GetParent`.
+  - Thay toàn bộ 4 lời gọi thô `VisualTreeHelper.GetParent(d)` (gồm `AnyNode_MouseLeftButtonDown` đăng ký `handledEventsToo: true`) bằng `GetSafeParent(d)`.
+  - Thêm `Test_13` (STA + source guard) trong [`AiAssistantAndMcpTests.cs`](file:///g:/NODEJS/Vision2026/TestExtractApp/AiAssistantAndMcpTests.cs) — Build Debug & Release x64 `0 Errors`, `ai-assistant` **13/13**, `plc-layout` **10/10**, `column` **10/10** PASSED cả Debug & Release.
 - **Task 506d**: Thêm **Lưu lịch sử chat AI theo phiên (Session Persistence)** tại `%AppData%\Vision2026\ai_chat_sessions\`:
   - Tạo [`AiChatSession.cs`](file:///g:/NODEJS/Vision2026/VisionInspectionApp.Models/AiAssistant/AiChatSession.cs), thêm `AiChatSessionsDirectory` ([`AppStoragePaths.cs`](file:///g:/NODEJS/Vision2026/VisionInspectionApp.Models/AppStoragePaths.cs)), tạo [`AiChatSessionStore.cs`](file:///g:/NODEJS/Vision2026/VisionInspectionApp.Application/AiAssistant/AiChatSessionStore.cs) (atomic `.tmp` → `.json`, tự lược bỏ `ImageBase64` khi ghi đĩa, tự `SanitizeConversationForResume` cắt `assistant.tool_calls` mồ côi khi mở lại, `last_session.txt` nhớ phiên gần nhất).
   - Tách partial [`AiAssistantViewModel.Sessions.cs`](file:///g:/NODEJS/Vision2026/VisionInspectionApp.UI/ViewModels/AiAssistant/AiAssistantViewModel.Sessions.cs), nối vào [`AiAssistantViewModel.cs`](file:///g:/NODEJS/Vision2026/VisionInspectionApp.UI/ViewModels/AiAssistant/AiAssistantViewModel.cs) (tự khôi phục phiên cuối khi mở app, tự lưu sau mỗi lượt, tạo phiên mới an toàn không mất phiên cũ), đăng ký DI ([`App.xaml.cs`](file:///g:/NODEJS/Vision2026/VisionInspectionApp.UI/App.xaml.cs)), bổ sung thanh phiên + view Lịch sử (tìm kiếm, mở lại, xóa) trong [`AiAssistantPanel.xaml`](file:///g:/NODEJS/Vision2026/VisionInspectionApp.UI/Views/AiAssistant/AiAssistantPanel.xaml).

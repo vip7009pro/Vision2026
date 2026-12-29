@@ -283,14 +283,27 @@ public partial class ToolEditorView : UserControl
         }
     }
 
-    private static DependencyObject? GetSafeParent(DependencyObject current)
+    internal static DependencyObject? GetSafeParent(DependencyObject? current)
     {
+        if (current is null)
+        {
+            return null;
+        }
+
         if (current is Visual || current is System.Windows.Media.Media3D.Visual3D)
         {
             var visualParent = VisualTreeHelper.GetParent(current);
             if (visualParent != null)
             {
                 return visualParent;
+            }
+        }
+        else if (current is ContentElement contentElement)
+        {
+            var contentParent = ContentOperations.GetParent(contentElement);
+            if (contentParent != null)
+            {
+                return contentParent;
             }
         }
 
@@ -664,7 +677,7 @@ public partial class ToolEditorView : UserControl
                 return;
             }
 
-            d = VisualTreeHelper.GetParent(d);
+            d = GetSafeParent(d);
         }
     }
 
@@ -767,7 +780,7 @@ public partial class ToolEditorView : UserControl
         while (d != null)
         {
             if (d is System.Windows.Controls.Primitives.ScrollBar) return;
-            d = VisualTreeHelper.GetParent(d);
+            d = GetSafeParent(d);
         }
 
         if (sender is not ListBox lb)
@@ -1342,7 +1355,7 @@ public partial class ToolEditorView : UserControl
                 }
             }
 
-            d = VisualTreeHelper.GetParent(d);
+            d = GetSafeParent(d);
         }
 
         return null;
@@ -1395,7 +1408,7 @@ public partial class ToolEditorView : UserControl
                 return true;
             }
 
-            d = VisualTreeHelper.GetParent(d);
+            d = GetSafeParent(d);
         }
 
         return false;

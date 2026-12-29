@@ -45,8 +45,9 @@ public static class AiAssistantAndMcpTests
         Test_10_DeepSeek_And_ParallelToolCalls_ContiguousToolMessages_AndRollback().GetAwaiter().GetResult();
         Test_11_MarkdownFlowDocumentBuilder_RendersHeadingsTablesCodeListsAndInline();
         Test_12_ChatSessionStore_SaveLoadResumeDelete_AndViewModelRestore().GetAwaiter().GetResult();
+        Test_13_ToolEditorView_SafeParent_HandlesFlowDocumentRunWithoutCrash();
 
-        Console.WriteLine("✅ ALL AI ASSISTANT & MCP SERVER TESTS PASSED (12/12)!");
+        Console.WriteLine("✅ ALL AI ASSISTANT & MCP SERVER TESTS PASSED (13/13)!");
         Console.WriteLine("=========================================================\n");
     }
 
@@ -1009,6 +1010,54 @@ public static class AiAssistantAndMcpTests
             try { Directory.Delete(workDir, true); } catch { }
         }
 
+        Console.WriteLine("PASSED");
+    }
+
+    private static void Test_13_ToolEditorView_SafeParent_HandlesFlowDocumentRunWithoutCrash()
+    {
+        Console.Write("--- [13/13] Kiểm tra ToolEditorView.GetSafeParent an toàn với System.Windows.Documents.Run & source guard... ");
+
+        Exception? staError = null;
+        var staThread = new Thread(() =>
+        {
+            try
+            {
+                var run = new System.Windows.Documents.Run("Click test inside Markdown");
+                var para = new System.Windows.Documents.Paragraph(run);
+                var doc = new System.Windows.Documents.FlowDocument(para);
+                var rtb = new System.Windows.Controls.RichTextBox(doc);
+
+                var visited = new List<System.Windows.DependencyObject>();
+                System.Windows.DependencyObject? cur = run;
+                int guard = 0;
+                while (cur != null && guard++ < 20)
+                {
+                    visited.Add(cur);
+                    cur = VisionInspectionApp.UI.Views.ToolEditorView.GetSafeParent(cur);
+                }
+
+                Assert(visited.Contains(para), "GetSafeParent(Run) phải duyệt lên Paragraph");
+                Assert(visited.Contains(doc), "GetSafeParent phải duyệt lên FlowDocument");
+                Assert(visited.Contains(rtb), "GetSafeParent phải duyệt tới RichTextBox");
+                Assert(VisionInspectionApp.UI.Views.ToolEditorView.GetSafeParent(null) == null, "GetSafeParent(null) phải trả null");
+
+                // Source guard: chỉ cho phép đúng 1 lần VisualTreeHelper.GetParent bên trong GetSafeParent
+                string root = FindRepoRoot();
+                string viewCsPath = Path.Combine(root, "VisionInspectionApp.UI", "Views", "ToolEditorView.xaml.cs");
+                string code = File.ReadAllText(viewCsPath);
+                int count = System.Text.RegularExpressions.Regex.Matches(code, @"VisualTreeHelper\.GetParent\s*\(").Count;
+                Assert(count == 1, $"ToolEditorView.xaml.cs chỉ được có 1 lời gọi VisualTreeHelper.GetParent trong GetSafeParent, thực tế: {count}");
+            }
+            catch (Exception ex)
+            {
+                staError = ex;
+            }
+        });
+        staThread.SetApartmentState(ApartmentState.STA);
+        staThread.Start();
+        staThread.Join();
+
+        if (staError != null) throw staError;
         Console.WriteLine("PASSED");
     }
 }
