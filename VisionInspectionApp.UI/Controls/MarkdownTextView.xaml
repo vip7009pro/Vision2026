@@ -1,0 +1,22 @@
+<UserControl x:Class="VisionInspectionApp.UI.Controls.MarkdownTextView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Foreground="{DynamicResource TextBrush}">
+    <RichTextBox x:Name="InnerRichTextBox"
+                 IsReadOnly="True"
+                 IsDocumentEnabled="True"
+                 Background="Transparent"
+                 BorderThickness="0"
+                 Padding="0"
+                 Margin="0"
+                 FocusVisualStyle="{x:Null}"
+                 HorizontalScrollBarVisibility="Disabled"
+                 VerticalScrollBarVisibility="Disabled"
+                 PreviewMouseWheel="InnerRichTextBox_PreviewMouseWheel">
+        <RichTextBox.Resources>
+            <Style TargetType="{x:Type Paragraph}">
+                <Setter Property="Margin" Value="0" />
+            </Style>
+        </RichTextBox.Resources>
+    </RichTextBox>
+</UserControl>

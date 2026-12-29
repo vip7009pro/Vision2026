@@ -145,6 +145,15 @@ public partial class App : System.Windows.Application
                 services.AddTransient<ViewModels.SystemConfigBackupViewModel>();
                 services.AddTransient<Views.SystemConfigBackupWindow>();
 
+                // AI Assistant & MCP Server Framework
+                services.AddSingleton<VisionInspectionApp.Application.AiAssistant.AiSecretStore>();
+                services.AddSingleton<VisionInspectionApp.Application.AiAssistant.AiChatSessionStore>();
+                services.AddSingleton<VisionInspectionApp.Application.AiAssistant.AiLlmClientFactory>();
+                services.AddSingleton<Services.AiAssistant.ToolEditorJobAutomationBridge>();
+                services.AddSingleton<VisionInspectionApp.Application.AiAssistant.IJobAutomationBridge>(sp => sp.GetRequiredService<Services.AiAssistant.ToolEditorJobAutomationBridge>());
+                services.AddSingleton<Services.AiAssistant.VisionAiBridgeServer>();
+                services.AddSingleton<ViewModels.AiAssistant.AiAssistantViewModel>();
+
 
                 services.AddSingleton<TeachViewModel>();
                 services.AddSingleton<ToolEditorViewModel>();
@@ -217,6 +226,9 @@ public partial class App : System.Windows.Application
         // Gán tường minh MainWindow cho Application để tránh lỗi Owner tham chiếu nhầm Splash Screen
         MainWindow = mainWindow;
         mainWindow.Show();
+
+        // Kết nối AI Assistant & khởi động MCP Bridge Server (loopback only) nếu AutoStart bật
+        InitializeAiAssistantAndMcpBridge();
 
         // Đóng Splash Screen với animation mờ dần mượt mà
         _ = splash.FadeOutAndCloseAsync();
@@ -412,6 +424,11 @@ public partial class App : System.Windows.Application
                 plcManager.Dispose();
             }
 
+            if (services.GetService<Services.AiAssistant.VisionAiBridgeServer>() is { } aiBridgeServer)
+            {
+                try { aiBridgeServer.Dispose(); } catch { }
+            }
+
             if (services.GetService<LightingControlServer>() is { } lightingServer)
             {
                 try
@@ -534,6 +551,54 @@ public partial class App : System.Windows.Application
         if (IntPtr.Size == 8)
             return SetWindowLongPtr64(hWnd, nIndex, dwNewLong);
         return new IntPtr(SetWindowLong32(hWnd, nIndex, dwNewLong.ToInt32()));
+    }
+
+    private Views.AiAssistant.AiAssistantWindow? _aiAssistantPopOutWindow;
+
+    private void InitializeAiAssistantAndMcpBridge()
+    {
+        if (_host == null) return;
+        try
+        {
+            var toolEditorVm = _host.Services.GetRequiredService<ToolEditorViewModel>();
+            var assistantVm = _host.Services.GetRequiredService<ViewModels.AiAssistant.AiAssistantViewModel>();
+            var settingsService = _host.Services.GetRequiredService<GlobalAppSettingsService>();
+            var secretStore = _host.Services.GetRequiredService<VisionInspectionApp.Application.AiAssistant.AiSecretStore>();
+            var bridgeServer = _host.Services.GetRequiredService<Services.AiAssistant.VisionAiBridgeServer>();
+
+            toolEditorVm.AttachAiAssistant(assistantVm);
+
+            assistantVm.RequestCloseDrawer += () => toolEditorVm.IsAiAssistantOpen = false;
+            assistantVm.RequestToggleDrawerWidth += () => toolEditorVm.ToggleAiAssistantDrawerWidth();
+            assistantVm.RequestPopOut += () => toolEditorVm.OpenAiAssistantPopOutCommand?.Execute(null);
+            ToolEditorViewModel.RequestOpenAiAssistantWindow += vm =>
+            {
+                if (_aiAssistantPopOutWindow != null && _aiAssistantPopOutWindow.IsLoaded)
+                {
+                    _aiAssistantPopOutWindow.Activate();
+                    return;
+                }
+                _aiAssistantPopOutWindow = new Views.AiAssistant.AiAssistantWindow(vm)
+                {
+                    Owner = MainWindow
+                };
+                _aiAssistantPopOutWindow.Closed += (_, _) => _aiAssistantPopOutWindow = null;
+                _aiAssistantPopOutWindow.Show();
+            };
+
+            var mcpCfg = settingsService.Settings.AiAssistant.Mcp;
+            mcpCfg.Sanitize();
+            if (mcpCfg.AutoStart)
+            {
+                var token = secretStore.GetSecret(VisionInspectionApp.Application.AiAssistant.AiSecretStore.McpAuthTokenKey);
+                bridgeServer.Start(mcpCfg.Port, mcpCfg.RequireAuthToken, token);
+                assistantVm.LoadFromSettings();
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[AI Assistant/MCP Init Error]: {ex.Message}");
+        }
     }
 
     private const int GWL_HWNDPARENT = -8;

@@ -40,6 +40,9 @@ public sealed class GlobalAppSettings
 
     // Cảnh báo dung lượng ổ đĩa lưu ảnh (Disk Space Guard - chỉ cảnh báo UI, không tự xóa ảnh)
     public DiskSpaceGuardSettings DiskSpaceGuard { get; set; } = new();
+
+    // Cấu hình AI Assistant & MCP Server (API Key được lưu riêng mã hóa DPAPI tại ai_assistant_secrets.json)
+    public AiAssistant.AiAssistantSettings AiAssistant { get; set; } = new();
 }
 
 public sealed class OtaSettings

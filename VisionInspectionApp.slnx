@@ -22,6 +22,7 @@
     <Platform Solution="*|x64" Project="x64" />
   </Project>
   <Project Path="VisionInspectionApp.LightingServer/VisionInspectionApp.LightingServer.csproj" />
+  <Project Path="VisionInspectionApp.McpServer/VisionInspectionApp.McpServer.csproj" />
   <Project Path="VisionInspectionApp.VisionEngine/VisionInspectionApp.VisionEngine.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>

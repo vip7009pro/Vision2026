@@ -290,6 +290,10 @@ namespace VisionInspectionApp.UI.ViewModels
 
                     if (value)
                     {
+                        if (IsAiAssistantOpen)
+                        {
+                            IsAiAssistantOpen = false;
+                        }
                         if (IsViewingHistoricalRecentPart)
                         {
                             ExitHistoricalViewPreservingSelection();

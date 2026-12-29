@@ -7,6 +7,9 @@
     <ProjectReference Include="..\VisionInspectionApp.PlcBridge\VisionInspectionApp.PlcBridge.csproj">
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
     </ProjectReference>
+    <ProjectReference Include="..\VisionInspectionApp.McpServer\VisionInspectionApp.McpServer.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
   </ItemGroup>
 
   <ItemGroup>
@@ -78,6 +81,17 @@
       <PlcBridgeFiles Include="..\VisionInspectionApp.PlcBridge\bin\Release\net8.0-windows\*.*" />
     </ItemGroup>
     <Copy SourceFiles="@(PlcBridgeFiles)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="false" ContinueOnError="true" />
+  </Target>
+
+  <Target Name="CopyMcpServerToOutput" AfterTargets="Build">
+    <PropertyGroup>
+      <McpSourceDir Condition="Exists('..\VisionInspectionApp.McpServer\bin\$(Platform)\$(Configuration)\net8.0\VisionInspectionApp.McpServer.dll')">..\VisionInspectionApp.McpServer\bin\$(Platform)\$(Configuration)\net8.0</McpSourceDir>
+      <McpSourceDir Condition="'$(McpSourceDir)' == '' and Exists('..\VisionInspectionApp.McpServer\bin\$(Configuration)\net8.0\VisionInspectionApp.McpServer.dll')">..\VisionInspectionApp.McpServer\bin\$(Configuration)\net8.0</McpSourceDir>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(McpSourceDir)' != ''">
+      <McpServerFiles Include="$(McpSourceDir)\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(McpServerFiles)" DestinationFolder="$(TargetDir)mcp" SkipUnchangedFiles="true" ContinueOnError="true" Condition="'$(McpSourceDir)' != ''" />
   </Target>
 
   <Target Name="CopyUpdaterFiles" AfterTargets="Build">

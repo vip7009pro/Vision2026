@@ -12,6 +12,12 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && (args[0].Equals("ai-assistant", StringComparison.OrdinalIgnoreCase) || args[0].Equals("mcp", StringComparison.OrdinalIgnoreCase) || args[0].Equals("ai", StringComparison.OrdinalIgnoreCase)))
+        {
+            AiAssistantAndMcpTests.RunAllTests();
+            return;
+        }
+
         if (args.Length > 0 && (args[0].Equals("hik-stream", StringComparison.OrdinalIgnoreCase) || args[0].Equals("hik", StringComparison.OrdinalIgnoreCase) || args[0].Equals("snap", StringComparison.OrdinalIgnoreCase)))
         {
             CameraTest.TestHikHighSpeedStreamingOptimization();
@@ -437,5 +443,6 @@ class Program
         ParallelPerformancePipelineTests.RunAllTests();
         ContinuousQueueSyncRegressionTests.RunAllTests();
         HmiButtonPlcReliabilityTests.RunAllTests();
+        AiAssistantAndMcpTests.RunAllTests();
     }
 }

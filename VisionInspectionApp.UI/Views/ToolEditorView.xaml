@@ -9,6 +9,7 @@
              xmlns:toolPanels="clr-namespace:VisionInspectionApp.UI.Views.ToolPanels"
              xmlns:converters="clr-namespace:VisionInspectionApp.UI.Converters"
              xmlns:hmiViews="clr-namespace:VisionInspectionApp.UI.Views.HMI"
+             xmlns:aiViews="clr-namespace:VisionInspectionApp.UI.Views.AiAssistant"
              xmlns:vm="clr-namespace:VisionInspectionApp.UI.ViewModels"
              mc:Ignorable="d"
              Focusable="True"
@@ -166,6 +167,17 @@
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="🖥️" Margin="0,0,5,0"/>
                         <TextBlock Text="{Binding HmiPanelToggleButtonText}"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="BtnToolbarAiAssistant"
+                        Command="{Binding ToggleAiAssistantCommand}"
+                        Margin="0,0,4,0" Padding="8,4"
+                        Background="{Binding AiAssistantButtonBackgroundBrush}"
+                        Foreground="White" BorderThickness="0"
+                        ToolTip="Mở cửa sổ chat AI Assistant để tự động biên tập Job &amp; cấu hình MCP Server">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="🤖" Margin="0,0,5,0"/>
+                        <TextBlock Text="AI Assistant"/>
                     </StackPanel>
                 </Button>
                 <Button Command="{Binding DataContext.CloseJobCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Margin="0,0,4,0" Padding="8,4" Background="#C62828" Foreground="White" BorderThickness="0" ToolTip="Đóng Job đang mở (Ctrl+F4)">
@@ -2233,6 +2245,25 @@
                 </Border>
             </Grid>
         </Grid>
+
+        <!-- AI Assistant Right-Side Drawer Overlay (không thay đổi ColToolbox/ColCanvas/ColPreview/ColDebug) -->
+        <Border x:Name="AiAssistantDrawerOverlay"
+                Grid.Row="2"
+                Width="{Binding AiAssistantDrawerWidth}"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Stretch"
+                Margin="0,4,0,0"
+                Panel.ZIndex="100"
+                Background="{DynamicResource PanelBackgroundBrush}"
+                BorderBrush="#4F46E5"
+                BorderThickness="2,1,1,1"
+                CornerRadius="6,0,0,6"
+                Visibility="{Binding IsAiAssistantOpen, Converter={StaticResource BoolToVis}}">
+            <Border.Effect>
+                <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="-3" Direction="180" Opacity="0.35" />
+            </Border.Effect>
+            <aiViews:AiAssistantPanel DataContext="{Binding AiAssistant}" />
+        </Border>
 
         <StatusBar x:Name="ToolEditorStatusBar" Grid.Row="3" Background="{DynamicResource DarkBackgroundBrush}" Foreground="{DynamicResource TextBrush}" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DarkBorderBrush}" Padding="4,2">
             <StatusBar.ItemsPanel>

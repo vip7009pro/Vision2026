@@ -135,6 +135,15 @@ public sealed class GlobalAppSettingsService
                 result.Performance.Sanitize();
             }
 
+            if (result.AiAssistant == null)
+            {
+                result.AiAssistant = new VisionInspectionApp.Models.AiAssistant.AiAssistantSettings();
+            }
+            else
+            {
+                result.AiAssistant.EnsureDefaults();
+            }
+
             // Nếu load từ nguồn fallback, lưu ngay vào đường dẫn chuẩn
             if (loadPath != _settingsFilePath && !_isIsolated)
             {

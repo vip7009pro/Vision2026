@@ -77,6 +77,16 @@ public static class AppStoragePaths
     public static string ChessboardSettingsFilePath => Path.Combine(StandardConfigDirectory, "global_chessboard_settings.json");
 
     /// <summary>
+    /// File lưu trữ bảo mật API Key AI Assistant &amp; MCP Auth Token (mã hóa Windows DPAPI, không đồng bộ ra configs/system)
+    /// </summary>
+    public static string AiAssistantSecretsFilePath => Path.Combine(StandardConfigDirectory, "ai_assistant_secrets.json");
+
+    /// <summary>
+    /// Thư mục lưu lịch sử các phiên chat AI Assistant (%AppData%\Vision2026\ai_chat_sessions)
+    /// </summary>
+    public static string AiChatSessionsDirectory => Path.Combine(StandardConfigDirectory, "ai_chat_sessions");
+
+    /// <summary>
     /// Thư mục lưu trữ công việc (.job) tiêu chuẩn: %AppData%\Vision2026\jobs
     /// </summary>
     public static string JobsDirectory => Path.Combine(StandardConfigDirectory, "jobs");
