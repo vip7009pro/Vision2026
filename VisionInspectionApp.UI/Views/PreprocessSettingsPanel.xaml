@@ -364,6 +364,70 @@
                 </StackPanel>
             </Expander>
 
+            <!-- 5b. FFT Frequency Domain Filter -->
+            <Expander Header="🌊 Lọc miền tần số (FFT Filter)" IsExpanded="False" Style="{StaticResource FilterExpanderStyle}">
+                <StackPanel Margin="0,4,0,0">
+                    <CheckBox Content="Kích hoạt lọc FFT (Khử nhiễu tuần hoàn / Lọc tần số)"
+                              IsChecked="{Binding UseFftFilter, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,0,0,4"
+                              FontSize="11"/>
+                    <StackPanel Margin="8,0,0,2"
+                                IsEnabled="{Binding UseFftFilter}"
+                                Visibility="{Binding UseFftFilter, Converter={StaticResource BoolToVis}}">
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="85"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Chế độ lọc:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <ComboBox Grid.Column="1"
+                                      ItemsSource="{Binding AvailableFftFilterTypes}"
+                                      SelectedItem="{Binding FftFilterType, UpdateSourceTrigger=PropertyChanged}"
+                                      FontSize="11"/>
+                        </Grid>
+
+                        <Grid Margin="0,0,0,4" Visibility="{Binding IsFftWindowTypeVisible, Converter={StaticResource BoolToVis}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="85"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Hàm cửa sổ:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <ComboBox Grid.Column="1"
+                                      ItemsSource="{Binding AvailableFftWindowTypes}"
+                                      SelectedItem="{Binding FftWindowType, UpdateSourceTrigger=PropertyChanged}"
+                                      FontSize="11"/>
+                        </Grid>
+
+                        <controls:SliderNumericInput Label="{Binding FftCutoffLowLabel}"
+                                                     Minimum="0.5" Maximum="100" TickFrequency="0.5" SmallChange="0.5" StringFormat="0.0"
+                                                     Value="{Binding FftCutoffLow, Mode=TwoWay}" Margin="0,0,0,3"/>
+
+                        <StackPanel Visibility="{Binding IsFftCutoffHighVisible, Converter={StaticResource BoolToVis}}">
+                            <controls:SliderNumericInput Label="Tần số cắt trên (% Nyquist, 1 - 100):"
+                                                         Minimum="1" Maximum="100" TickFrequency="0.5" SmallChange="0.5" StringFormat="0.0"
+                                                         Value="{Binding FftCutoffHigh, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding IsFftButterworthOrderVisible, Converter={StaticResource BoolToVis}}">
+                            <controls:SliderNumericInput Label="Bậc Butterworth (1 - 10):"
+                                                         Minimum="1" Maximum="10" TickFrequency="1" IsSnapToTickEnabled="True" IsInteger="True" StringFormat="0"
+                                                         Value="{Binding FftButterworthOrder, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding IsFftNotchStrengthVisible, Converter={StaticResource BoolToVis}}">
+                            <controls:SliderNumericInput Label="Độ nhạy Auto Notch (1.0 - 10.0):"
+                                                         Minimum="1.0" Maximum="10.0" TickFrequency="0.1" SmallChange="0.1" StringFormat="0.0"
+                                                         Value="{Binding FftNotchStrength, Mode=TwoWay}" Margin="0,0,0,3"/>
+                        </StackPanel>
+
+                        <CheckBox Content="Chuẩn hóa Min-Max đầu ra (0..255)"
+                                  IsChecked="{Binding FftNormalizeOutput, UpdateSourceTrigger=PropertyChanged}"
+                                  FontSize="10.5"
+                                  Margin="0,2,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+            </Expander>
+
             <!-- 6. Gradient, Canny & Auto Edge -->
             <Expander Header="📐 Đạo hàm, Canny &amp; Auto Edge" IsExpanded="False" Style="{StaticResource FilterExpanderStyle}">
                 <StackPanel Margin="0,4,0,0">
@@ -449,6 +513,33 @@
                                       SelectedItem="{Binding ThresholdType, UpdateSourceTrigger=PropertyChanged}"
                                       FontSize="11"/>
                         </Grid>
+
+                        <!-- Binary Histogram (chỉ hiển thị khi thuật toán là Binary) -->
+                        <StackPanel Visibility="{Binding IsThresholdBinary, Converter={StaticResource BoolToVis}}" Margin="0,0,0,5">
+                            <Grid Margin="0,0,0,3">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding BinaryThresholdHistogramSummaryText}"
+                                           FontSize="10.5"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           VerticalAlignment="Center"/>
+                                <CheckBox Grid.Column="1"
+                                          Content="Log"
+                                          IsChecked="{Binding IsBinaryHistogramLogScale, UpdateSourceTrigger=PropertyChanged}"
+                                          FontSize="10"
+                                          VerticalAlignment="Center"
+                                          ToolTip="Hiển thị trục tung Histogram theo thang Logarit"/>
+                            </Grid>
+                            <controls:BinaryThresholdHistogramControl x:Name="BinaryHistogramControl"
+                                                                      Height="118"
+                                                                      HistogramBins="{Binding BinaryThresholdHistogramBins}"
+                                                                      ThresholdLow="{Binding ThresholdLow, Mode=TwoWay}"
+                                                                      ThresholdHigh="{Binding ThresholdHigh, Mode=TwoWay}"
+                                                                      InvertBinary="{Binding InvertBinary}"
+                                                                      IsLogScale="{Binding IsBinaryHistogramLogScale}"/>
+                        </StackPanel>
 
                         <!-- Binary / Hysteresis -->
                         <StackPanel Visibility="{Binding IsThresholdBinaryOrHysteresis, Converter={StaticResource BoolToVis}}">

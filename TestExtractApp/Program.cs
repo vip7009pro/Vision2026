@@ -268,9 +268,16 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && (args[0].Equals("preprocess-fft", StringComparison.OrdinalIgnoreCase) || args[0].Equals("fft", StringComparison.OrdinalIgnoreCase) || args[0].Equals("histogram", StringComparison.OrdinalIgnoreCase)))
+        {
+            PreprocessFftAndHistogramTests.RunAllTests();
+            return;
+        }
+
         if (args.Length > 0 && (args[0].Equals("preprocess-filters", StringComparison.OrdinalIgnoreCase) || args[0].Equals("filters", StringComparison.OrdinalIgnoreCase)))
         {
             PreprocessExpandedFiltersTests.RunAllTests();
+            PreprocessFftAndHistogramTests.RunAllTests();
             return;
         }
 
@@ -400,6 +407,7 @@ class Program
         CrosshairOverlayTests.RunTests();
         PreprocessAndImageOutputTests.RunTests();
         PreprocessExpandedFiltersTests.RunAllTests();
+        PreprocessFftAndHistogramTests.RunAllTests();
         SurfaceCompareAndCaliperRoiTests.RunTests();
         OcrDetectorTests.RunTests();
         OtaUpdateServiceTests.RunAllTests();

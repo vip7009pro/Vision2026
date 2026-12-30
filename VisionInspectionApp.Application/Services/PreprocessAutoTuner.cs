@@ -780,6 +780,10 @@ public static class PreprocessAutoTuner
         s.UseDoG = false; s.DoGSigma1 = 1.0; s.DoGSigma2 = 3.0; s.DoGNormalize = true;
         s.UseGaborFilter = false; s.GaborKernelSize = 11; s.GaborSigma = 3.0;
         s.GaborThetaDeg = 0.0; s.GaborLambda = 8.0; s.GaborGamma = 0.5;
+        s.UseFftFilter = false; s.FftFilterType = PreprocessFftFilterType.LowPass;
+        s.FftWindowType = PreprocessFftWindowType.Gaussian; s.FftCutoffLow = 15.0;
+        s.FftCutoffHigh = 50.0; s.FftButterworthOrder = 2; s.FftNotchStrength = 3.0;
+        s.FftNormalizeOutput = false;
         s.UseAutoCanny = false; s.AutoCannySigma = 0.33;
         s.NiblackK = -0.2; s.BradleyT = 15.0;
         s.UseFillHoles = false; s.UseAreaFilter = false; s.AreaFilterMinPx = 20; s.AreaFilterMaxPx = 0;
@@ -888,6 +892,14 @@ public static class PreprocessAutoTuner
         target.GaborThetaDeg = source.GaborThetaDeg;
         target.GaborLambda = source.GaborLambda;
         target.GaborGamma = source.GaborGamma;
+        target.UseFftFilter = source.UseFftFilter;
+        target.FftFilterType = source.FftFilterType;
+        target.FftWindowType = source.FftWindowType;
+        target.FftCutoffLow = source.FftCutoffLow;
+        target.FftCutoffHigh = source.FftCutoffHigh;
+        target.FftButterworthOrder = source.FftButterworthOrder;
+        target.FftNotchStrength = source.FftNotchStrength;
+        target.FftNormalizeOutput = source.FftNormalizeOutput;
         target.UseAutoCanny = source.UseAutoCanny;
         target.AutoCannySigma = source.AutoCannySigma;
         target.NiblackK = source.NiblackK;

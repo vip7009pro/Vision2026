@@ -1334,6 +1334,16 @@ public sealed class PreprocessSettings
     public double GaborLambda { get; set; } = 8.0;
     public double GaborGamma { get; set; } = 0.5;
 
+    // FFT Frequency Domain Filter
+    public bool UseFftFilter { get; set; }
+    public PreprocessFftFilterType FftFilterType { get; set; } = PreprocessFftFilterType.LowPass;
+    public PreprocessFftWindowType FftWindowType { get; set; } = PreprocessFftWindowType.Gaussian;
+    public double FftCutoffLow { get; set; } = 15.0;
+    public double FftCutoffHigh { get; set; } = 50.0;
+    public int FftButterworthOrder { get; set; } = 2;
+    public double FftNotchStrength { get; set; } = 3.0;
+    public bool FftNormalizeOutput { get; set; }
+
     // Auto Canny & Threshold bổ sung & Post-Binary Cleanup
     public bool UseAutoCanny { get; set; }
     public double AutoCannySigma { get; set; } = 0.33;
@@ -1379,6 +1389,7 @@ public sealed class PreprocessSettings
             || UseSharpen
             || UseDoG
             || UseGaborFilter
+            || UseFftFilter
             || UseFillHoles
             || UseAreaFilter;
     }
@@ -1486,6 +1497,22 @@ public enum PreprocessSharpenMethod
     LaplacianSharpen = 1,
     HighBoost = 2,
     Emphasize = 3
+}
+
+public enum PreprocessFftFilterType
+{
+    LowPass = 0,
+    HighPass = 1,
+    BandPass = 2,
+    BandStop = 3,
+    AutoNotch = 4
+}
+
+public enum PreprocessFftWindowType
+{
+    Gaussian = 0,
+    Butterworth = 1,
+    Ideal = 2
 }
 
 public enum OriginAlgorithm

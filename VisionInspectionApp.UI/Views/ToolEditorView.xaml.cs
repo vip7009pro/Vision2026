@@ -1579,6 +1579,10 @@ public partial class ToolEditorView : UserControl
         {
             window.Owner = parentWin;
         }
+        if (DataContext is ToolEditorViewModel vm && !vm.IsRunningFolderFlow)
+        {
+            vm.SchedulePreprocessPreviewUpdate();
+        }
         window.Show();
     }
 

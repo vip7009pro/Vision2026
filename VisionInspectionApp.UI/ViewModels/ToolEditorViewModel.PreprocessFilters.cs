@@ -79,6 +79,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 if (s.UseSharpen) parts.Add(s.SharpenMethod.ToString());
                 if (s.UseDoG) parts.Add("DoG");
                 if (s.UseGaborFilter) parts.Add($"Gabor({s.GaborThetaDeg:0}°)");
+                if (s.UseFftFilter) parts.Add($"FFT:{s.FftFilterType}");
                 if (s.GradientType != PreprocessGradientType.None) parts.Add(s.GradientType.ToString());
                 if (s.UseAutoEdge) parts.Add("AutoEdge");
                 if (s.UseThreshold) parts.Add($"Thresh:{s.ThresholdType}");
@@ -980,6 +981,7 @@ namespace VisionInspectionApp.UI.ViewModels
             OnPropertyChanged(nameof(UseAreaFilter));
             OnPropertyChanged(nameof(AreaFilterMinPx));
             OnPropertyChanged(nameof(AreaFilterMaxPx));
+            RaisePreprocessFftAndHistogramPropertiesChanged();
         }
     }
 }

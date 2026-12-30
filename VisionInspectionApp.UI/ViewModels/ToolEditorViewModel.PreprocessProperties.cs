@@ -115,11 +115,19 @@ namespace VisionInspectionApp.UI.ViewModels
             set
             {
                 var s = GetActivePreprocessSettingsForUi();
-                if (s is null || s.ThresholdValue == value) return;
-                s.ThresholdValue = value;
+                if (s is null) return;
+                int v = Math.Clamp(value, 0, 255);
+                if (s.ThresholdValue == v) return;
+                s.ThresholdValue = v;
+                if (s.ThresholdHigh < v)
+                {
+                    s.ThresholdHigh = v;
+                    OnPropertyChanged(nameof(ThresholdHigh));
+                }
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(ThresholdLow));
+                OnPropertyChanged(nameof(BinaryThresholdHistogramSummaryText));
             }
         }
         public IEnumerable<PreprocessThresholdType> AvailableThresholdTypes => Enum.GetValues<PreprocessThresholdType>();
@@ -146,6 +154,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 OnPropertyChanged(nameof(IsThresholdBradley));
                 OnPropertyChanged(nameof(IsThresholdInvertVisible));
                 OnPropertyChanged(nameof(ActivePreprocessSummaryText));
+                OnPropertyChanged(nameof(BinaryThresholdHistogramSummaryText));
             }
         }
         public bool IsThresholdBinary => ThresholdType == PreprocessThresholdType.Binary;
@@ -159,11 +168,19 @@ namespace VisionInspectionApp.UI.ViewModels
             set
             {
                 var s = GetActivePreprocessSettingsForUi();
-                if (s is null || s.ThresholdLow == value) return;
-                s.ThresholdLow = value;
+                if (s is null) return;
+                int v = Math.Clamp(value, 0, 255);
+                if (s.ThresholdLow == v) return;
+                s.ThresholdLow = v;
+                if (s.ThresholdHigh < v)
+                {
+                    s.ThresholdHigh = v;
+                    OnPropertyChanged(nameof(ThresholdHigh));
+                }
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(ThresholdValue));
+                OnPropertyChanged(nameof(BinaryThresholdHistogramSummaryText));
             }
         }
         public int ThresholdHigh
@@ -172,10 +189,19 @@ namespace VisionInspectionApp.UI.ViewModels
             set
             {
                 var s = GetActivePreprocessSettingsForUi();
-                if (s is null || s.ThresholdHigh == value) return;
-                s.ThresholdHigh = value;
+                if (s is null) return;
+                int v = Math.Clamp(value, 0, 255);
+                if (s.ThresholdHigh == v) return;
+                s.ThresholdHigh = v;
+                if (s.ThresholdLow > v)
+                {
+                    s.ThresholdLow = v;
+                    OnPropertyChanged(nameof(ThresholdLow));
+                    OnPropertyChanged(nameof(ThresholdValue));
+                }
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(BinaryThresholdHistogramSummaryText));
             }
         }
         public bool InvertBinary
@@ -188,6 +214,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 s.InvertBinary = value;
                 SchedulePreprocessPreviewUpdate();
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(BinaryThresholdHistogramSummaryText));
             }
         }
         public int MaskWidth

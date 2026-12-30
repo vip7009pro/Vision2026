@@ -31,6 +31,12 @@ namespace VisionInspectionApp.UI.ViewModels
     {
         private Mat GetNodeOutputImageForPreview(Mat raw, ToolGraphNodeViewModel node, bool skipPreprocessRoiMask = false)
         {
+            return GetNodeOutputImageForPreview(raw, node, skipPreprocessRoiMask, out _);
+        }
+
+        private Mat GetNodeOutputImageForPreview(Mat raw, ToolGraphNodeViewModel node, bool skipPreprocessRoiMask, out int[]? preThresholdHistogram)
+        {
+            preThresholdHistogram = null;
             if (_config is null || node is null) return raw.Clone();
 
             if (string.Equals(node.Type, "Crop", StringComparison.OrdinalIgnoreCase))
@@ -106,7 +112,7 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
 
                 return (_preprocessor is not null && inputMat is not null && !inputMat.Empty()) 
-                    ? _preprocessor.Run(inputMat, settings, skipPreprocessRoiMask ? null : rois, originTeach, originFound, originAngleDeg) 
+                    ? _preprocessor.RunWithPreThresholdHistogram(inputMat, settings, out preThresholdHistogram, skipPreprocessRoiMask ? null : rois, originTeach, originFound, originAngleDeg) 
                     : (inputMat is not null && !inputMat.Empty() ? inputMat.Clone() : new Mat());
             }
 
@@ -235,9 +241,17 @@ namespace VisionInspectionApp.UI.ViewModels
 
         private Mat RenderSelectedNodePreviewMat(Mat raw, ToolGraphNodeViewModel node)
         {
-            return string.Equals(node.Type, "Preprocess", StringComparison.OrdinalIgnoreCase)
-                ? GetNodeOutputImageForPreview(raw, node, skipPreprocessRoiMask: true)
-                : ResolveToolPreprocessForPreview(raw, node);
+            return RenderSelectedNodePreviewMatWithHistogram(raw, node, out _);
+        }
+
+        private Mat RenderSelectedNodePreviewMatWithHistogram(Mat raw, ToolGraphNodeViewModel node, out int[]? preThresholdHistogram)
+        {
+            if (string.Equals(node.Type, "Preprocess", StringComparison.OrdinalIgnoreCase))
+            {
+                return GetNodeOutputImageForPreview(raw, node, skipPreprocessRoiMask: true, out preThresholdHistogram);
+            }
+            preThresholdHistogram = null;
+            return ResolveToolPreprocessForPreview(raw, node);
         }
     
         private void RequestBlobThresholdPreviewUpdate()
@@ -534,11 +548,12 @@ namespace VisionInspectionApp.UI.ViewModels
 
                     BitmapSource? selectedBmp = null;
                     BitmapSource? finalBmp = null;
+                    int[]? histogramBins = null;
 
                     // Nếu đang chọn node Preprocess cụ thể
                     if (selNode is not null && string.Equals(selNode.Type, "Preprocess", StringComparison.OrdinalIgnoreCase))
                     {
-                        using var processedSel = RenderSelectedNodePreviewMat(snap, selNode);
+                        using var processedSel = RenderSelectedNodePreviewMatWithHistogram(snap, selNode, out histogramBins);
                         if (token.IsCancellationRequested) return;
 
                         selectedBmp = processedSel.Empty() ? null : processedSel.ToBitmapSourceForDisplay();
@@ -561,7 +576,7 @@ namespace VisionInspectionApp.UI.ViewModels
                         // Đang mở hộp thoại Global Preprocessor hoặc chọn node khác
                         if (PreprocessPreviewEnabled)
                         {
-                            using var processedFinal = _preprocessor.Run(snap, config.Preprocess);
+                            using var processedFinal = _preprocessor.RunWithPreThresholdHistogram(snap, config.Preprocess, out histogramBins);
                             if (token.IsCancellationRequested) return;
 
                             finalBmp = processedFinal.Empty() ? null : processedFinal.ToBitmapSourceForDisplay();
@@ -569,6 +584,7 @@ namespace VisionInspectionApp.UI.ViewModels
                         }
                         else
                         {
+                            histogramBins = ImagePreprocessor.ComputeGrayscaleHistogram256(snap);
                             finalBmp = snap.ToBitmapSourceForDisplay();
                             finalBmp?.Freeze();
                         }
@@ -594,6 +610,10 @@ namespace VisionInspectionApp.UI.ViewModels
                     {
                         if (token.IsCancellationRequested) return;
 
+                        if (histogramBins != null)
+                        {
+                            BinaryThresholdHistogramBins = histogramBins;
+                        }
                         if (selectedBmp != null)
                         {
                             SelectedNodePreviewImage = selectedBmp;
@@ -1269,8 +1289,24 @@ namespace VisionInspectionApp.UI.ViewModels
                 }
             }
 
-            if (string.Equals(SelectedNode.Type, "Preprocess", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(SelectedNode.Type, "Crop", StringComparison.OrdinalIgnoreCase) ||
+            if (string.Equals(SelectedNode.Type, "Preprocess", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!IsRunningFolderFlow)
+                {
+                    using var processedSel = RenderSelectedNodePreviewMatWithHistogram(snapForNode, SelectedNode, out var histBins);
+                    SelectedNodePreviewImage = processedSel.Empty() ? null : processedSel.ToBitmapSourceForDisplay();
+                    if (histBins != null)
+                    {
+                        BinaryThresholdHistogramBins = histBins;
+                    }
+                }
+                else
+                {
+                    using var processedSel = RenderSelectedNodePreviewMat(snapForNode, SelectedNode);
+                    SelectedNodePreviewImage = processedSel.Empty() ? null : processedSel.ToBitmapSourceForDisplay();
+                }
+            }
+            else if (string.Equals(SelectedNode.Type, "Crop", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(SelectedNode.Type, "ImgArithmetic", StringComparison.OrdinalIgnoreCase))
             {
                 using var processedSel = RenderSelectedNodePreviewMat(snapForNode, SelectedNode);

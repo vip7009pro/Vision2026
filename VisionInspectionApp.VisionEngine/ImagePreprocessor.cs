@@ -418,6 +418,12 @@ public sealed partial class ImagePreprocessor
 
     public Mat Run(Mat inputBgrOrGray, PreprocessSettings settings, List<PreprocessRoiDefinition>? rois = null, Point2d? originTeach = null, Point2d? originFound = null, double originAngleDeg = 0.0)
     {
+        return RunCore(inputBgrOrGray, settings, rois, originTeach, originFound, originAngleDeg, capturePreThresholdHistogram: false, out _);
+    }
+
+    private Mat RunCore(Mat inputBgrOrGray, PreprocessSettings settings, List<PreprocessRoiDefinition>? rois, Point2d? originTeach, Point2d? originFound, double originAngleDeg, bool capturePreThresholdHistogram, out int[]? preThresholdHistogram)
+    {
+        preThresholdHistogram = null;
         System.Threading.Interlocked.Increment(ref _runCallCount);
 
         if (inputBgrOrGray is null)
@@ -473,7 +479,7 @@ public sealed partial class ImagePreprocessor
                 || settings.UseMedianBlur || settings.UseBilateralFilter
                 || settings.UseHistogramEqualization || settings.UseContrastStretch
                 || settings.UseGuidedFilter || settings.UseNlMeansDenoise
-                || settings.UseDoG || settings.UseGaborFilter
+                || settings.UseDoG || settings.UseGaborFilter || settings.UseFftFilter
                 || settings.UseFillHoles || settings.UseAreaFilter;
 
             if (needsGray && current.Channels() > 1)
@@ -667,6 +673,13 @@ public sealed partial class ImagePreprocessor
                 AdvanceCurrent(gabor);
             }
 
+            // 7c. Bộ lọc miền tần số FFT (LowPass / HighPass / BandPass / BandStop / AutoNotch)
+            if (settings.UseFftFilter)
+            {
+                var fft = ApplyFftFilter(current, settings);
+                AdvanceCurrent(fft);
+            }
+
             // 8. Đạo hàm & Gradient
             if (settings.GradientType != PreprocessGradientType.None)
             {
@@ -687,6 +700,11 @@ public sealed partial class ImagePreprocessor
             }
 
             // 10. Phân ngưỡng Binarization / Threshold
+            if (capturePreThresholdHistogram)
+            {
+                preThresholdHistogram = ComputeGrayscaleHistogram256(current);
+            }
+
             if (settings.UseThreshold)
             {
                 if (settings.ThresholdType == PreprocessThresholdType.Local)
@@ -771,9 +789,9 @@ public sealed partial class ImagePreprocessor
                 else
                 {
                     var thr = new Mat();
-                    var tLow = settings.ThresholdLow;
-                    var tHigh = settings.ThresholdHigh;
-                    if (tLow > 0 && tHigh < 255)
+                    var tLow = Math.Clamp(Math.Min(settings.ThresholdLow, settings.ThresholdHigh), 0, 255);
+                    var tHigh = Math.Clamp(Math.Max(settings.ThresholdLow, settings.ThresholdHigh), 0, 255);
+                    if (tHigh < 255)
                     {
                         using var rangeMat = new Mat();
                         Cv2.InRange(current, new Scalar(tLow), new Scalar(tHigh), rangeMat);
@@ -789,7 +807,7 @@ public sealed partial class ImagePreprocessor
                     else
                     {
                         var threshType = settings.InvertBinary ? ThresholdTypes.BinaryInv : ThresholdTypes.Binary;
-                        Cv2.Threshold(current, thr, tLow, tHigh > 0 ? tHigh : 255, threshType);
+                        Cv2.Threshold(current, thr, tLow, 255, threshType);
                     }
                     AdvanceCurrent(thr);
                 }
