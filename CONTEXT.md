@@ -15,6 +15,7 @@
   - PLC Handshake: `PLC_2` (Mitsubishi FX5U: Ready `M101`, Busy `M102`, Done `M103`, Pass `M104`, NG `M105`, Kết quả số `D100`, Queue In `M200`).
 
 ## 3. Các sự kiện & thay đổi gần đây
+- **Sơ đồ Kiến trúc 3D Tương tác (Artifact)**: Tạo file HTML standalone 3D (`vision2026_3d_architecture.html` trong thư mục artifact hội thoại) mô phỏng trực quan 5 tầng, 17 module, kết nối compile/runtime có hạt dữ liệu chuyển động, hỗ trợ xoay 360°, tách tầng, lọc luồng nghiệp vụ & Inspector chi tiết từng module. Không sửa mã nguồn dự án.
 - **Task 506e**: Sửa triệt để lỗi crash **`InvalidOperationException: 'System.Windows.Documents.Run' is not a Visual or Visual3D`** khi click vào tin nhắn Markdown trong cửa sổ chat AI Assistant:
   - Nâng cấp `internal static GetSafeParent(DependencyObject?)` trong [`ToolEditorView.xaml.cs`](file:///g:/NODEJS/Vision2026/VisionInspectionApp.UI/Views/ToolEditorView.xaml.cs) hỗ trợ an toàn `Visual`/`Visual3D` (`VisualTreeHelper.GetParent`), `ContentElement` (`ContentOperations.GetParent`) và fallback `LogicalTreeHelper.GetParent`.
   - Thay toàn bộ 4 lời gọi thô `VisualTreeHelper.GetParent(d)` (gồm `AnyNode_MouseLeftButtonDown` đăng ký `handledEventsToo: true`) bằng `GetSafeParent(d)`.

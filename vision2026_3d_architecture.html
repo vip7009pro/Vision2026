@@ -1,0 +1,1374 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vision2026 — Sơ đồ Kiến trúc 3D Tương tác</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+    .thin-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .thin-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+    .thin-scroll::-webkit-scrollbar-track { background: transparent; }
+    canvas { touch-action: none; display: block; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased flex flex-col select-none">
+
+  <!-- TOPBAR -->
+  <header class="shrink-0 bg-[var(--card)] border-b border-[var(--border)] px-3 py-2 flex flex-col gap-2 z-20">
+    <div class="flex items-center justify-between gap-2 min-w-0">
+      <div class="flex items-center gap-2 min-w-0">
+        <button id="btnToggleCatalog" title="Ẩn/hiện danh mục module"
+          class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-xs font-medium hover:border-[var(--primary)] transition shrink-0">
+          Danh mục
+        </button>
+        <div class="min-w-0">
+          <h1 class="text-sm font-semibold truncate">Vision2026 — Kiến trúc 3D Tương tác</h1>
+          <p class="text-xs text-[var(--muted-foreground)] truncate hidden sm:block">
+            5 tầng · 17 module · .NET 8 WPF, OpenCV/ONNX, AI/MCP, PLC FX5U, Cloud &amp; QA
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btnToggleControls" class="sm:hidden px-2 py-1 rounded border border-[var(--border)] text-xs">
+          Điều khiển
+        </button>
+        <div class="hidden sm:flex items-center gap-2">
+          <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] whitespace-nowrap">
+            Tách tầng
+            <input id="explodeSlider" type="range" min="0.55" max="1.95" step="0.05" value="1.15"
+              class="w-24 accent-[var(--primary)] cursor-pointer" />
+            <span id="explodeVal" class="font-mono tabular-nums text-[var(--foreground)] w-9">1.15x</span>
+          </label>
+          <button id="btnCompile" class="px-2 py-1 rounded border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-medium" title="Hiện/ẩn kết nối .csproj compile">
+            Compile
+          </button>
+          <button id="btnRuntime" class="px-2 py-1 rounded border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-medium" title="Hiện/ẩn kết nối runtime/IPC/hardware">
+            Runtime
+          </button>
+          <button id="btnAutoRotate" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-xs hover:border-[var(--primary)]" title="Phím Space">
+            Xoay: Bật
+          </button>
+          <button id="btnResetView" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-xs hover:border-[var(--primary)]" title="Phím R hoặc Double-click nền">
+            Đặt lại
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile collapsible secondary controls -->
+    <div id="mobileControls" class="hidden sm:hidden flex-wrap items-center gap-2 pt-1 border-t border-[var(--border)]">
+      <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] w-full">
+        Tách tầng
+        <input id="explodeSliderMobile" type="range" min="0.55" max="1.95" step="0.05" value="1.15"
+          class="flex-1 accent-[var(--primary)]" />
+        <span id="explodeValMobile" class="font-mono tabular-nums text-[var(--foreground)]">1.15x</span>
+      </label>
+      <button id="btnCompileMobile" class="px-2 py-1 rounded border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] text-xs">Compile</button>
+      <button id="btnRuntimeMobile" class="px-2 py-1 rounded border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] text-xs">Runtime</button>
+      <button id="btnAutoRotateMobile" class="px-2 py-1 rounded border border-[var(--border)] text-xs">Xoay: Bật</button>
+      <button id="btnResetViewMobile" class="px-2 py-1 rounded border border-[var(--border)] text-xs">Đặt lại</button>
+    </div>
+
+    <!-- Preset Flow Tabs -->
+    <div id="presetBar" class="flex items-center gap-1.5 overflow-x-auto thin-scroll whitespace-nowrap pb-0.5"></div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="relative flex-1 flex min-h-0 overflow-hidden">
+
+    <!-- LEFT CATALOG SIDEBAR -->
+    <aside id="catalogPane"
+      class="hidden md:flex flex-col w-64 shrink-0 bg-[var(--card)] border-r border-[var(--border)] z-10 min-h-0">
+      <div class="p-2.5 border-b border-[var(--border)] space-y-2">
+        <input id="searchInput" type="text" placeholder="Tìm module, công nghệ, thư mục..."
+          class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)] placeholder:text-[var(--placeholder)] focus:outline-none focus:border-[var(--primary)]" />
+        <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+          <span id="catalogCount">17 module</span>
+          <button id="btnClearSelect" class="text-[var(--link)] hover:underline hidden">Bỏ chọn</button>
+        </div>
+      </div>
+      <div id="catalogList" class="flex-1 overflow-y-auto thin-scroll p-2 space-y-2.5"></div>
+    </aside>
+
+    <!-- Mobile Catalog Backdrop -->
+    <div id="catalogOverlay" class="hidden md:hidden fixed inset-0 z-30 flex">
+      <div class="w-72 max-w-[85vw] h-full bg-[var(--card)] border-r border-[var(--border)] flex flex-col shadow-xl">
+        <div class="p-2.5 border-b border-[var(--border)] flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold">Danh mục Module (17)</span>
+          <button id="btnCloseCatalogMobile" class="px-2 py-0.5 rounded border border-[var(--border)] text-xs">Đóng</button>
+        </div>
+        <div class="p-2.5 border-b border-[var(--border)]">
+          <input id="searchInputMobile" type="text" placeholder="Tìm module..."
+            class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]" />
+        </div>
+        <div id="catalogListMobile" class="flex-1 overflow-y-auto thin-scroll p-2 space-y-2"></div>
+      </div>
+      <div id="catalogBackdrop" class="flex-1 bg-black/40"></div>
+    </div>
+
+    <!-- 3D CANVAS CONTAINER -->
+    <main class="relative flex-1 min-w-0 min-h-0 overflow-hidden bg-[var(--background)]">
+      <canvas id="scene" class="w-full h-full cursor-grab active:cursor-grabbing"></canvas>
+
+      <!-- Hover Tooltip -->
+      <div id="tooltip"
+        class="pointer-events-none hidden fixed z-40 max-w-xs px-2.5 py-2 rounded-md border border-[var(--border)] bg-[var(--card)] shadow-lg text-xs">
+        <div id="ttTitle" class="font-semibold text-[var(--foreground)]"></div>
+        <div id="ttPath" class="font-mono text-[var(--muted-foreground)] mt-0.5 break-all"></div>
+        <div id="ttMeta" class="text-[var(--muted-foreground)] mt-1"></div>
+      </div>
+
+      <!-- Bottom-left legend & hint -->
+      <div class="pointer-events-none absolute left-3 bottom-3 flex flex-col gap-1.5 max-w-[calc(100%-6rem)]">
+        <div class="bg-[var(--card)]/90 backdrop-blur border border-[var(--border)] rounded-md px-2.5 py-1.5 text-xs flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="flex items-center gap-1.5"><span class="inline-block w-4 h-0.5 bg-[var(--muted-foreground)]"></span>Compile (.csproj)</span>
+          <span class="flex items-center gap-1.5"><span class="inline-block w-4 border-t-2 border-dashed border-[var(--primary)]"></span>Runtime / IPC / HW</span>
+          <span class="text-[var(--muted-foreground)] hidden sm:inline">Kéo: xoay · Cuộn: zoom · Shift+kéo: pan · Click: chi tiết</span>
+        </div>
+      </div>
+
+      <!-- Bottom-right Zoom controls -->
+      <div class="absolute right-3 bottom-3 flex flex-col gap-1 z-10">
+        <button id="btnZoomIn" class="w-8 h-8 rounded border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] text-sm font-semibold">+</button>
+        <button id="btnZoomOut" class="w-8 h-8 rounded border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] text-sm font-semibold">−</button>
+      </div>
+    </main>
+
+    <!-- RIGHT INSPECTOR PANEL (Desktop) -->
+    <aside id="inspectorPane"
+      class="hidden lg:flex flex-col w-80 shrink-0 bg-[var(--card)] border-l border-[var(--border)] z-10 min-h-0">
+      <div class="p-3 border-b border-[var(--border)] flex items-center justify-between gap-2">
+        <span class="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Chi tiết Module</span>
+        <button id="btnCloseInspector" class="px-2 py-0.5 rounded border border-[var(--border)] text-xs hover:border-[var(--primary)]">Đóng</button>
+      </div>
+      <div id="inspectorBody" class="flex-1 overflow-y-auto thin-scroll p-3 text-xs space-y-3 select-text"></div>
+    </aside>
+
+    <!-- Mobile / Tablet Inspector Sheet -->
+    <div id="inspectorSheet" class="hidden lg:hidden fixed inset-x-0 bottom-0 z-30 max-h-[68vh] flex flex-col bg-[var(--card)] border-t border-[var(--border)] rounded-t-xl shadow-2xl">
+      <div class="px-3 py-2 border-b border-[var(--border)] flex items-center justify-between gap-2">
+        <span class="text-xs font-semibold">Chi tiết Module</span>
+        <button id="btnCloseInspectorMobile" class="px-2 py-0.5 rounded border border-[var(--border)] text-xs">Đóng</button>
+      </div>
+      <div id="inspectorBodyMobile" class="flex-1 overflow-y-auto thin-scroll p-3 text-xs space-y-3 select-text"></div>
+    </div>
+
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ===== DATA MODEL: 5 LAYERS, 17 MODULES, REAL CODEBASE STRUCTURE =====
+  const LAYERS = [
+    { id: 4, name: 'Tầng 4 — Giao diện & Cổng tương tác', short: 'Tầng 4 · UI & MCP', colorVar: '--chart-1' },
+    { id: 3, name: 'Tầng 3 — Điều phối Nghiệp vụ & AI', short: 'Tầng 3 · Application & AI', colorVar: '--chart-2' },
+    { id: 2, name: 'Tầng 2 — Lõi Thị giác & Mô hình Miền', short: 'Tầng 2 · Engine & Models', colorVar: '--chart-3' },
+    { id: 1, name: 'Tầng 1 — Cầu nối & Ứng dụng Phụ trợ', short: 'Tầng 1 · Bridges & Apps', colorVar: '--chart-4' },
+    { id: 0, name: 'Tầng 0 — Phần cứng, Đám mây & QA', short: 'Tầng 0 · HW, Cloud & QA', colorVar: '--chart-5' }
+  ];
+
+  const MODULES = [
+    // Layer 4
+    {
+      id: 'ui_views', layer: 4, label: 'WPF Views &\nControls', title: 'WPF Views & Controls',
+      x: -2.4, z: -0.35, w: 1.95, h: 0.46, d: 1.25,
+      path: 'VisionInspectionApp.UI/Views, Controls, Themes',
+      files: '124 Views · 13 Controls · 11 Themes',
+      tech: '.NET 8 WPF · XAML · Material/Custom Themes',
+      summary: 'Toàn bộ giao diện vận hành công nghiệp, trình biên tập luồng Tool Editor, lớp phủ kết quả tốc độ cao, Markdown Renderer và cửa sổ chat AI Assistant.',
+      components: ['ToolEditorView', 'FastOverlayCanvas', 'ImageViewerControl', 'MarkdownTextView', 'AiAssistantPanel / Window', '22 ToolPanels', 'HMI / OQC / PLC Views']
+    },
+    {
+      id: 'ui_vm', layer: 4, label: 'MVVM ViewModels\n& UI Services', title: 'MVVM ViewModels & UI Services',
+      x: 0.1, z: -0.25, w: 2.05, h: 0.48, d: 1.3,
+      path: 'VisionInspectionApp.UI/ViewModels, Services, Tools',
+      files: '98 ViewModels · 46 Services · 2 Tools',
+      tech: 'CommunityToolkit.Mvvm · Microsoft.Extensions.Hosting · MVS SDK',
+      summary: 'Lớp kết nối trạng thái UI với lõi Application, quản lý thu ảnh Multi-Cam (1x1 | 1x2 | 2x2), Undo/Redo, ToolPropertyPanelRegistry và cầu nối tự động hóa AI.',
+      components: ['ToolEditorViewModel', 'AiAssistantViewModel', 'CameraService', 'BatchProcessingService', 'ToolPropertyPanelRegistry', 'ToolEditorJobAutomationBridge', 'UndoRedoManager']
+    },
+    {
+      id: 'mcp_external', layer: 4, label: 'External MCP &\nHTTP Bridge', title: 'External MCP & HTTP Bridge',
+      x: 2.6, z: 0.25, w: 1.85, h: 0.44, d: 1.15,
+      path: 'VisionInspectionApp.McpServer + VisionAiBridgeServer.cs',
+      files: '3 files (Exe) + Bridge Server',
+      tech: 'net8.0 · MCP stdio (NDJSON/Content-Length) · HTTP 127.0.0.1:47891/mcp',
+      summary: 'Cổng điều khiển Vision2026 từ AI bên ngoài (Claude Desktop, Antigravity, Cursor, Claude Code) thông qua stdio MCP Server proxy sang Streamable HTTP loopback kèm Bearer Auth.',
+      components: ['McpStdioServer.cs', 'Program.cs (stdio exe)', 'VisionAiBridgeServer.cs', 'REST + POST /mcp', 'Tự copy $(TargetDir)mcp\\']
+    },
+
+    // Layer 3
+    {
+      id: 'app_pipeline', layer: 3, label: 'Inspection Pipeline\n& Executors', title: 'Inspection Pipeline & Executors',
+      x: -2.4, z: -0.1, w: 2.1, h: 0.5, d: 1.3,
+      path: 'VisionInspectionApp.Application/Services, Tools, Results, Diagnostics',
+      files: '50 Services · 3 Tools · 2 Results · 2 Diagnostics',
+      tech: '.NET 8 · Multi-Cam Swimlane Pipeline · TPL',
+      summary: 'Trái tim thực thi chu trình kiểm tra: đăng ký 29 executor công cụ, nhánh Multi-Camera, đánh giá biểu thức điều kiện, hiệu chuẩn bàn cờ, lưu ảnh bất đồng bộ và bảo vệ dung lượng đĩa.',
+      components: ['InspectionService.Pipeline', 'VisionToolExecutorRegistry (29)', 'ConditionEvaluator', 'AsyncImageSaver', 'DiskSpaceGuardService', 'ChessboardCalibrationService', 'ContourCompareAutoAligner']
+    },
+    {
+      id: 'app_ai', layer: 3, label: 'AI Assistant &\nMulti-LLM Core', title: 'AI Assistant & Multi-LLM Core',
+      x: 0.2, z: -0.25, w: 1.95, h: 0.48, d: 1.25,
+      path: 'VisionInspectionApp.Application/AiAssistant',
+      files: '13 files',
+      tech: '7 LLM Providers · JSON-RPC 2.0 MCP · DPAPI · OpenCV',
+      summary: 'Orchestrator agentic biên tập Job tự động dùng chung 20 tool JSON Schema, hỗ trợ Vision có lưới tọa độ pixel gốc, lưu phiên chat atomic và mã hóa API Key bằng Windows DPAPI.',
+      components: ['JobAiAgentOrchestrator', 'AiToolCatalog (20 tools)', 'McpProtocolHandler', 'Gemini / OpenAI / Anthropic Clients', 'AiSecretStore (DPAPI)', 'AiChatSessionStore', 'ImageFeatureAnalyzer']
+    },
+    {
+      id: 'app_integrations', layer: 3, label: 'PLC, DB, OQC,\nHMI & Licensing', title: 'PLC, DB, OQC, HMI & Licensing',
+      x: 2.55, z: 0.1, w: 2.0, h: 0.48, d: 1.25,
+      path: 'VisionInspectionApp.Application/PLC, DB, OQC, HMI, Licensing, LightingController',
+      files: '20 PLC · 3 DB · 2 OQC · 1 HMI · 6 Lic · 8 Light',
+      tech: 'SLMP/Modbus · SQL Server/MySQL/Postgres/SQLite · RSA-2048',
+      summary: 'Tầng tích hợp nhà máy: state machine bắt tay PLC 24/7 (gồm Stop EA), kết nối đa hệ quản trị CSDL, đẩy dữ liệu OQC, giao thức HMI, điều khiển đèn và xác thực bản quyền phần cứng.',
+      components: ['IndustrialHandshakeStateMachine', 'MitsubishiDriver', 'DelayedHandshakeDispatcher', 'DbManagerService', 'OqcScannerService', 'HmiService', 'LicenseService', 'LightingControllerService']
+    },
+
+    // Layer 2
+    {
+      id: 'vision_engine', layer: 2, label: 'Vision Engine\n(OpenCV + ONNX)', title: 'Vision Engine (OpenCV + ONNX)',
+      x: -2.65, z: -0.25, w: 2.0, h: 0.5, d: 1.3,
+      path: 'VisionInspectionApp.VisionEngine',
+      files: '26 files (ObjectCounting 5 · Ocr 5 · Root 16)',
+      tech: 'OpenCvSharp4 · Microsoft.ML.OnnxRuntime · .NET 8',
+      summary: 'Thư viện thuật toán xử lý ảnh và AI cục bộ: đếm đối tượng đa chế độ (NCC, Shape, HybridGradientNcc, AiHybridMatching), OCR PP-OCRv5 + TrueType, Caliper, Defect, ShapeMatch và tiền xử lý.',
+      components: ['ObjectCounting/ (5 modules)', 'Ocr/ (5 modules)', 'MvpShapeMatch2/3/Int8Engine', 'CaliperDetector', 'DefectDetector', 'OriginMatcher', 'ImagePreprocessor']
+    },
+    {
+      id: 'models_core', layer: 2, label: 'Domain Models &\nTool Registry', title: 'Domain Models & Tool Registry',
+      x: -0.15, z: -0.15, w: 1.9, h: 0.44, d: 1.2,
+      path: 'VisionInspectionApp.Models',
+      files: '37 files (không phụ thuộc dự án khác)',
+      tech: '.NET 8 Class Library · Plugin Registry',
+      summary: 'Lớp hợp đồng dữ liệu dùng chung toàn hệ thống: registry trung tâm 43 Vision Tool, cấu trúc Job/Camera/PLC/DB, cấu hình AI Assistant/Session và manifest OTA.',
+      components: ['VisionToolRegistry (43 tools)', 'AppStoragePaths.cs', 'CameraParameters / DbModel', 'AiAssistantSettings', 'AiChatSession', 'UpdateManifest']
+    },
+    {
+      id: 'onnx_models', layer: 2, label: 'AI ONNX\nWeights', title: 'AI ONNX Weights',
+      x: 1.95, z: -0.85, w: 1.55, h: 0.36, d: 0.95,
+      path: 'models/',
+      files: '2 files (.onnx)',
+      tech: 'ONNX FP16 / Mobile Inference',
+      summary: 'Trọng số mạng nơ-ron chạy offline trực tiếp trong tiến trình VisionEngine mà không cần Internet hay Python runtime.',
+      components: ['mnv3s_feat_fp16.onnx (ObjectCounting)', 'en_PP-OCRv5_rec_mobile.onnx (OCR)']
+    },
+    {
+      id: 'persistence', layer: 2, label: 'Persistence &\nJob Storage', title: 'Persistence & Job Storage',
+      x: 2.35, z: 0.75, w: 1.65, h: 0.4, d: 1.0,
+      path: 'VisionInspectionApp.Persistence',
+      files: '3 files',
+      tech: 'System.Text.Json · Local Filesystem',
+      summary: 'Lưu trữ và tải lại file kịch bản kiểm tra .job, mẫu mặc định Default Job Template và cấu hình cục bộ tại %AppData%\\Vision2026.',
+      components: ['JobService.cs', 'Đọc/ghi .job JSON', 'Default Job Template', '%AppData%\\Vision2026']
+    },
+
+    // Layer 1
+    {
+      id: 'plc_bridge', layer: 1, label: 'PLC Bridge\n(x86 COM)', title: 'PLC Bridge (x86 COM)',
+      x: -2.75, z: 0.15, w: 1.65, h: 0.42, d: 1.05,
+      path: 'VisionInspectionApp.PlcBridge',
+      files: '3 files (WinExe x86)',
+      tech: 'net8.0-windows x86 · COM Interop · IPC',
+      summary: 'Tiến trình 32-bit độc lập đóng vai trò cầu nối IPC cho ứng dụng chính x64 gọi trực tiếp thư viện COM Mitsubishi MX Component.',
+      components: ['MxComWorker.cs', 'Program.cs', 'Target Platform: x86']
+    },
+    {
+      id: 'lighting_server', layer: 1, label: 'Lighting\nServer', title: 'Lighting Server',
+      x: -0.9, z: -0.25, w: 1.6, h: 0.42, d: 1.05,
+      path: 'VisionInspectionApp.LightingServer',
+      files: '6 files (WinExe WPF)',
+      tech: 'net8.0-windows · CommunityToolkit.Mvvm · TCP/RS232',
+      summary: 'Ứng dụng WPF độc lập làm máy chủ điều khiển bộ nguồn sáng công nghiệp, đồng bộ BlinkPattern và cường độ kênh đèn.',
+      components: ['LightingServerStandaloneViewModel', 'MainWindow.xaml', 'Tham chiếu Application & Models']
+    },
+    {
+      id: 'android_cam', layer: 1, label: 'Android Camera\nServer', title: 'Android Camera Server',
+      x: 0.95, z: 0.35, w: 1.65, h: 0.4, d: 1.05,
+      path: 'AndroidCameraServer/',
+      files: '17 files (Java/Gradle)',
+      tech: 'Android Camera2 API · Embedded HTTP Server',
+      summary: 'Ứng dụng Android biến điện thoại thành nguồn camera HTTP Pro Mode truyền luồng hình ảnh và điều khiển phơi sáng/focus về Vision2026.',
+      components: ['Camera2Manager.java', 'HttpCameraServer.java', 'MainActivity.java', 'build_and_install.ps1']
+    },
+    {
+      id: 'updater', layer: 1, label: 'OTA\nUpdater', title: 'OTA Updater',
+      x: 2.75, z: -0.15, w: 1.55, h: 0.4, d: 1.0,
+      path: 'VisionInspectionApp.Updater',
+      files: '5 files (WinExe)',
+      tech: 'net8.0-windows · HTTP OTA',
+      summary: 'Trình cập nhật phần mềm tự động độc lập: đọc version.json từ máy chủ nội bộ, tải gói phát hành và ghi đè file ứng dụng an toàn.',
+      components: ['UpdaterWindow.xaml', 'UpdaterWindow.xaml.cs', 'App.xaml.cs']
+    },
+
+    // Layer 0
+    {
+      id: 'plc_hardware', layer: 0, label: 'PLC FX5U &\nCam Hikrobot', title: 'PLC FX5U & Camera Hikrobot',
+      x: -2.4, z: 0.05, w: 2.1, h: 0.48, d: 1.25,
+      path: 'PLC_Programs/ + Hardware I/O',
+      files: '68 files (GX Works3 .gx3 + 6 POU CSV)',
+      tech: 'Mitsubishi FX5U · MvCameraControl.Net (2×25MP) · DirectShow',
+      summary: 'Tầng thiết bị xưởng CMS_VINA: chương trình PLC chống trượt encoder/FIFO/Reject, handshake PLC_2 (M101–M200, D100) và hệ camera Hikrobot MV-CH250 / DirectShow.',
+      components: ['PLC_2 (M101 Ready .. M200 Queue)', 'D100 (Kết quả số)', '01–06 POU CSV (FIFO/Reject)', 'may vision final.xml', 'Hikrobot MVS 2×25MP']
+    },
+    {
+      id: 'cloud_servers', layer: 0, label: 'License Server &\nOQC/OTA PHP', title: 'License Server, OQC/OTA & MES DB',
+      x: 0.2, z: -0.35, w: 2.25, h: 0.48, d: 1.25,
+      path: 'LicenseServer/ + ServerScripts/',
+      files: '33 LicenseServer · 5 ServerScripts',
+      tech: 'TypeScript · Vercel + Neon Postgres · PHP · SQL CMS_VINA',
+      summary: 'Hạ tầng máy chủ ngoài tiến trình: LicenseServer trên Vercel/Neon Postgres (RSA-2048), PHP upload OQC & OTA nội bộ (192.168.1.192), cùng DB MES/ERP CMS_VINA (192.168.1.2:6789).',
+      components: ['vision2026-license-server.vercel.app', 'Neon Postgres + RSA Keys', 'vision_upload.php (OQC)', 'ota_server.php / version.json', 'DB CMS_VINA (192.168.1.2:6789)']
+    },
+    {
+      id: 'qa_docs', layer: 0, label: 'Automated Tests\n& Docs', title: 'Automated Tests & Docs',
+      x: 2.65, z: 0.4, w: 1.85, h: 0.44, d: 1.15,
+      path: 'TestExtractApp/ + docs/ + testapp/',
+      files: '92 TestExtractApp · 21 docs · 4 testapp',
+      tech: '.NET 8 Test Runner · Markdown SOP/Training',
+      summary: 'Bộ kiểm thử tự động CLI bao phủ toàn bộ phân hệ trọng yếu (AI/MCP, Multi-Cam, OCR, OC, Slot Preview, PLC Layout...) và kho tài liệu vận hành SOP/Training.',
+      components: ['ai-assistant (13/13)', 'multicam (17/17)', 'slot-preview (24/24)', 'ocr (13/13) · oc (10/10)', 'plc-layout (10/10)', 'AI_ASSISTANT_AND_MCP.md', 'SOP & 4 bài Training']
+    }
+  ];
+
+  // Edges: type = 'compile' | 'runtime'
+  const EDGES = [
+    // Compile (.csproj / project refs)
+    { from: 'ui_views', to: 'ui_vm', type: 'compile', label: 'XAML DataBinding / MVVM' },
+    { from: 'ui_vm', to: 'app_pipeline', type: 'compile', label: 'UI -> Application' },
+    { from: 'ui_vm', to: 'app_ai', type: 'compile', label: 'UI -> AiAssistant' },
+    { from: 'ui_vm', to: 'app_integrations', type: 'compile', label: 'UI -> PLC/DB/OQC/Lic' },
+    { from: 'ui_vm', to: 'persistence', type: 'compile', label: 'UI -> Persistence' },
+    { from: 'ui_vm', to: 'models_core', type: 'compile', label: 'UI -> Models' },
+    { from: 'app_pipeline', to: 'vision_engine', type: 'compile', label: 'Application -> VisionEngine' },
+    { from: 'app_pipeline', to: 'models_core', type: 'compile', label: 'Application -> Models' },
+    { from: 'app_ai', to: 'models_core', type: 'compile', label: 'AiAssistant -> Models' },
+    { from: 'app_integrations', to: 'models_core', type: 'compile', label: 'Integrations -> Models' },
+    { from: 'vision_engine', to: 'models_core', type: 'compile', label: 'VisionEngine -> Models' },
+    { from: 'persistence', to: 'models_core', type: 'compile', label: 'Persistence -> Models' },
+    { from: 'persistence', to: 'app_pipeline', type: 'compile', label: 'Persistence -> Application' },
+    { from: 'lighting_server', to: 'app_integrations', type: 'compile', label: 'LightingServer -> Application' },
+    { from: 'qa_docs', to: 'ui_vm', type: 'compile', label: 'TestExtractApp -> UI' },
+    { from: 'qa_docs', to: 'app_pipeline', type: 'compile', label: 'TestExtractApp -> App' },
+
+    // Runtime / Protocol / IPC / Hardware
+    { from: 'mcp_external', to: 'ui_vm', type: 'runtime', label: 'HTTP 127.0.0.1:47891/mcp' },
+    { from: 'mcp_external', to: 'app_ai', type: 'runtime', label: 'JSON-RPC 2.0 (20 Tools)' },
+    { from: 'ui_views', to: 'app_ai', type: 'runtime', label: 'In-App Chat / Markdown' },
+    { from: 'vision_engine', to: 'onnx_models', type: 'runtime', label: 'ONNX Runtime load' },
+    { from: 'app_integrations', to: 'plc_bridge', type: 'runtime', label: 'IPC x64 <-> x86 COM' },
+    { from: 'plc_bridge', to: 'plc_hardware', type: 'runtime', label: 'MX Component / SLMP' },
+    { from: 'app_integrations', to: 'plc_hardware', type: 'runtime', label: 'SLMP/Modbus M101–M200, D100' },
+    { from: 'ui_vm', to: 'plc_hardware', type: 'runtime', label: 'Hikrobot MVS 2×25MP' },
+    { from: 'ui_vm', to: 'android_cam', type: 'runtime', label: 'HTTP MJPEG / Pro Mode' },
+    { from: 'app_integrations', to: 'lighting_server', type: 'runtime', label: 'TCP/RS232 BlinkPattern' },
+    { from: 'app_integrations', to: 'cloud_servers', type: 'runtime', label: 'HTTPS Lic / OQC / SQL' },
+    { from: 'updater', to: 'cloud_servers', type: 'runtime', label: 'HTTP version.json / OTA' },
+    { from: 'ui_vm', to: 'updater', type: 'runtime', label: 'Kích hoạt OTA Update' }
+  ];
+
+  const PRESETS = [
+    {
+      id: 'all', label: 'Toàn cảnh',
+      nodes: null, edgeTypes: null,
+      yaw: -0.58, pitch: 0.44, dist: 11.8, explode: 1.15
+    },
+    {
+      id: 'realtime', label: 'Luồng Kiểm tra Realtime',
+      nodes: ['ui_views', 'ui_vm', 'app_pipeline', 'vision_engine', 'onnx_models', 'models_core', 'persistence', 'plc_hardware'],
+      edgeTypes: null,
+      yaw: -0.82, pitch: 0.36, dist: 10.6, explode: 1.25
+    },
+    {
+      id: 'ai_mcp', label: 'Hệ sinh thái AI & MCP',
+      nodes: ['ui_views', 'ui_vm', 'mcp_external', 'app_ai', 'app_pipeline', 'models_core'],
+      edgeTypes: null,
+      yaw: 0.56, pitch: 0.34, dist: 9.8, explode: 1.2
+    },
+    {
+      id: 'factory', label: 'Phần cứng & Nhà máy',
+      nodes: ['ui_vm', 'app_integrations', 'plc_bridge', 'lighting_server', 'android_cam', 'plc_hardware'],
+      edgeTypes: null,
+      yaw: -0.25, pitch: 0.32, dist: 10.4, explode: 1.3
+    },
+    {
+      id: 'cloud_qa', label: 'Cloud, OTA & QA',
+      nodes: ['ui_vm', 'app_integrations', 'updater', 'cloud_servers', 'qa_docs', 'app_pipeline'],
+      edgeTypes: null,
+      yaw: 0.72, pitch: 0.4, dist: 10.8, explode: 1.2
+    }
+  ];
+
+  const nodeMap = new Map(MODULES.map(m => [m.id, m]));
+  const layerMap = new Map(LAYERS.map(l => [l.id, l]));
+
+  // ===== INTERACTIVE STATE =====
+  const state = {
+    presetId: 'all',
+    selectedId: null,
+    hoveredId: null,
+    searchQuery: '',
+    showCompile: true,
+    showRuntime: true,
+    explode: 1.15,
+    autoRotate: true,
+    // Camera (target values for smooth lerp)
+    yaw: -0.58, pitch: 0.44, dist: 11.8, panX: 0, panY: 0,
+    targetYaw: -0.58, targetPitch: 0.44, targetDist: 11.8, targetPanX: 0, targetPanY: 0,
+    // Drag state
+    dragging: false, dragMode: 'rotate', dragMoved: false,
+    lastX: 0, lastY: 0, lastPointerDownX: 0, lastPointerDownY: 0,
+    // Cache of projected hit boxes
+    projectedNodes: [],
+    lastTime: performance.now(),
+    animT: 0
+  };
+
+  // Runtime particles along edges
+  const particles = EDGES.map((e, i) => ({
+    edgeIdx: i,
+    offset: (i * 0.173) % 1,
+    speed: e.type === 'runtime' ? 0.34 + (i % 4) * 0.06 : 0.16
+  }));
+
+  // ===== THEME SYNC =====
+  let themeColors = {};
+  function readThemeColors() {
+    const cs = getComputedStyle(document.documentElement);
+    const get = (v, fb) => (cs.getPropertyValue(v) || '').trim() || fb;
+    const isLight = document.documentElement.classList.contains('light');
+    themeColors = {
+      isLight,
+      bg: get('--background', isLight ? '#f8fafc' : '#0b1120'),
+      card: get('--card', isLight ? '#ffffff' : '#111827'),
+      fg: get('--foreground', isLight ? '#0f172a' : '#e5e7eb'),
+      muted: get('--muted-foreground', isLight ? '#475569' : '#94a3b8'),
+      border: get('--border', isLight ? '#cbd5e1' : '#334155'),
+      primary: get('--primary', '#38bdf8'),
+      charts: {
+        '--chart-1': get('--chart-1', '#38bdf8'),
+        '--chart-2': get('--chart-2', '#34d399'),
+        '--chart-3': get('--chart-3', '#a78bfa'),
+        '--chart-4': get('--chart-4', '#fbbf24'),
+        '--chart-5': get('--chart-5', '#fb7185')
+      }
+    };
+  }
+  readThemeColors();
+  window.addEventListener('themechange', () => {
+    readThemeColors();
+  });
+
+  function hexToRgb(colorStr) {
+    const s = colorStr.trim();
+    if (s.startsWith('#')) {
+      let h = s.slice(1);
+      if (h.length === 3) h = h.split('').map(c => c + c).join('');
+      const n = parseInt(h, 16);
+      if (!Number.isNaN(n)) return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+    const m = s.match(/rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/i);
+    if (m) return [+m[1], +m[2], +m[3]];
+    return [96, 165, 250];
+  }
+
+  function shadeColor(colorStr, factor, alpha = 1) {
+    const [r, g, b] = hexToRgb(colorStr);
+    const clamp = v => Math.max(0, Math.min(255, Math.round(v)));
+    return `rgba(${clamp(r * factor)}, ${clamp(g * factor)}, ${clamp(b * factor)}, ${alpha})`;
+  }
+
+  function mixColor(colorStr, targetRgb, t, alpha = 1) {
+    const [r, g, b] = hexToRgb(colorStr);
+    const clamp = v => Math.max(0, Math.min(255, Math.round(v)));
+    return `rgba(${clamp(r + (targetRgb[0] - r) * t)}, ${clamp(g + (targetRgb[1] - g) * t)}, ${clamp(b + (targetRgb[2] - b) * t)}, ${alpha})`;
+  }
+
+  // ===== 3D MATH =====
+  function layerY(layerId) {
+    return (layerId - 2) * 1.42 * state.explode;
+  }
+
+  function getCameraBasis() {
+    const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw);
+    const cp = Math.cos(state.pitch), sp = Math.sin(state.pitch);
+    // Eye position orbiting origin
+    const ex = state.dist * cp * sy;
+    const ey = state.dist * sp;
+    const ez = state.dist * cp * cy;
+    // Forward vector from eye to origin
+    const fx = -cp * sy, fy = -sp, fz = -cp * cy;
+    // Right = forward x worldUp(0,1,0)
+    const rx = -fz, ry = 0, rz = fx;
+    const rLen = Math.hypot(rx, rz) || 1;
+    const rnx = rx / rLen, rnz = rz / rLen;
+    // Up = right x forward
+    const ux = -rnz * fy;
+    const uy = rnz * fx - rnx * fz;
+    const uz = rnx * fy;
+    return { ex, ey, ez, fx, fy, fz, rx: rnx, ry: 0, rz: rnz, ux, uy, uz };
+  }
+
+  function projectPoint(px, py, pz, basis, vw, vh) {
+    const dx = px - basis.ex;
+    const dy = py - basis.ey;
+    const dz = pz - basis.ez;
+    const cx = dx * basis.rx + dy * basis.ry + dz * basis.rz;
+    const cy = dx * basis.ux + dy * basis.uy + dz * basis.uz;
+    const cz = dx * basis.fx + dy * basis.fy + dz * basis.fz;
+    const focal = Math.min(vw, vh) * 0.92;
+    const safeZ = Math.max(0.25, cz);
+    const s = focal / safeZ;
+    return {
+      x: vw * 0.5 + state.panX + cx * s,
+      y: vh * 0.5 + state.panY - cy * s,
+      z: cz,
+      s
+    };
+  }
+
+  function pointInPoly(px, py, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i].x, yi = poly[i].y;
+      const xj = poly[j].x, yj = poly[j].y;
+      const intersect = ((yi > py) !== (yj > py)) &&
+        (px < (xj - xi) * (py - yi) / ((yj - yi) || 1e-6) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  // ===== FILTER / HIGHLIGHT LOGIC =====
+  function getActivePreset() {
+    return PRESETS.find(p => p.id === state.presetId) || PRESETS[0];
+  }
+
+  function isNodeMatchedSearch(m) {
+    const q = state.searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    const hay = `${m.title} ${m.path} ${m.tech} ${m.summary} ${m.components.join(' ')}`.toLowerCase();
+    return hay.includes(q);
+  }
+
+  function computeRelevance() {
+    const preset = getActivePreset();
+    const presetSet = preset.nodes ? new Set(preset.nodes) : null;
+    const focusId = state.selectedId || state.hoveredId;
+    const neighborSet = new Set();
+    if (focusId) {
+      neighborSet.add(focusId);
+      for (const e of EDGES) {
+        if (e.type === 'compile' && !state.showCompile) continue;
+        if (e.type === 'runtime' && !state.showRuntime) continue;
+        if (e.from === focusId) neighborSet.add(e.to);
+        if (e.to === focusId) neighborSet.add(e.from);
+      }
+    }
+    const qActive = state.searchQuery.trim().length > 0;
+    return { presetSet, focusId, neighborSet, qActive };
+  }
+
+  function nodeAlpha(m, rel) {
+    let a = 1;
+    if (rel.presetSet && !rel.presetSet.has(m.id)) a *= 0.17;
+    if (rel.qActive && !isNodeMatchedSearch(m)) a *= 0.18;
+    if (rel.focusId && !rel.neighborSet.has(m.id)) a *= 0.2;
+    return a;
+  }
+
+  function edgeAlpha(e, rel) {
+    if (e.type === 'compile' && !state.showCompile) return 0;
+    if (e.type === 'runtime' && !state.showRuntime) return 0;
+    let a = e.type === 'runtime' ? 0.88 : 0.56;
+    if (rel.presetSet && (!rel.presetSet.has(e.from) || !rel.presetSet.has(e.to))) a *= 0.08;
+    if (rel.focusId) {
+      if (e.from === rel.focusId || e.to === rel.focusId) {
+        a = 1.0;
+      } else {
+        a *= 0.09;
+      }
+    }
+    return a;
+  }
+
+  // ===== CANVAS SETUP & RENDER LOOP =====
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d');
+  let vw = 800, vh = 600;
+
+  function resizeCanvas() {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    vw = Math.max(200, rect.width);
+    vh = Math.max(200, rect.height);
+    canvas.width = Math.round(vw * dpr);
+    canvas.height = Math.round(vh * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resizeCanvas);
+  new ResizeObserver(resizeCanvas).observe(canvas.parentElement);
+  resizeCanvas();
+
+  function drawRoundedBgGrid(basis) {
+    const yBottom = layerY(0) - 0.65;
+    const gridAlpha = themeColors.isLight ? 0.12 : 0.1;
+    ctx.strokeStyle = shadeColor(themeColors.muted, 1, gridAlpha);
+    ctx.lineWidth = 1;
+    for (let i = -5; i <= 5; i++) {
+      const a = projectPoint(i, yBottom, -3.2, basis, vw, vh);
+      const b = projectPoint(i, yBottom, 3.2, basis, vw, vh);
+      if (a.z > 0.3 && b.z > 0.3) {
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+    }
+    for (let k = -3; k <= 3; k++) {
+      const a = projectPoint(-5, yBottom, k, basis, vw, vh);
+      const b = projectPoint(5, yBottom, k, basis, vw, vh);
+      if (a.z > 0.3 && b.z > 0.3) {
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+    }
+  }
+
+  function drawLayerPlane(layer, basis) {
+    const y = layerY(layer.id) - 0.25;
+    const hw = 4.35, hd = 2.05;
+    const corners = [
+      projectPoint(-hw, y, -hd, basis, vw, vh),
+      projectPoint(hw, y, -hd, basis, vw, vh),
+      projectPoint(hw, y, hd, basis, vw, vh),
+      projectPoint(-hw, y, hd, basis, vw, vh)
+    ];
+    if (corners.some(c => c.z <= 0.3)) return;
+    const baseCol = themeColors.charts[layer.colorVar];
+    ctx.beginPath();
+    ctx.moveTo(corners[0].x, corners[0].y);
+    for (let i = 1; i < 4; i++) ctx.lineTo(corners[i].x, corners[i].y);
+    ctx.closePath();
+    ctx.fillStyle = shadeColor(baseCol, 1, themeColors.isLight ? 0.06 : 0.055);
+    ctx.fill();
+    ctx.strokeStyle = shadeColor(baseCol, 1, themeColors.isLight ? 0.38 : 0.28);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Floating 3D layer label on left-front edge
+    const anchor = projectPoint(-hw - 0.12, y + 0.08, hd * 0.45, basis, vw, vh);
+    if (anchor.z > 0.4) {
+      ctx.save();
+      ctx.font = '600 12px system-ui, -apple-system, sans-serif';
+      const txt = layer.short;
+      const tw = ctx.measureText(txt).width;
+      const px = anchor.x - tw - 10;
+      const py = anchor.y - 9;
+      ctx.fillStyle = shadeColor(themeColors.card, 1, 0.86);
+      ctx.strokeStyle = shadeColor(baseCol, 1, 0.65);
+      ctx.lineWidth = 1;
+      roundRect(ctx, px, py - 1, tw + 12, 20, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = shadeColor(baseCol, themeColors.isLight ? 0.72 : 1.15, 1);
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, px + 6, py + 9);
+      ctx.restore();
+    }
+  }
+
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.lineTo(x + w - r, y);
+    c.quadraticCurveTo(x + w, y, x + w, y + r);
+    c.lineTo(x + w, y + h - r);
+    c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    c.lineTo(x + r, y + h);
+    c.quadraticCurveTo(x, y + h, x, y + h - r);
+    c.lineTo(x, y + r);
+    c.quadraticCurveTo(x, y, x + r, y);
+    c.closePath();
+  }
+
+  function drawEdges(basis, rel, dt) {
+    const drawList = [];
+    for (let i = 0; i < EDGES.length; i++) {
+      const e = EDGES[i];
+      const a = edgeAlpha(e, rel);
+      if (a <= 0.01) continue;
+      const n1 = nodeMap.get(e.from);
+      const n2 = nodeMap.get(e.to);
+      if (!n1 || !n2) continue;
+      const y1 = layerY(n1.layer), y2 = layerY(n2.layer);
+      const p1 = { x: n1.x, y: y1, z: n1.z };
+      const p2 = { x: n2.x, y: y2, z: n2.z };
+      // Subtle curve midpoint
+      const midY = (y1 + y2) * 0.5 + (n1.layer === n2.layer ? 0.48 : 0.14);
+      const pm = { x: (n1.x + n2.x) * 0.5, y: midY, z: (n1.z + n2.z) * 0.5 };
+      const s1 = projectPoint(p1.x, p1.y, p1.z, basis, vw, vh);
+      const s2 = projectPoint(p2.x, p2.y, p2.z, basis, vw, vh);
+      const sm = projectPoint(pm.x, pm.y, pm.z, basis, vw, vh);
+      if (s1.z <= 0.3 || s2.z <= 0.3) continue;
+      drawList.push({ i, e, a, p1, p2, pm, s1, s2, sm, depth: (s1.z + s2.z) * 0.5 });
+    }
+    drawList.sort((a, b) => b.depth - a.depth);
+
+    for (const item of drawList) {
+      const { e, a, s1, s2, sm } = item;
+      const isHighlighted = rel.focusId && (e.from === rel.focusId || e.to === rel.focusId);
+      const srcColor = themeColors.charts[layerMap.get(nodeMap.get(e.from).layer).colorVar];
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(s1.x, s1.y);
+      ctx.quadraticCurveTo(sm.x, sm.y, s2.x, s2.y);
+      if (e.type === 'runtime') {
+        ctx.setLineDash([6, 5]);
+        ctx.lineDashOffset = -state.animT * (isHighlighted ? 34 : 20);
+        ctx.strokeStyle = isHighlighted ? themeColors.primary : shadeColor(srcColor, themeColors.isLight ? 0.85 : 1.05, a);
+        ctx.lineWidth = isHighlighted ? 2.4 : 1.5;
+      } else {
+        ctx.setLineDash([]);
+        ctx.strokeStyle = isHighlighted
+          ? shadeColor(srcColor, themeColors.isLight ? 0.72 : 1.2, 0.95)
+          : shadeColor(themeColors.muted, 1, a * 0.75);
+        ctx.lineWidth = isHighlighted ? 2.0 : 1.15;
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Particle moving along quadratic curve
+      const pt = particles[item.i];
+      pt.offset = (pt.offset + dt * pt.speed * (isHighlighted ? 1.65 : 1.0)) % 1;
+      if (a > 0.22 && (e.type === 'runtime' || isHighlighted)) {
+        const t = pt.offset;
+        const u = 1 - t;
+        const qx = u * u * s1.x + 2 * u * t * sm.x + t * t * s2.x;
+        const qy = u * u * s1.y + 2 * u * t * sm.y + t * t * s2.y;
+        ctx.beginPath();
+        ctx.arc(qx, qy, isHighlighted ? 3.8 : 2.6, 0, Math.PI * 2);
+        ctx.fillStyle = isHighlighted ? themeColors.primary : shadeColor(srcColor, 1.25, Math.min(1, a + 0.15));
+        ctx.fill();
+      }
+
+      // Arrowhead near target when highlighted
+      if (isHighlighted) {
+        const t = 0.72, u = 1 - t;
+        const ax = u * u * s1.x + 2 * u * t * sm.x + t * t * s2.x;
+        const ay = u * u * s1.y + 2 * u * t * sm.y + t * t * s2.y;
+        const tx = 2 * u * (sm.x - s1.x) + 2 * t * (s2.x - sm.x);
+        const ty = 2 * u * (sm.y - s1.y) + 2 * t * (s2.y - sm.y);
+        const ang = Math.atan2(ty, tx);
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(ax - Math.cos(ang - 0.45) * 8, ay - Math.sin(ang - 0.45) * 8);
+        ctx.lineTo(ax - Math.cos(ang + 0.45) * 8, ay - Math.sin(ang + 0.45) * 8);
+        ctx.closePath();
+        ctx.fillStyle = e.type === 'runtime' ? themeColors.primary : shadeColor(srcColor, 1.1, 0.95);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function buildBoxVertices(m) {
+    const y = layerY(m.layer);
+    const hw = m.w * 0.5, hh = m.h * 0.5, hd = m.d * 0.5;
+    return [
+      [m.x - hw, y - hh, m.z - hd], // 0
+      [m.x + hw, y - hh, m.z - hd], // 1
+      [m.x + hw, y - hh, m.z + hd], // 2
+      [m.x - hw, y - hh, m.z + hd], // 3
+      [m.x - hw, y + hh, m.z - hd], // 4
+      [m.x + hw, y + hh, m.z - hd], // 5
+      [m.x + hw, y + hh, m.z + hd], // 6
+      [m.x - hw, y + hh, m.z + hd]  // 7
+    ];
+  }
+
+  const BOX_FACES = [
+    { idx: [4, 5, 6, 7], n: [0, 1, 0], shade: 1.18, isTop: true },
+    { idx: [3, 2, 1, 0], n: [0, -1, 0], shade: 0.62, isTop: false },
+    { idx: [3, 7, 6, 2], n: [0, 0, 1], shade: 0.96, isTop: false },
+    { idx: [1, 5, 4, 0], n: [0, 0, -1], shade: 0.80, isTop: false },
+    { idx: [2, 6, 5, 1], n: [1, 0, 0], shade: 0.88, isTop: false },
+    { idx: [0, 4, 7, 3], n: [-1, 0, 0], shade: 0.72, isTop: false }
+  ];
+
+  function drawNodes(basis, rel) {
+    const rendered = [];
+    for (const m of MODULES) {
+      const verts3 = buildBoxVertices(m);
+      const verts = verts3.map(v => projectPoint(v[0], v[1], v[2], basis, vw, vh));
+      if (verts.some(v => v.z <= 0.3)) continue;
+      const centerZ = verts.reduce((s, v) => s + v.z, 0) / 8;
+      const alpha = nodeAlpha(m, rel);
+      rendered.push({ m, verts, verts3, centerZ, alpha });
+    }
+    // Painter's algorithm: far -> near
+    rendered.sort((a, b) => b.centerZ - a.centerZ);
+
+    const hitList = [];
+    for (const item of rendered) {
+      const { m, verts, verts3, alpha } = item;
+      const baseCol = themeColors.charts[layerMap.get(m.layer).colorVar];
+      const isSelected = state.selectedId === m.id;
+      const isHovered = state.hoveredId === m.id;
+
+      // Sort visible faces (backface cull via dot product with vector to camera)
+      const visibleFaces = [];
+      for (const f of BOX_FACES) {
+        const fc = f.idx.reduce((acc, idx) => [
+          acc[0] + verts3[idx][0] * 0.25,
+          acc[1] + verts3[idx][1] * 0.25,
+          acc[2] + verts3[idx][2] * 0.25
+        ], [0, 0, 0]);
+        const toCamX = basis.ex - fc[0];
+        const toCamY = basis.ey - fc[1];
+        const toCamZ = basis.ez - fc[2];
+        const dot = f.n[0] * toCamX + f.n[1] * toCamY + f.n[2] * toCamZ;
+        if (dot > 0) {
+          const poly = f.idx.map(i => verts[i]);
+          const fz = poly.reduce((s, v) => s + v.z, 0) * 0.25;
+          visibleFaces.push({ f, poly, fz });
+        }
+      }
+      visibleFaces.sort((a, b) => b.fz - a.fz);
+
+      const facePolysForHit = [];
+      for (const vf of visibleFaces) {
+        const { f, poly } = vf;
+        facePolysForHit.push(poly);
+        ctx.beginPath();
+        ctx.moveTo(poly[0].x, poly[0].y);
+        for (let i = 1; i < 4; i++) ctx.lineTo(poly[i].x, poly[i].y);
+        ctx.closePath();
+
+        let fill;
+        if (isSelected || isHovered) {
+          fill = f.isTop
+            ? mixColor(baseCol, [255, 255, 255], themeColors.isLight ? 0.22 : 0.16, Math.min(1, alpha + 0.08))
+            : shadeColor(baseCol, f.shade * 1.06, Math.min(1, alpha * 0.96));
+        } else {
+          fill = f.isTop
+            ? mixColor(baseCol, themeColors.isLight ? [255, 255, 255] : [30, 41, 59], 0.12, alpha * 0.92)
+            : shadeColor(baseCol, f.shade, alpha * 0.88);
+        }
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.strokeStyle = isSelected
+          ? themeColors.fg
+          : isHovered
+            ? themeColors.primary
+            : shadeColor(baseCol, themeColors.isLight ? 0.55 : 1.35, alpha * 0.85);
+        ctx.lineWidth = isSelected ? 2.1 : isHovered ? 1.7 : 0.95;
+        ctx.stroke();
+      }
+
+      // Draw crisp label anchored above top face center
+      const topCenter = projectPoint(m.x, layerY(m.layer) + m.h * 0.5 + 0.06, m.z, basis, vw, vh);
+      if (topCenter.z > 0.4 && alpha > 0.15) {
+        const lines = m.label.split('\n');
+        const fontSize = Math.max(12, Math.min(13.5, topCenter.s * 0.125));
+        ctx.save();
+        ctx.globalAlpha = Math.max(0.28, alpha);
+        ctx.font = `${isSelected || isHovered ? '700' : '600'} ${fontSize.toFixed(1)}px system-ui, -apple-system, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const lineH = fontSize + 2.5;
+        const startY = topCenter.y - ((lines.length - 1) * lineH) * 0.5;
+        const maxW = Math.max(...lines.map(l => ctx.measureText(l).width));
+        if (alpha > 0.55 || isSelected || isHovered) {
+          ctx.fillStyle = shadeColor(themeColors.card, 1, themeColors.isLight ? 0.82 : 0.72);
+          roundRect(ctx, topCenter.x - maxW * 0.5 - 5, startY - lineH * 0.52, maxW + 10, lines.length * lineH + 2, 4);
+          ctx.fill();
+        }
+        ctx.fillStyle = isSelected || isHovered
+          ? themeColors.fg
+          : themeColors.fg;
+        lines.forEach((ln, idx) => {
+          ctx.fillText(ln, topCenter.x, startY + idx * lineH);
+        });
+        ctx.restore();
+      }
+
+      hitList.push({ id: m.id, polys: facePolysForHit, centerZ: item.centerZ });
+    }
+    // Nearest first for hit-testing
+    hitList.sort((a, b) => a.centerZ - b.centerZ);
+    state.projectedNodes = hitList;
+  }
+
+  function renderFrame(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - state.lastTime) / 1000));
+    state.lastTime = now;
+    state.animT += dt;
+
+    if (state.autoRotate && !state.dragging && !state.selectedId) {
+      state.targetYaw += dt * 0.14;
+    }
+
+    // Smooth camera interpolation
+    const ease = 1 - Math.exp(-dt * 8.5);
+    state.yaw += (state.targetYaw - state.yaw) * ease;
+    state.pitch += (state.targetPitch - state.pitch) * ease;
+    state.dist += (state.targetDist - state.dist) * ease;
+    state.panX += (state.targetPanX - state.panX) * ease;
+    state.panY += (state.targetPanY - state.panY) * ease;
+
+    ctx.clearRect(0, 0, vw, vh);
+    const basis = getCameraBasis();
+    const rel = computeRelevance();
+
+    drawRoundedBgGrid(basis);
+
+    // Draw layer planes ordered back-to-front relative to camera pitch
+    const orderedLayers = [...LAYERS].sort((a, b) => {
+      const ya = Math.abs(layerY(a.id) - basis.ey);
+      const yb = Math.abs(layerY(b.id) - basis.ey);
+      return yb - ya;
+    });
+    for (const l of orderedLayers) drawLayerPlane(l, basis);
+
+    drawEdges(basis, rel, dt);
+    drawNodes(basis, rel);
+
+    requestAnimationFrame(renderFrame);
+  }
+
+  // ===== HIT TEST & CAMERA FOCUS =====
+  function hitTest(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    for (const item of state.projectedNodes) {
+      for (const poly of item.polys) {
+        if (pointInPoly(x, y, poly)) return item.id;
+      }
+    }
+    return null;
+  }
+
+  function selectModule(id, focusCamera = true) {
+    state.selectedId = id;
+    if (id && focusCamera) {
+      const m = nodeMap.get(id);
+      if (m) {
+        state.autoRotate = false;
+        syncAutoRotateBtns();
+        state.targetYaw = Math.atan2(m.x, m.z) + (Math.abs(m.x) < 0.3 && Math.abs(m.z) < 0.3 ? -0.45 : 0);
+        state.targetPitch = Math.max(0.24, Math.min(0.62, 0.28 + (m.layer - 1) * 0.08));
+        state.targetDist = 9.4;
+      }
+    }
+    updateCatalogSelection();
+    renderInspector();
+  }
+
+  function applyPreset(presetId) {
+    const p = PRESETS.find(x => x.id === presetId);
+    if (!p) return;
+    state.presetId = p.id;
+    state.selectedId = null;
+    state.targetYaw = p.yaw;
+    state.targetPitch = p.pitch;
+    state.targetDist = p.dist;
+    state.targetPanX = 0;
+    state.targetPanY = 0;
+    setExplode(p.explode);
+    renderPresets();
+    renderInspector();
+    updateCatalogSelection();
+  }
+
+  function setExplode(val) {
+    const v = Math.max(0.55, Math.min(1.95, Number(val)));
+    state.explode = v;
+    document.getElementById('explodeSlider').value = String(v);
+    document.getElementById('explodeVal').textContent = v.toFixed(2) + 'x';
+    document.getElementById('explodeSliderMobile').value = String(v);
+    document.getElementById('explodeValMobile').textContent = v.toFixed(2) + 'x';
+  }
+
+  // ===== POINTER & KEYBOARD CONTROLS =====
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId);
+    state.dragging = true;
+    state.dragMoved = false;
+    state.dragMode = (e.button === 2 || e.shiftKey) ? 'pan' : 'rotate';
+    state.lastX = state.lastPointerDownX = e.clientX;
+    state.lastY = state.lastPointerDownY = e.clientY;
+  });
+
+  canvas.addEventListener('pointermove', e => {
+    if (state.dragging) {
+      const dx = e.clientX - state.lastX;
+      const dy = e.clientY - state.lastY;
+      state.lastX = e.clientX;
+      state.lastY = e.clientY;
+      if (Math.hypot(e.clientX - state.lastPointerDownX, e.clientY - state.lastPointerDownY) > 4) {
+        state.dragMoved = true;
+      }
+      if (state.dragMode === 'rotate') {
+        state.targetYaw -= dx * 0.0085;
+        state.targetPitch = Math.max(-0.45, Math.min(1.25, state.targetPitch + dy * 0.0075));
+        state.autoRotate = false;
+        syncAutoRotateBtns();
+      } else {
+        state.targetPanX += dx;
+        state.targetPanY += dy;
+      }
+      hideTooltip();
+      return;
+    }
+    const id = hitTest(e.clientX, e.clientY);
+    state.hoveredId = id;
+    canvas.style.cursor = id ? 'pointer' : 'grab';
+    if (id) {
+      showTooltip(id, e.clientX, e.clientY);
+    } else {
+      hideTooltip();
+    }
+  });
+
+  canvas.addEventListener('pointerup', e => {
+    const wasClick = state.dragging && !state.dragMoved;
+    state.dragging = false;
+    if (wasClick) {
+      const id = hitTest(e.clientX, e.clientY);
+      selectModule(id, Boolean(id));
+    }
+  });
+
+  canvas.addEventListener('pointerleave', () => {
+    state.hoveredId = null;
+    hideTooltip();
+  });
+
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  canvas.addEventListener('dblclick', e => {
+    const id = hitTest(e.clientX, e.clientY);
+    if (!id) applyPreset('all');
+  });
+
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 1.09 : 0.92;
+    state.targetDist = Math.max(4.8, Math.min(20, state.targetDist * factor));
+  }, { passive: false });
+
+  window.addEventListener('keydown', e => {
+    if (document.activeElement && (document.activeElement.tagName === 'INPUT')) return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      state.autoRotate = !state.autoRotate;
+      syncAutoRotateBtns();
+    } else if (e.key === 'r' || e.key === 'R') {
+      applyPreset('all');
+    } else if (e.key === 'Escape') {
+      selectModule(null, false);
+    }
+  });
+
+  // ===== TOOLTIP =====
+  const tooltipEl = document.getElementById('tooltip');
+  function showTooltip(id, cx, cy) {
+    const m = nodeMap.get(id);
+    if (!m) return;
+    document.getElementById('ttTitle').textContent = m.title;
+    document.getElementById('ttPath').textContent = m.path;
+    document.getElementById('ttMeta').textContent = `${layerMap.get(m.layer).short} · ${m.files}`;
+    tooltipEl.classList.remove('hidden');
+    const pad = 14;
+    const x = Math.min(window.innerWidth - 280, cx + pad);
+    const y = Math.min(window.innerHeight - 110, cy + pad);
+    tooltipEl.style.left = Math.max(8, x) + 'px';
+    tooltipEl.style.top = Math.max(8, y) + 'px';
+  }
+  function hideTooltip() {
+    tooltipEl.classList.add('hidden');
+  }
+
+  // ===== UI RENDERING (PRESETS, CATALOG, INSPECTOR) =====
+  function renderPresets() {
+    const bar = document.getElementById('presetBar');
+    bar.innerHTML = '';
+    for (const p of PRESETS) {
+      const btn = document.createElement('button');
+      const active = p.id === state.presetId;
+      btn.textContent = p.label;
+      btn.className = active
+        ? 'px-2.5 py-1 rounded-full text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] border border-[var(--primary)] shrink-0'
+        : 'px-2.5 py-1 rounded-full text-xs bg-[var(--background)] text-[var(--foreground)] border border-[var(--border)] hover:border-[var(--primary)] shrink-0';
+      btn.addEventListener('click', () => applyPreset(p.id));
+      bar.appendChild(btn);
+    }
+  }
+
+  function renderCatalogInto(containerId) {
+    const container = document.getElementById(containerId);
+    container.innerHTML = '';
+    let count = 0;
+    for (const l of LAYERS) {
+      const mods = MODULES.filter(m => m.layer === l.id && isNodeMatchedSearch(m));
+      if (!mods.length) continue;
+      count += mods.length;
+      const group = document.createElement('div');
+      const hdr = document.createElement('div');
+      hdr.className = 'flex items-center gap-1.5 text-xs font-semibold text-[var(--muted-foreground)] mb-1 px-1';
+      const dot = document.createElement('span');
+      dot.className = 'w-2 h-2 rounded-full shrink-0';
+      dot.style.background = `var(${l.colorVar})`;
+      hdr.appendChild(dot);
+      hdr.appendChild(document.createTextNode(l.short));
+      group.appendChild(hdr);
+
+      for (const m of mods) {
+        const b = document.createElement('button');
+        b.dataset.nodeId = m.id;
+        const active = state.selectedId === m.id;
+        b.className = `w-full text-left px-2 py-1.5 rounded border text-xs transition mb-1 ${
+          active
+            ? 'border-[var(--primary)] bg-[var(--primary)]/15 font-medium text-[var(--foreground)]'
+            : 'border-transparent hover:bg-[var(--background)] hover:border-[var(--border)] text-[var(--foreground)]'
+        }`;
+        b.innerHTML = `<div class="truncate">${m.title}</div><div class="text-[var(--muted-foreground)] truncate font-mono">${m.files}</div>`;
+        b.addEventListener('click', () => {
+          selectModule(m.id, true);
+          document.getElementById('catalogOverlay').classList.add('hidden');
+        });
+        group.appendChild(b);
+      }
+      container.appendChild(group);
+    }
+    if (containerId === 'catalogList') {
+      document.getElementById('catalogCount').textContent = `${count} / ${MODULES.length} module`;
+    }
+  }
+
+  function updateCatalogSelection() {
+    renderCatalogInto('catalogList');
+    renderCatalogInto('catalogListMobile');
+    document.getElementById('btnClearSelect').classList.toggle('hidden', !state.selectedId);
+  }
+
+  function buildInspectorHTML(m) {
+    if (!m) {
+      return `
+        <div class="space-y-3">
+          <div class="p-2.5 rounded-md bg-[var(--background)] border border-[var(--border)]">
+            <div class="font-semibold text-[var(--foreground)]">Tổng quan hệ thống Vision2026</div>
+            <p class="text-[var(--muted-foreground)] mt-1 leading-relaxed">
+              Bấm vào bất kỳ khối 3D hoặc mục bên trái để xem chi tiết cấu trúc thư mục, công nghệ, class tiêu biểu và các kết nối Vào/Ra.
+            </p>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">Kiến trúc</div>
+              <div class="font-semibold mt-0.5">5 tầng · 17 khối</div>
+            </div>
+            <div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">Vision Tools</div>
+              <div class="font-semibold mt-0.5">43 Registry · 29 Exec</div>
+            </div>
+            <div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">AI / MCP</div>
+              <div class="font-semibold mt-0.5">7 LLM · 20 Tools</div>
+            </div>
+            <div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">Kiểm thử CLI</div>
+              <div class="font-semibold mt-0.5">8/8 Suites PASS</div>
+            </div>
+          </div>
+          <div>
+            <div class="font-semibold mb-1.5">Chú giải màu 5 tầng</div>
+            <div class="space-y-1">
+              ${LAYERS.map(l => `
+                <div class="flex items-center gap-2 text-[var(--muted-foreground)]">
+                  <span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background: var(${l.colorVar})"></span>
+                  <span class="truncate">${l.name}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const layer = layerMap.get(m.layer);
+    const incoming = EDGES.filter(e => e.to === m.id);
+    const outgoing = EDGES.filter(e => e.from === m.id);
+    const edgeButtons = (list, isIn) => list.length
+      ? list.map(e => {
+          const otherId = isIn ? e.from : e.to;
+          const other = nodeMap.get(otherId);
+          return `<button data-jump="${otherId}" class="w-full text-left px-2 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] transition flex flex-col">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-medium text-[var(--foreground)] truncate">${isIn ? '← ' : '→ '}${other.title}</span>
+              <span class="px-1.5 py-0.5 rounded text-xs ${e.type === 'runtime' ? 'bg-[var(--primary)]/15 text-[var(--primary)]' : 'bg-[var(--card)] text-[var(--muted-foreground)] border border-[var(--border)]'}">${e.type}</span>
+            </div>
+            <span class="text-[var(--muted-foreground)] truncate mt-0.5">${e.label}</span>
+          </button>`;
+        }).join('')
+      : '<div class="text-[var(--muted-foreground)] italic">Không có</div>';
+
+    return `
+      <div class="space-y-3">
+        <div class="flex items-start gap-2">
+          <span class="w-3 h-3 rounded-sm mt-0.5 shrink-0" style="background: var(${layer.colorVar})"></span>
+          <div class="min-w-0">
+            <div class="text-sm font-semibold text-[var(--foreground)]">${m.title}</div>
+            <div class="text-[var(--muted-foreground)]">${layer.name}</div>
+          </div>
+        </div>
+
+        <p class="leading-relaxed text-[var(--foreground)]">${m.summary}</p>
+
+        <div class="p-2 rounded bg-[var(--background)] border border-[var(--border)] space-y-1.5">
+          <div><span class="text-[var(--muted-foreground)]">Thư mục:</span> <code class="font-mono text-[var(--code-foreground)] break-all">${m.path}</code></div>
+          <div><span class="text-[var(--muted-foreground)]">Quy mô:</span> <span class="font-medium">${m.files}</span></div>
+          <div><span class="text-[var(--muted-foreground)]">Công nghệ:</span> <span>${m.tech}</span></div>
+        </div>
+
+        <div>
+          <div class="font-semibold mb-1.5">Thành phần &amp; File tiêu biểu</div>
+          <div class="flex flex-wrap gap-1.5">
+            ${m.components.map(c => `<span class="px-2 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-mono text-[var(--foreground)]">${c}</span>`).join('')}
+          </div>
+        </div>
+
+        <div>
+          <div class="font-semibold mb-1.5">Kết nối Vào (${incoming.length})</div>
+          <div class="space-y-1.5">${edgeButtons(incoming, true)}</div>
+        </div>
+
+        <div>
+          <div class="font-semibold mb-1.5">Kết nối Ra (${outgoing.length})</div>
+          <div class="space-y-1.5">${edgeButtons(outgoing, false)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderInspector() {
+    const m = state.selectedId ? nodeMap.get(state.selectedId) : null;
+    const html = buildInspectorHTML(m);
+    const bodyD = document.getElementById('inspectorBody');
+    const bodyM = document.getElementById('inspectorBodyMobile');
+    bodyD.innerHTML = html;
+    bodyM.innerHTML = html;
+    for (const root of [bodyD, bodyM]) {
+      root.querySelectorAll('[data-jump]').forEach(btn => {
+        btn.addEventListener('click', () => selectModule(btn.dataset.jump, true));
+      });
+    }
+    const sheet = document.getElementById('inspectorSheet');
+    if (m && window.innerWidth < 1024) {
+      sheet.classList.remove('hidden');
+    } else if (!m) {
+      sheet.classList.add('hidden');
+    }
+  }
+
+  // ===== CONTROLS WIRING =====
+  function syncToggleBtn(btnId, active) {
+    const b = document.getElementById(btnId);
+    b.className = active
+      ? 'px-2 py-1 rounded border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-medium'
+      : 'px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] text-xs';
+  }
+  function syncAutoRotateBtns() {
+    const txt = state.autoRotate ? 'Xoay: Bật' : 'Xoay: Tắt';
+    document.getElementById('btnAutoRotate').textContent = txt;
+    document.getElementById('btnAutoRotateMobile').textContent = txt;
+  }
+
+  document.getElementById('explodeSlider').addEventListener('input', e => setExplode(e.target.value));
+  document.getElementById('explodeSliderMobile').addEventListener('input', e => setExplode(e.target.value));
+
+  for (const id of ['btnCompile', 'btnCompileMobile']) {
+    document.getElementById(id).addEventListener('click', () => {
+      state.showCompile = !state.showCompile;
+      syncToggleBtn('btnCompile', state.showCompile);
+      syncToggleBtn('btnCompileMobile', state.showCompile);
+    });
+  }
+  for (const id of ['btnRuntime', 'btnRuntimeMobile']) {
+    document.getElementById(id).addEventListener('click', () => {
+      state.showRuntime = !state.showRuntime;
+      syncToggleBtn('btnRuntime', state.showRuntime);
+      syncToggleBtn('btnRuntimeMobile', state.showRuntime);
+    });
+  }
+  for (const id of ['btnAutoRotate', 'btnAutoRotateMobile']) {
+    document.getElementById(id).addEventListener('click', () => {
+      state.autoRotate = !state.autoRotate;
+      syncAutoRotateBtns();
+    });
+  }
+  for (const id of ['btnResetView', 'btnResetViewMobile']) {
+    document.getElementById(id).addEventListener('click', () => applyPreset('all'));
+  }
+
+  document.getElementById('btnZoomIn').addEventListener('click', () => {
+    state.targetDist = Math.max(4.8, state.targetDist * 0.84);
+  });
+  document.getElementById('btnZoomOut').addEventListener('click', () => {
+    state.targetDist = Math.min(20, state.targetDist * 1.18);
+  });
+  document.getElementById('btnClearSelect').addEventListener('click', () => selectModule(null, false));
+  document.getElementById('btnCloseInspector').addEventListener('click', () => selectModule(null, false));
+  document.getElementById('btnCloseInspectorMobile').addEventListener('click', () => {
+    document.getElementById('inspectorSheet').classList.add('hidden');
+  });
+
+  document.getElementById('btnToggleControls').addEventListener('click', () => {
+    const mc = document.getElementById('mobileControls');
+    mc.classList.toggle('hidden');
+    mc.classList.toggle('flex');
+  });
+
+  document.getElementById('btnToggleCatalog').addEventListener('click', () => {
+    if (window.innerWidth < 768) {
+      document.getElementById('catalogOverlay').classList.toggle('hidden');
+    } else {
+      const p = document.getElementById('catalogPane');
+      p.classList.toggle('md:flex');
+      p.classList.toggle('hidden');
+      setTimeout(resizeCanvas, 20);
+    }
+  });
+  document.getElementById('btnCloseCatalogMobile').addEventListener('click', () => {
+    document.getElementById('catalogOverlay').classList.add('hidden');
+  });
+  document.getElementById('catalogBackdrop').addEventListener('click', () => {
+    document.getElementById('catalogOverlay').classList.add('hidden');
+  });
+
+  const onSearch = val => {
+    state.searchQuery = val;
+    document.getElementById('searchInput').value = val;
+    document.getElementById('searchInputMobile').value = val;
+    updateCatalogSelection();
+  };
+  document.getElementById('searchInput').addEventListener('input', e => onSearch(e.target.value));
+  document.getElementById('searchInputMobile').addEventListener('input', e => onSearch(e.target.value));
+
+  // ===== INIT =====
+  renderPresets();
+  updateCatalogSelection();
+  renderInspector();
+  syncAutoRotateBtns();
+  requestAnimationFrame(renderFrame);
+})();
+</script>
+</body>
+</html>
