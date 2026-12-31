@@ -18,6 +18,12 @@ class Program
             return;
         }
 
+        if (args.Length > 0 && (args[0].Equals("roll-map", StringComparison.OrdinalIgnoreCase) || args[0].Equals("roll-defect", StringComparison.OrdinalIgnoreCase)))
+        {
+            RollDefectPartSequenceTests.RunAllTests();
+            return;
+        }
+
         if (args.Length > 0 && (args[0].Equals("hik-stream", StringComparison.OrdinalIgnoreCase) || args[0].Equals("hik", StringComparison.OrdinalIgnoreCase) || args[0].Equals("snap", StringComparison.OrdinalIgnoreCase)))
         {
             CameraTest.TestHikHighSpeedStreamingOptimization();
@@ -452,5 +458,6 @@ class Program
         ContinuousQueueSyncRegressionTests.RunAllTests();
         HmiButtonPlcReliabilityTests.RunAllTests();
         AiAssistantAndMcpTests.RunAllTests();
+        RollDefectPartSequenceTests.RunAllTests();
     }
 }

@@ -24,7 +24,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         get => _selectedTabIndex;
         set
-        {
+        { 
             if (IsTabSwitchingLocked && value != 0)
             {
                 OnPropertyChanged(nameof(SelectedTabIndex));

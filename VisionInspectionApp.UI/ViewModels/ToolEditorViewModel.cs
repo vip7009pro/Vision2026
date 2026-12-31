@@ -1501,7 +1501,8 @@ namespace VisionInspectionApp.UI.ViewModels
                     return;
                 }
                 var mainWin = System.Windows.Application.Current?.MainWindow;
-                var vm = new RollDefectMapViewModel(_rollDefectManager, _motionSyncService, _shiftRegisterTracker);
+                _rollDefectManager.EnsureJobName(GetEffectiveProductName());
+                var vm = new RollDefectMapViewModel(_rollDefectManager, _motionSyncService, _shiftRegisterTracker, () => GetEffectiveProductName());
                 _rollDefectMapWindowInstance = new Views.RollDefectMapWindow(vm)
                 {
                     Owner = mainWin

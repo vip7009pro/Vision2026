@@ -218,10 +218,6 @@ namespace VisionInspectionApp.UI.ViewModels
                         _inspectionService.ExecutePostInspectionSideEffects(item.ConfigSnapshot, inspectionResult, _dbManagerService);
                     }
 
-                    // Ghi nhận khuyết tật vào phiên cuộn và cập nhật cơ cấu Shift Register theo dõi vị trí Reject
-                    _rollDefectManager.RecordDefectsFromInspectionResult(inspectionResult, inspectionResult.Metadata);
-                    _shiftRegisterTracker.ProcessMotionUpdate(_motionSyncService.CurrentWebPositionMm);
-
                     // ImageSource runtime chỉ đo thời gian chuẩn bị ảnh (< 1ms)
                     ApplySourceAndPreprocessTimings(inspectionResult, item.SourceNodeName, item.ImageSourceMs, item.ConfigSnapshot);
 
@@ -234,8 +230,9 @@ namespace VisionInspectionApp.UI.ViewModels
                             return;
                         }
 
-                        // Đẩy kết quả vào Background Logging Worker + thanh 20 con hàng gần nhất (gọi 1 lần)
+                        // Đẩy kết quả vào RollDefectManager (theo STT con hàng) + Background Logging Worker + thanh 20 con hàng gần nhất (gọi 1 lần)
                         PublishInspectionResult(inspectionResult, frameMat, item.Envelope.SourceFilePath);
+                        _shiftRegisterTracker.ProcessMotionUpdate(_motionSyncService.CurrentWebPositionMm);
 
                         // Gửi tín hiệu bắt tay PLC (PASS/NG/D240/DONE + per-camera khi đa camera) vào hàng đợi tuần tự Single-Reader FIFO
                         if (_handshakeStateMachine != null && _handshakeStateMachine.IsEnabled)
@@ -267,12 +264,15 @@ namespace VisionInspectionApp.UI.ViewModels
                             return;
                         }
 
+                        string errMsg = item.ErrorMessage ?? "Lỗi khi chạy Flow";
+                        _rollDefectManager.EnsureJobName(GetEffectiveProductName());
+                        _rollDefectManager.RecordErrorPart(errMsg);
                         PushRecentPartInspectionResult(
                             isOk: false,
                             savedImagePath: null,
                             currentFrame: frameMat,
                             result: null,
-                            ngReason: item.ErrorMessage ?? "Lỗi khi chạy Flow");
+                            ngReason: errMsg);
 
                         if (_handshakeStateMachine != null && _handshakeStateMachine.IsEnabled)
                         {

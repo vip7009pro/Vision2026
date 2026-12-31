@@ -708,6 +708,29 @@ namespace VisionInspectionApp.UI.ViewModels
         {
             if (result is null) return;
 
+            int frameW = 0;
+            int frameH = 0;
+            if (currentFrame != null && !currentFrame.IsDisposed && !currentFrame.Empty())
+            {
+                frameW = currentFrame.Width;
+                frameH = currentFrame.Height;
+            }
+            else if (framesByCamera != null)
+            {
+                foreach (var kv in framesByCamera)
+                {
+                    if (kv.Value != null && !kv.Value.IsDisposed && !kv.Value.Empty())
+                    {
+                        frameW = kv.Value.Width;
+                        frameH = kv.Value.Height;
+                        break;
+                    }
+                }
+            }
+
+            _rollDefectManager.EnsureJobName(GetEffectiveProductName());
+            _rollDefectManager.RecordInspectionPart(result, result.Metadata, frameW, frameH);
+
             LogInspectionResultToHistory(result);
             PushRecentPartInspectionResult(result, currentFrame, sourceImageFilePath, framesByCamera);
         }
